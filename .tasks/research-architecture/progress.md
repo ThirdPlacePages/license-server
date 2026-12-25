@@ -11,7 +11,7 @@ Integration branch: task/research-architecture/integration
 | 02 | observed-server | - | 91e535c | landed | Secrets and doc checks pass; signature form re-verified by the orchestrator. No .go file opened. Two server schema JSON files were diffed (outside the allow-list; nothing used). |
 | 03 | lcp-analysis | 01, 02 | - | planned | |
 | 04 | lsd-analysis | 01, 02 | - | planned | |
-| 05 | cryptography-analysis | 01, 02 | - | planned | |
+| 05 | cryptography-analysis | 01, 02 | 6205519 | landed | Uncited-rows and doc checks pass. Ran on Opus. No .go file opened. |
 | 06 | publication-analysis | 01, 02 | - | planned | |
 | 07 | architecture | 03, 04, 05, 06 | - | planned | |
 | 08 | compatibility-provenance | 07 | - | planned | |
