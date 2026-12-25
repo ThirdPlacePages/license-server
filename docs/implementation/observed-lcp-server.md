@@ -79,7 +79,7 @@ openssl dgst -sha256 -verify pub.pem -signature sig.bin canonical.json
 lcpchecker -verbose -level 4 -passphrase <passphrase> license.lcpl
 ```
 
-`<user-key-hex>` is the SHA-256 of `<passphrase>`, in hex. The probes are scripts `05` to `16` in that folder; each writes its output to `work/02-observed-server/out/`.
+`<user-key-hex>` is the SHA-256 of `<passphrase>`, in hex. The probes are scripts `05` to `17` in that folder; each writes its output to `work/02-observed-server/out/`.
 
 ### Test publications
 
@@ -106,7 +106,7 @@ Public routes: `GET /status/{id}`, `POST /register/{id}`, `PUT /renew/{id}`, `PU
 
 ### Responses observed for the status interactions
 
-Licence A is a loan (start yesterday, end in 14 days); B a loan no device registered; C a licence without dates; D and E loans revoked; F a loan that had expired five days before. `ct` is the `Content-Type`; every response had `application/json`.
+Licence A is a loan (start yesterday, end in 14 days); B a loan no device registered; C a licence without dates; D and E loans revoked; F a loan that had expired five days before; G a registered loan probed with parameters left out; H a registered loan revoked before further registrations. Every response with a body had `Content-Type: application/json`; the `401` and `405` responses had an empty body and no `Content-Type`.
 
 | Case | HTTP | Result |
 |---|---|---|
@@ -139,9 +139,13 @@ Licence A is a loan (start yesterday, end in 14 days); B a loan no device regist
 | F: register on the expired loan | 200 | status stays `expired`; `register` event added |
 | F: renew on the expired loan | 200 | `active` (OBS-24) |
 | F: return after that renew | 200 | `returned` |
+| G: renew without `id` and `name`, with or without `end`, or with only one of `id` and `name` | 400 | `about:blank`, "missing required device identifier and name" |
+| G: return without `id` and `name`, or with only one of them, on the `active` loan | 400 | `about:blank`, "missing required device identifier and name"; status stays `active` |
+| H: register after revoke, the same device or a new one | 400 | `.../error/registration` |
 | Unknown licence: status | 404 | `about:blank`, "Resource not found" |
 | Unknown licence: register | 400 | `.../error/registration`, "license not found or failed to get license info" |
-| `GET` or `PUT` on the register route | 405 | empty body |
+| `GET` or `PUT` on the register route | 405 | empty body, no `Content-Type` |
+| `PUT /revoke` without authentication | 401 | empty body, no `Content-Type` |
 | Register with a 300-character `id` and `name` | 400 | `about:blank`, "device identifier and name must be shorter" |
 | Register with `id` only | 400 | `about:blank`, "missing required device identifier and name" |
 | Renew into the past with `Accept-Language: fr` | 400 | same English body, no `Content-Language` (OBS-27) |
@@ -239,7 +243,7 @@ LCP §6.3 names AES-256-CBC. XML Encryption 1.1 §5.2 places the IV before the c
 | `content_key.encrypted_value` | 64 | 16-byte IV, 48 bytes | the 32-byte content key, equal to the key `lcpencrypt` notified | a full block: 15 random bytes, then `0x10` |
 | `user.email` (23 characters) | 48 | 16-byte IV, 32 bytes | the e-mail address | 8 random bytes, then `0x09` |
 
-The padding is never PKCS#7: the bytes before the last are random. A decryptor that checks PKCS#7 padding rejects them; `openssl enc -d` without `-nopad` fails with "bad decrypt". Removing as many bytes as the last byte gives the plaintext. Each licence, and each fresh licence, has a new IV for `key_check` and `content_key` (OBS-29).
+The padding bytes are random, not PKCS#7: a decryptor must read only the last byte and remove that many bytes, which gives the plaintext. A decryptor that checks PKCS#7 padding rejects such a value unless the random bytes happen to match or the padding is one byte long; `openssl enc -d` without `-nopad` rejected the encrypted PDF with "bad decrypt". Each licence, and each fresh licence, has a new IV for `key_check` and `content_key` (OBS-29).
 
 ### OBS-9: Which EPUB entries are encrypted
 
@@ -255,7 +259,7 @@ LCP §2.2 asks for `ds:KeyInfo` with `ds:RetrievalMethod`, `URI="license.lcpl#/e
 
 ### OBS-12: PDF package
 
-LCP for PDF: the package uses `.lcpdf` and `application/pdf+lcp`; the cover, if any, is in `resources` and not encrypted; the PDF in `readingOrder` is not compressed and carries an `encrypted` property. The server produced a ZIP with, in order, `cover.jpg` (Deflate, a rendering of the first page), `publication.pdf` (stored, encrypted) and `manifest.json` (Deflate). No `META-INF/` folder and no licence inside. The manifest has `@context` `https://readium.org/webpub-manifest/context.jsonld`; `metadata` with `@type` `http://schema.org/Book`, `conformsTo` `https://readium.org/webpub-manifest/profiles/pdf`, `title`, `author`, `numberOfPages` 2; `readingOrder` with `publication.pdf`, `type` `application/pdf`, `title` `publication`, and `properties.encrypted` holding `scheme` `http://readium.org/2014/01/lcp`, `algorithm` aes256-cbc and `originalLength` 989; `resources` with `cover.jpg`, `rel` `cover`. The PDF is encrypted whole: 16-byte IV, cipher text, padding as in OBS-8 (2 random bytes, then `0x03`), no compression. Decrypted with `openssl enc -d -aes-256-cbc -nopad`, then stripped by the last byte, it is byte-identical to the original.
+LCP for PDF: the package uses `.lcpdf` and `application/pdf+lcp`; the cover, if any, is in `resources` and not encrypted; the PDF in `readingOrder` is not compressed and carries an `encrypted` property. The server produced a ZIP with, in order, `cover.jpg` (Deflate, a rendering of the first page), `publication.pdf` (stored, encrypted) and `manifest.json` (Deflate). No `META-INF/` folder and no licence inside. The manifest has `@context` `https://readium.org/webpub-manifest/context.jsonld`; `metadata` with `@type` `http://schema.org/Book`, `conformsTo` `https://readium.org/webpub-manifest/profiles/pdf`, `title`, `author`, `numberOfPages` 2; `readingOrder` with `publication.pdf`, `type` `application/pdf`, `title` `publication`, and `properties.encrypted` holding `scheme` `http://readium.org/2014/01/lcp`, `algorithm` aes256-cbc and `originalLength` 989; `resources` with `cover.jpg`, `rel` `cover`. The PDF document has no `size`, which LCP for PDF says should be set, as the size before compression and encryption. In its place the server writes `properties.encrypted.originalLength`, 989, the size of the input file: LCP for PDF does not name that member; the [Readium Web Publication Manifest Encryption Module](https://readium.org/webpub-manifest/modules/encryption.html) defines it in its Encryption Object as the original length of the resource before compression and/or encryption. `encrypted` has no `profile` either, which the same module requires on an LCP resource. The PDF is encrypted whole: 16-byte IV, cipher text, padding as in OBS-8 (2 random bytes, then `0x03`), no compression. Decrypted with `openssl enc -d -aes-256-cbc -nopad`, then stripped by the last byte, it is byte-identical to the original.
 
 ### OBS-13: Canonical form, member order
 
@@ -265,24 +269,31 @@ Not observed: keys outside ASCII, for which ordering by code point and by UTF-16
 
 ### OBS-14: Canonical form, string escaping
 
-LCP §5.3 rule 5 escapes only the characters JSON requires (`"`, `\`, U+0000 to U+001F) and asks for upper-case hex. RFC 8259 §7 allows the two-character escapes and either case. We generated licences whose `user.name` was `A<c>B` for each character below, and tried 97 serialisations for each: the Python form above, and sorted forms with each combination of short escapes, upper- or lower-case hex, `\u` escapes for `<`, `>`, `&`, `\u` escapes for U+2028 and U+2029, and `\u` escapes for all non-ASCII. The signed form is:
+LCP §5.3 rule 5 allows escaping only where JSON requires it (`"`, `\`, U+0000 to U+001F) and asks for upper-case hex when escaping control characters. LCP's normative JSON reference, RFC 4627 §2.5, allows any character to be written as `\u` with hex digits in either case, and also has the two-character escapes `\b`, `\t`, `\n`, `\f` and `\r`. Rule 5 does not say whether it excludes those, so it has two readings:
 
-| Character | In the signed form | Python form verifies | Spec form (`\u`, upper hex, nothing else escaped) verifies |
-|---|---|---|---|
-| `é` U+00E9, emoji U+1F600, U+FEFF, `e` + U+0301 | raw UTF-8; no normalisation | yes | yes |
-| `<`, `>`, `&` | raw | yes | yes |
-| `/` | raw | yes | yes |
-| `"` | `\"` | yes | yes |
-| `\` | `\\` | yes | yes |
-| U+000A, U+0009, U+0008, U+000C, U+000D | `\n`, `\t`, `\b`, `\f`, `\r` | yes | no |
-| U+0001, U+0000 | `\u0001`, `\u0000` (no letter, so case does not matter) | yes | yes |
-| U+001F | `\u001f`, lower case | yes | no |
-| U+007F | raw | yes | yes |
-| U+2028, U+2029 | `\u2028`, `\u2029` | no | no |
+* `\u` reading: every control character is written `\u00XX`, upper-case hex.
+* Short-escape reading: a control character with a two-character escape uses it; any other is `\u00XX`, upper-case hex.
 
-So the signed bytes are: members sorted at every level; no whitespace; strings as UTF-8 with `"` and `\` escaped, `\b \f \n \r \t` for those five controls, other controls as `\u00XX` in lower-case hex, U+2028 and U+2029 as `\u2028` and `\u2029`, and nothing else escaped. Python's `json.dumps` form differs only for U+2028 and U+2029. The form §5.3 rule 5 describes differs for the five short escapes, for lower-case hex, and for U+2028 and U+2029. Numbers seen were integers only; no non-integer number reached a licence (OBS-5).
+Open question: which reading rule 5 means.
 
-Inference: a verifier that follows §5.3 rule 5 to the letter rejects this server's licences whenever a signed string holds U+0008, U+0009, U+000A, U+000C, U+000D, a control character whose code has a hex letter (U+000B, U+000E, U+000F, U+001A to U+001F; only U+001F was tried), U+2028 or U+2029.
+We generated licences whose `user.name` was `A<c>B` for each character below, and tried 97 serialisations for each: the Python form above, and sorted forms with each combination of short escapes, upper- or lower-case hex, `\u` escapes for `<`, `>`, `&`, `\u` escapes for U+2028 and U+2029, and `\u` escapes for all non-ASCII. The signed form is:
+
+| Character | In the signed form | Python form verifies | `\u` reading verifies | Short-escape reading verifies |
+|---|---|---|---|---|
+| `é` U+00E9, emoji U+1F600, U+FEFF, `e` + U+0301 | raw UTF-8; no normalisation | yes | yes | yes |
+| `<`, `>`, `&` | raw | yes | yes | yes |
+| `/` | raw | yes | yes | yes |
+| `"` | `\"` | yes | yes | yes |
+| `\` | `\\` | yes | yes | yes |
+| U+000A, U+0009, U+0008, U+000C, U+000D | `\n`, `\t`, `\b`, `\f`, `\r` | yes | no | yes |
+| U+0001, U+0000 | `\u0001`, `\u0000` (no letter, so case does not matter) | yes | yes | yes |
+| U+001F | `\u001f`, lower case | yes | no | no |
+| U+007F | raw | yes | yes | yes |
+| U+2028, U+2029 | `\u2028`, `\u2029` | no | no | no |
+
+So the signed bytes are: members sorted at every level; no whitespace; strings as UTF-8 with `"` and `\` escaped, `\b \f \n \r \t` for those five controls, other controls as `\u00XX` in lower-case hex, U+2028 and U+2029 as `\u2028` and `\u2029`, and nothing else escaped. Python's `json.dumps` form differs only for U+2028 and U+2029. Under either reading, §5.3 rule 5 differs for lower-case hex and for U+2028 and U+2029; under the `\u` reading it also differs for the five two-character escapes. Numbers seen were integers only; no non-integer number reached a licence (OBS-5).
+
+Inference: under either reading, a verifier that follows §5.3 rule 5 rejects this server's licences whenever a signed string holds U+2028, U+2029, or a control character without a two-character escape whose code has a hex letter (U+000B, U+000E, U+000F, U+001A to U+001F; only U+001F was tried). Under the `\u` reading it also rejects those holding U+0008, U+0009, U+000A, U+000C or U+000D.
 
 ### OBS-15: Served escaping differs from signed escaping
 
@@ -310,7 +321,7 @@ LCP §5.2 and §5.5.1: the provider certificate is checked against the root embe
 
 ### OBS-18: Status document media type
 
-LSD §2.1: servers must set `Content-Type: application/vnd.readium.license.status.v1.0+json`. Every status response, from status, register, renew, return and revoke, has `Content-Type: application/json`. Errors are also `application/json`, not `application/problem+json`. Bodies are compact JSON followed by a newline.
+LSD §2.1: servers must set `Content-Type: application/vnd.readium.license.status.v1.0+json`. Every status response with a body, from status, register, renew, return and revoke, has `Content-Type: application/json`. Errors are also `application/json`, not `application/problem+json`. Bodies are compact JSON followed by a newline.
 
 ### OBS-19: Status document members and links
 
@@ -336,15 +347,17 @@ LSD §3.3: `id` and `name` are required; the status moves from `ready` to `activ
 * refuses a missing `id` or `name` with `400` `about:blank`, and values of 300 characters with `400` ("must be shorter");
 * adds a `register` event for a new device and none when the same device registers again, answering `200` both times;
 * sets `updated.status` to the second, so a registration in the same second as issue can leave the timestamp looking unchanged; `lcpchecker` warned of this once;
-* accepts a registration on an `expired` licence (`200`, event added, status stays `expired`), and refuses it on `returned`, `revoked` and `cancelled` with `400` `.../error/registration`.
+* accepts a registration on an `expired` licence (`200`, event added, status stays `expired`), and refuses it on `returned`, `revoked` (a new device and a registered one alike) and `cancelled` with `400` `.../error/registration`.
 
 ### OBS-22: Renew without `end` can shorten a loan
 
 LSD §3.5: renewing "extends the expiration date of a license into the future"; the new end may be the one asked or "an extension period controlled by the server". On a loan ending in 14 days, a renew without `end` set the end to now + `renew_default_days` (7 days), seven days earlier than before, and answered `200` with a `renew` event. An explicit `end` earlier than the current end is refused (`400`, "before the current end date").
 
-### OBS-23: Renew with `end`
+### OBS-23: Renew parameters
 
-LSD §3.5 failure types: `.../error/renew` (4xx), `.../error/renew/date` (403). Observed:
+LSD §3.5 makes `id`, `name` and `end` optional. The server accepts a renew without `end` (OBS-22) but refuses one without `id` or `name`, with or without `end`, with `400` `about:blank` "missing required device identifier and name".
+
+LSD §3.5 failure types: `.../error/renew` (4xx), `.../error/renew/date` (403). Observed for `end`:
 
 | Requested `end` | Result |
 |---|---|
@@ -366,7 +379,7 @@ LSD §3.4: `id` and `name` are optional; the end is set to now; `active` becomes
 
 * on an `active` loan: `200`, `returned`, end = now, `updated.license` and `updated.status` changed, `return` event, `potential_rights` removed;
 * on a `ready` loan (never registered): `400` `.../error/return` "non-active license", status unchanged;
-* without `id` and `name`: `400` `about:blank`;
+* without `id` or `name`: `400` `about:blank`, on a `ready` and on an `active` loan, although LSD §3.4 makes both optional;
 * a second time: `400` `.../error/return`, not `403`;
 * on a licence without an end date: `400` `.../error/return`.
 
@@ -438,10 +451,11 @@ The library, production certificates and keys were not looked for, opened or ins
 
 ## Decisions for the product owner
 
-* Whether our server signs with the escaping this server uses (OBS-14: short escapes, lower-case hex, U+2028 and U+2029 escaped), with the escaping LCP §5.3 rule 5 describes, or avoids the difference by refusing or replacing control characters, U+2028 and U+2029 in signed strings.
+* Whether our server signs with the escaping this server uses (OBS-14: short escapes, lower-case hex, U+2028 and U+2029 escaped), with the escaping of LCP §5.3 rule 5 under one of its two readings, or avoids the difference by refusing or replacing control characters, U+2028 and U+2029 in signed strings.
 * Whether link `hash` values are written in hex, as this server and the LCP §3.5 example do, or in base64, as the LCP §3.5 table says (OBS-4).
 * Whether a renew without `end` may shorten a loan (OBS-22), and whether a renew beyond the maximum is capped or refused (OBS-23).
 * Whether returning a licence that no device registered cancels it, as LSD §3.4 says, or is refused, as this server does (OBS-25).
+* Whether a return or a renew without `id` and `name`, which LSD §3.4 and §3.5 make optional, is accepted, or refused as this server does (OBS-23, OBS-25).
 * Whether content keys are stored in clear, as this server does (OBS-31), or protected at rest.
 
 ## Sources
@@ -454,4 +468,5 @@ The library, production certificates and keys were not looked for, opened or ins
 | [LCP for PDF](https://readium.org/lcp-specs/notes/lcp-for-pdf.html) | Revision 2, same commit | BSD 3-Clause | 2026-12-25 |
 | [Status document JSON schema](https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/schema/status.schema.json) | same commit | BSD 3-Clause | 2026-12-25 |
 | [XML Encryption Syntax and Processing 1.1](https://www.w3.org/TR/xmlenc-core1/), §5.2, §5.2.1 | W3C Recommendation | not checked | 2026-12-25 |
-| [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259), §7 | RFC 8259 | not checked | 2026-12-25 |
+| [RFC 4627](https://www.rfc-editor.org/rfc/rfc4627.txt), §2.5 | July 2006 | The Internet Society (2006), BCP 78 | 2026-12-25 |
+| [Readium Web Publication Manifest, Encryption Module](https://readium.org/webpub-manifest/modules/encryption.html) | as served, unversioned | BSD 3-Clause, `readium/webpub-manifest` | 2026-12-25 |

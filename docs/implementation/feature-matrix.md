@@ -19,7 +19,7 @@ Read from [readium/lcp-specs](https://github.com/readium/lcp-specs) at commit `8
 - Sections are normative unless labelled informative, and examples are informative (LCP §1.4, LSD §1.4). Informative text gives no rows; `Notes` mentions it where it contradicts a rule.
 - `Lines` are line numbers in the file above; `-` for schema and note rows.
 - `Applies to`: `Provider` is our server or encryption tool, `Client` a reading system, `Document` a file or JSON document.
-- `Level`: the RFC 2119 keyword, or `Stated` for a requirement worded without one. A table entry marked required is `Stated`; one marked highly recommended is `SHOULD`; one marked not required is `MAY`.
+- `Level`: the RFC 2119 keyword, or `Stated` for a requirement worded without one. A table entry marked required is `Stated`; one marked highly recommended is `SHOULD`; one marked not required is `MAY`. A request parameter marked not required is `Stated` for the server: the client may leave it out, so the server accepts the request without it.
 - `validation` in `Notes`: a tool of ours could run the same check on a license (schema, signature, certificate path, revocation, dates).
 
 `Class` follows the first rule that matches:
@@ -39,12 +39,12 @@ The second table, [Server features and extensions](#server-features-and-extensio
 
 | Class | LCP | LSD | PDF | NOTE | SRV | EXT | Total |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| required | 93 | 69 | 14 | 0 | 0 | 0 | 176 |
-| optional | 36 | 25 | 2 | 4 | 0 | 0 | 67 |
+| required | 95 | 74 | 14 | 0 | 0 | 0 | 183 |
+| optional | 36 | 20 | 2 | 4 | 0 | 0 | 62 |
 | out of scope | 43 | 27 | 0 | 0 | 0 | 0 | 70 |
 | existing-server behaviour | 0 | 0 | 0 | 0 | 18 | 0 | 18 |
 | proposed extension | 0 | 0 | 0 | 0 | 0 | 16 | 16 |
-| all | 172 | 121 | 16 | 4 | 18 | 16 | 347 |
+| all | 174 | 121 | 16 | 4 | 18 | 16 | 349 |
 
 ## Specification requirements
 
@@ -219,9 +219,11 @@ The second table, [Server features and extensions](#server-features-and-extensio
 | LCP-schema-5 | license.schema.json | - | Document | Stated | `encryption/user_key` has no members beyond `algorithm`, `key_check` and `text_hint`. | required | `additionalProperties` is false. §7.2 tells reading systems to ignore pairs they do not understand. |
 | LCP-schema-6 | license.schema.json | - | Document | Stated | `signature` has no members beyond `algorithm`, `certificate` and `value`. | required | `additionalProperties` is false. §7.2 tells reading systems to ignore pairs they do not understand. |
 | LCP-schema-7 | license.schema.json | - | Document | Stated | `rights/print` and `rights/copy` are integers of at least 0. | required | Contradicts LCP-3.6-8. |
-| LCP-schema-8 | license.schema.json | - | Document | Stated | A `hint` link has an `href` in `uri` format, so it is not only a URI Template. | required | §3.5 allows a URI Template in any `href`. |
-| LCP-schema-9 | license.schema.json | - | Document | Stated | A `publication` link has an `href` in `uri` format, so it is not only a URI Template. | required | §3.5 allows a URI Template in any `href`. |
+| LCP-schema-8 | license.schema.json | - | Document | Stated | At least one `hint` link has an `href` in `uri` format (the schema's `contains`), so a URI Template alone does not satisfy it. | required | §3.5 allows a URI Template in any `href`. Every link also falls under LCP-schema-11. |
+| LCP-schema-9 | license.schema.json | - | Document | Stated | At least one `publication` link has an `href` in `uri` format (the schema's `contains`), so a URI Template alone does not satisfy it. | required | §3.5 allows a URI Template in any `href`. Every link also falls under LCP-schema-11. |
 | LCP-schema-10 | link.schema.json | - | Document | MAY | `rel` may be one string or an array of strings. | optional | Also applies to Status Document links. |
+| LCP-schema-11 | link.schema.json | - | Document | Stated | A link's `href` is in `uri-template` format when `templated` is true, and otherwise in `uri` format. | required | A `uri` has a scheme, so a relative reference fails (JSON Schema draft-07 validation §7.3.5). Also applies to Status Document links. |
+| LCP-schema-12 | link.schema.json | - | Document | Stated | A link's `profile`, when present, is in `uri` format. | required | The format of the URI of LCP-3.5-7 and LSD-2.5-7. Also applies to Status Document links. |
 | LSD-2.1-1 | LSD §2.1 | 125, 127 | Document | MUST | A Status Document meets the conformance constraints of JSON documents. | required |  |
 | LSD-2.1-2 | LSD §2.1 | 125, 128 | Document | MUST | A Status Document parses as a single JSON object. | required |  |
 | LSD-2.1-3 | LSD §2.1 | 125, 129 | Document | MUST | A Status Document is encoded in UTF-8. | required |  |
@@ -263,7 +265,7 @@ The second table, [Server features and extensions](#server-features-and-extensio
 | LSD-2.7-6 | LSD §2.7 | 209, 214 | Document | Stated | An event has `timestamp`, the ISO 8601 time it occurred. | required | status.schema.json requires no event key. |
 | LSD-2.7-7 | LSD §2.7 | 217-225 | Document | Stated | Event `type` is `register`, `renew`, `return`, `revoke` or `cancel`, naming the event that occurred. | required |  |
 | LSD-3-1 | LSD §3 | 229 | Provider | Stated | Interactions are offered through the Status Document's `links`. | required |  |
-| LSD-3.1-1 | LSD §3.1 | 233 | Provider | MUST | Report errors as Problem Details JSON objects (RFC 7807). | required | Keyword not tagged. |
+| LSD-3.1-1 | LSD §3.1 | 233 | Provider | MUST | Report errors as Problem Details JSON objects (RFC 7807). | required | Keyword not tagged. RFC 7807 §3 identifies the format with the media type `application/problem+json`, which LSD does not name. Inference: error responses use it. OBS-18: the observed server sends `application/json`. |
 | LSD-3.1-2 | LSD §3.1 | 233, 235 | Provider | MUST | A Problem Details object has `title` and `type`. | required |  |
 | LSD-3.1-3 | LSD §3.1 | 236 | Provider | SHOULD | Localize `title` and `detail` according to `Accept-Language`. | optional |  |
 | LSD-3.1-4 | LSD §3.1 | 238 | Provider | Stated | A failed interaction returns one of the failure types listed for that interaction. | required |  |
@@ -300,8 +302,8 @@ The second table, [Server features and extensions](#server-features-and-extensio
 | LSD-3.4-2 | LSD §3.4 | 314 | Document | MAY | The Status Document may offer a `return` link. | optional | Table: Required, No. |
 | LSD-3.4-3 | LSD §3.4 | 314 | Document | Stated | The `return` link is templated. | required |  |
 | LSD-3.4-4 | LSD §3.4 | 314 | Provider | Stated | Return is a PUT request. | required |  |
-| LSD-3.4-5 | LSD §3.4 | 319 | Provider | MAY | A return request may carry `id`, the device identifier. | optional | Table: Required, No. |
-| LSD-3.4-6 | LSD §3.4 | 320 | Provider | MAY | A return request may carry `name`, the device name. | optional | Table: Required, No. |
+| LSD-3.4-5 | LSD §3.4 | 319 | Provider | Stated | Accept a return request with or without `id`, the device identifier. | required | Table: Required, No. Inference: the client may leave it out, so the server accepts the request without it. OBS-25: the observed server refuses a return without it. |
+| LSD-3.4-6 | LSD §3.4 | 320 | Provider | Stated | Accept a return request with or without `name`, the device name. | required | Table: Required, No. Inference: the client may leave it out, so the server accepts the request without it. OBS-25: the observed server refuses a return without it. |
 | LSD-3.4-7 | LSD §3.4 | 326 | Provider | MUST | Return sets the license `end` to the current date and time, so the license expires. | required |  |
 | LSD-3.4-8 | LSD §3.4 | 326 | Provider | MUST | Return responds with the updated Status Document and HTTP 200. | required |  |
 | LSD-3.4-9 | LSD §3.4 | 326 | Provider | MUST | Return changes status `active` to `returned`. | required |  |
@@ -322,9 +324,9 @@ The second table, [Server features and extensions](#server-features-and-extensio
 | LSD-3.5-4 | LSD §3.5 | 368 | Provider | Stated | An interactive `renew` link takes GET and returns an HTML page, with media type `text/html`. | required | Applies to this kind of renewal (line 363). |
 | LSD-3.5-5 | LSD §3.5 | 368 | Document | Stated | An interactive `renew` link is not templated. | required | Applies to this kind of renewal (line 363). |
 | LSD-3.5-6 | LSD §3.5 | 368 | Provider | SHOULD | The interactions on the HTML page end by extending the license term. | optional |  |
-| LSD-3.5-7 | LSD §3.5 | 371, 375 | Provider | MAY | A programmatic renew request may carry `id`, the device identifier. | optional | Table: Required, No. |
-| LSD-3.5-8 | LSD §3.5 | 371, 376 | Provider | MAY | A programmatic renew request may carry `name`, the device name. | optional | Table: Required, No. |
-| LSD-3.5-9 | LSD §3.5 | 371, 377 | Provider | MAY | A programmatic renew request may carry `end`, the new ISO 8601 expiry date. | optional | Table: Required, No. |
+| LSD-3.5-7 | LSD §3.5 | 371, 375 | Provider | Stated | Accept a programmatic renew request with or without `id`, the device identifier. | required | Table: Required, No. Inference: the client may leave it out, so the server accepts the request without it. OBS-23: the observed server refuses a renew without it. |
+| LSD-3.5-8 | LSD §3.5 | 371, 376 | Provider | Stated | Accept a programmatic renew request with or without `name`, the device name. | required | Table: Required, No. Inference: the client may leave it out, so the server accepts the request without it. OBS-23: the observed server refuses a renew without it. |
+| LSD-3.5-9 | LSD §3.5 | 371, 377 | Provider | Stated | Accept a programmatic renew request with or without `end`, the new ISO 8601 expiry date. | required | Table: Required, No. Inference: the client may leave it out, so the server accepts the request without it. OBS-22: the observed server accepts a renew without it. |
 | LSD-3.5-10 | LSD §3.5 | 383 | Provider | MUST | A renewal updates the license `end`. | required |  |
 | LSD-3.5-11 | LSD §3.5 | 383 | Provider | MAY | The new `end` is the requested date, or results from an extension period the server controls. | optional |  |
 | LSD-3.5-12 | LSD §3.5 | 383 | Provider | MUST | A renewal responds with the updated Status Document and HTTP 200. | required |  |
@@ -361,7 +363,7 @@ The second table, [Server features and extensions](#server-features-and-extensio
 | PDF-16 | lcpdf.schema.json | - | Document | Stated | A `type` on any `readingOrder` item is `application/pdf`. | required | The schema description says one or more PDF documents; the prose speaks of one encrypted PDF. |
 | NOTE-KR-1 | Key Retrieval note | - | Provider | MAY | Send an authenticated User's hashed passphrase with the license link in OPDS, so the reading app need not prompt. | optional | The note requires authentication for such an entry (line 191). OPDS 1 text says hex (line 202) but its sample is Base64 (line 212); OPDS 2 says Base64 (line 222). |
 | NOTE-KR-2 | Key Retrieval note | - | Provider | MAY | Link from the License Document to an OPDS Publication that gives the hashed passphrase after the User authenticates. | optional | Link relation `http://opds-spec.org/acquisition`, type `application/opds-publication+json`. The note's sample (line 267) puts `user_key` outside `encryption`, unlike LCP §3.4. |
-| NOTE-PU-1 | Profile Upgrade note | - | Provider | MAY | Advertise in the Status Document one `license` link per supported Encryption Profile, each with `profile`, the legacy one first. | optional | The note says order matters to legacy clients (line 258); LSD §3.2 says it does not. |
+| NOTE-PU-1 | Profile Upgrade note | - | Provider | MAY | Advertise in the Status Document one `license` link per supported Encryption Profile, each with `profile`, the legacy one first. | optional | The note says order matters to legacy clients (line 258); LSD §3.2 says it does not. The note says servers that support a new profile must keep serving clients of the legacy one, at least for a reasonable transitional phase (line 21). |
 | NOTE-PU-2 | Profile Upgrade note | - | Provider | MAY | Serve a license in each supported profile at its own URL, keeping the encrypted publication and Content Key. | optional | The note words the extra routes as must (line 252), within an optional mechanism. |
 
 ## Server features and extensions
@@ -401,7 +403,7 @@ The second table, [Server features and extensions](#server-features-and-extensio
 | EXT-13 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Profile registry; experimental profiles off by default and offered only as an additional `license` link after the legacy one. | proposed extension | ARCH-13; NOTE-PU-1. |
 | EXT-14 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Retention and purge of device data and user data of ended licences. | proposed extension | ARCH-10. |
 | EXT-15 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | OpenAPI document of the HTTP API, generated from the code. | proposed extension | `AGENTS.md`, Testing. |
-| EXT-16 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Operator limits on publication size, entry count, inflated size and parse time. | proposed extension | Publication analysis, Hostile input. |
+| EXT-16 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Operator limits on publication size, entry count and inflated size. | proposed extension | Publication analysis, Hostile input. |
 
 ## Decisions for the product owner
 
@@ -423,6 +425,7 @@ All read on 2026-12-25.
 | Status schema | https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/schema/status.schema.json | commit `812dd91` | BSD-3-Clause, repository `LICENSE` |
 | LCP for PDF schema | https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/schema/lcpdf.schema.json | commit `812dd91` | BSD-3-Clause, repository `LICENSE` |
 | RFC 4627, JSON | https://www.rfc-editor.org/rfc/rfc4627.txt | July 2006 | The Internet Society (2006), BCP 78 |
+| RFC 7807, Problem Details | https://www.rfc-editor.org/rfc/rfc7807 | March 2016 | IETF Trust, BCP 78 |
 | JSON Schema Validation, draft-07 | https://json-schema.org/draft-07/draft-handrews-json-schema-validation-01 | draft-handrews-json-schema-validation-01 | IETF Trust Legal Provisions |
 | Readium Web Publication Manifest publication schema | https://readium.org/webpub-manifest/schema/publication.schema.json | as served, unversioned | not stated in the file |
 | Observation of EDRLab's LCP Server 2.1.0 | [observed-lcp-server.md](observed-lcp-server.md) | this repository | MIT |
