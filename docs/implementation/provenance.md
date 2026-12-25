@@ -22,7 +22,7 @@ The Use column is one of: `specification` (what our software or its input must d
 | RISK | [Risk register](risk-register.md) |
 | EST | [Estimate](estimate.md) |
 | ASK | [Questions for EDRLab](edrlab-questions.md) |
-| REC | Decision records [0001](../decisions/0001-server-operator-first.md), [0002](../decisions/0002-sales-and-lending.md), [0003](../decisions/0003-epub-then-pdf.md), [0004](../decisions/0004-mit-licence.md), [0005](../decisions/0005-no-edrlab-material-in-repository.md), [0006](../decisions/0006-post-quantum-room-only.md), [0007](../decisions/0007-required-reading-apps.md), [0008](../decisions/0008-own-admin-api.md) |
+| REC | Decision records [0001](../decisions/0001-server-operator-first.md), [0002](../decisions/0002-sales-and-lending.md), [0003](../decisions/0003-epub-then-pdf.md), [0004](../decisions/0004-mit-licence.md), [0005](../decisions/0005-no-edrlab-material-in-repository.md), [0006](../decisions/0006-post-quantum-room-only.md), [0007](../decisions/0007-required-reading-apps.md), [0008](../decisions/0008-own-admin-api.md), [0009](../decisions/0009-crate-set-and-production-profile-plugin.md), [0010](../decisions/0010-canonical-form-and-signing.md), [0011](../decisions/0011-license-wire-format.md), [0012](../decisions/0012-cryptography-and-keys-at-rest.md), [0013](../decisions/0013-publication-protection.md), [0014](../decisions/0014-status-lifecycle.md), [0015](../decisions/0015-api-access-and-privacy.md), [0016](../decisions/0016-clean-room-and-test-material.md) |
 
 ## Pinned versions
 
@@ -93,6 +93,8 @@ The Use column is one of: `specification` (what our software or its input must d
 | Rust crate registry | [crates.io API](https://crates.io/api/v1/crates) | Latest stable releases as listed | Per crate | fact | ARCH |
 | Files and documentation of the candidate crates | No URL recorded; the files are named in ARCH | Releases listed in ARCH | Per crate | fact | ARCH |
 | RustSec advisory database | [advisory-db](https://github.com/rustsec/advisory-db) | `bc59f0e1a3b483937cc168f612e1fee83e0216ec` | CC0 1.0 | fact | ARCH |
+| `aws-lc-rs`, `cbc` and `rustls-webpki` documentation on docs.rs | [aws-lc-rs cipher](https://docs.rs/aws-lc-rs/latest/aws_lc_rs/cipher/index.html), [aead::LessSafeKey](https://docs.rs/aws-lc-rs/latest/aws_lc_rs/aead/struct.LessSafeKey.html), [cbc::Encryptor](https://docs.rs/cbc/latest/cbc/struct.Encryptor.html), [rustls-webpki features](https://docs.rs/crate/rustls-webpki/latest/features) | 1.20.0, 0.2.1, 0.103.17 | Per crate | fact | ARCH, REC |
+| AWS-LC RSA implementation | [rsa_impl.c](https://github.com/aws/aws-lc/blob/main/crypto/fipsmodule/rsa/rsa_impl.c) | `main` as served | Apache-2.0 OR ISC for new files | fact | ARCH, REC |
 | The Marvin Attack | [marvin](https://people.redhat.com/~hkario/marvin/) | As served | Not stated | fact | ARCH |
 | `AGENTS.md`, the task proposal and the roadmap idea | In this repository | `7710566` | MIT | fact | ARCH, OPEN, EST, REC |
 
@@ -115,6 +117,7 @@ Identifiers and namespaces in the documents, such as profile and algorithm URIs,
 | Sections 01 to 07 of this research task | Each reported opening none |
 | Section 08, this document and the compatibility matrix | None opened |
 | Section 09, the decision pack | None opened |
+| Review fix of section 07, the architecture proposal, open decisions and records 0009 to 0016 | None opened |
 | Proposal stage, before the sections | An agent read the Go servers' routing and request handling source to list their endpoints for scoping; nothing from it was copied into the repository |
 
 - The entries for sections 01 to 07 rest on each section's own report.
