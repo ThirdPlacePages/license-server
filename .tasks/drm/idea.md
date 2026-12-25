@@ -9,6 +9,8 @@
 
 ---
 
+For this tasks. There is no need for task-prepare. We can go straight to task-propose.
+
 # 1. Project vision
 
 Build a production-quality Rust implementation of the Readium License Content Protection (LCP) ecosystem.
