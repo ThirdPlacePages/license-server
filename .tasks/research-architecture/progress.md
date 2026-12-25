@@ -7,7 +7,7 @@ Integration branch: task/research-architecture/integration
 ## Sections
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
-| 01 | feature-matrix | - | - | planned | |
+| 01 | feature-matrix | - | df6b55f | landed | Coverage and doc checks pass; 313 rows. No .go file opened. |
 | 02 | observed-server | - | - | planned | |
 | 03 | lcp-analysis | 01, 02 | - | planned | |
 | 04 | lsd-analysis | 01, 02 | - | planned | |
