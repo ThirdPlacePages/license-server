@@ -8,7 +8,7 @@ Integration branch: task/research-architecture/integration
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
 | 01 | feature-matrix | - | df6b55f | landed | Coverage and doc checks pass; 313 rows. No .go file opened. |
-| 02 | observed-server | - | - | planned | |
+| 02 | observed-server | - | 91e535c | landed | Secrets and doc checks pass; signature form re-verified by the orchestrator. No .go file opened. Two server schema JSON files were diffed (outside the allow-list; nothing used). |
 | 03 | lcp-analysis | 01, 02 | - | planned | |
 | 04 | lsd-analysis | 01, 02 | - | planned | |
 | 05 | cryptography-analysis | 01, 02 | - | planned | |
@@ -21,7 +21,7 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
-None.
+- Section 02 ran on an Opus agent instead of Sonnet: its findings drive the signing code.
 
 ## Checks
 | Date | Commit | Result |
