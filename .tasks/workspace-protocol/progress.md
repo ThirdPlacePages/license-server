@@ -7,7 +7,7 @@ Integration branch: task/workspace-protocol/integration
 ## Sections
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
-| 01 | workspace-conventions | - | - | planned | |
+| 01 | workspace-conventions | - | 35f7aa7 | landed | check.sh and per-crate fmt, clippy, test green (0 tests, no code yet). |
 | 02 | json-parsing | 01 | - | planned | |
 | 03 | canonical-form | 02 | - | planned | |
 | 04 | reading-engine-links | 03 | - | planned | |
