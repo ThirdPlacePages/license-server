@@ -266,3 +266,4 @@ Verified and correct (no finding): LCP §5.5.1/§5.5.2/§7.2/§7.5 claims; LSD �
 
 19. **Section 09 (decision records), Nit — records lean on a proposal that will be deleted.** Each record's Context says "The Phase 0 proposal (decision Dn)". proposal.md is deleted at the end of Review, so the record must stand alone. 0001 omits D2's reason ("fixes what the architecture puts first"), and no record says the PO made the decision. 0002's consequence "A purchase has no `rights.end` (LCP-3.6-6)" is a modelling inference, not D3: LCP-3.6-6 only says an absent right is unconstrained. Fix: say "Decided by the product owner on 2026-12-25" and give the reason in each; label the 0002 line as inference.
 
+**Outcomes:** 1 to 19 fixed in `ac163b7` (6 narrower than written); OD-71 decided and two defects fixed in `f55c67b`.
