@@ -86,7 +86,8 @@ The schema adds these rules:
 - no two Link Objects are identical (LCP-schema-4);
 - the `hint` and `publication` links have an `href` in `uri` format (LCP-schema-8, LCP-schema-9);
 - `rel` is a string or an array of strings (LCP-schema-10);
-- an `href` without `templated: true` has `uri` format, and a templated one `uri-template` format ([link schema][spec-link]).
+- an `href` without `templated: true` has `uri` format, and a templated one `uri-template` format (LCP-schema-11);
+- a link's `profile`, when present, has `uri` format (LCP-schema-12).
 
 ### `rights`
 

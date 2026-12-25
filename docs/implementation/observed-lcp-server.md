@@ -375,7 +375,7 @@ The server never used `.../error/renew/date` or `403`.
 
 ### OBS-25: Return
 
-LSD §3.4: `id` and `name` are optional; the end is set to now; `active` becomes `returned` and `ready` becomes `cancelled`; a second return fails with `403` `.../error/return/already`; an expired one with `403` `.../error/return/expired`. The server:
+LSD §3.4: `id` and `name` are optional; the end is set to now; `active` becomes `returned` and `ready` becomes `cancelled`; it lists the failure types `.../error/return/already` and `.../error/return/expired`, both `403`. Inference: these answer a second return and the return of an expired licence. The server:
 
 * on an `active` loan: `200`, `returned`, end = now, `updated.license` and `updated.status` changed, `return` event, `potential_rights` removed;
 * on a `ready` loan (never registered): `400` `.../error/return` "non-active license", status unchanged;
