@@ -1,0 +1,7 @@
+//! Readium LCP License Documents, LSD Status Documents and Problem Details:
+//! strict parsing, validation, serialisation and the LCP canonical form.
+//!
+//! The crate takes no HTTP framework, database or async runtime, and it emits
+//! no logs. Its modules are its API.
+
+#![deny(clippy::print_stdout, clippy::print_stderr)]

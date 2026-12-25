@@ -1,0 +1,15 @@
+[package]
+name = "lcp-protocol"
+description = "Readium LCP License Documents, LSD Status Documents and Problem Details: strict parsing, validation, serialisation and the LCP canonical form."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+
+[lints]
+workspace = true
