@@ -28,3 +28,4 @@ Status: planned, landed, reviewed, blocked.
 ## Checks
 | Date | Commit | Result |
 |---|---|---|
+| 2026-12-26 | tip of Review | Green: documents only, no Cargo workspace (`AGENTS.md`, Testing and merging). Doc check passes. |
