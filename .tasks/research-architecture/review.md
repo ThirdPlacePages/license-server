@@ -106,6 +106,8 @@ Verified independently (no `.go` file or private key opened):
 - §5.3 rules 2, 4 and 5, §5.2.1 (`issued`) and §5.5.1 step 4 (last updated) say what the documents say.
 - App behaviour matches the cited code for: SHA-256 to lower-case hex in all three apps; last-byte unpadding (Swift, Kotlin, Thorium fallback); the profile list in all three; Thorium's algorithm check; 7-day CRL refresh; KT hash 44/64 characters; TH length and hash refusal; SW negative rights become nil while KT blocks; KT/SW keep the counters of the first licence; SW date formats; TH `rel` compared as one string; detection by the `URI` attribute.
 
+**Outcomes:** 1 to 11 fixed in `db391e6`; the follow-up citations in `3eba945`.
+
 ## Findings
 
 1. **03 + 05, Should fix.** At `lcp-analysis.md:333-339` and `cryptography-analysis.md:327-333`, AMB-LCP-9 and AMB-CRY-7 are the same question (how encrypted user fields are encoded). One says `PO decision: yes`, the other `no`. AMB-LCP-10 and AMB-LCP-11 (`lcp-analysis.md:341-355`) repeat `cryptography-analysis.md:137-145`, which section 03's plan step 9 forbids ("name it, do not repeat it"). Why it matters: later tasks and the decision pack will count the same question twice, with flags that contradict each other. Fix: keep AMB-CRY-7 as the only entry and settle one PO flag. I would say yes, because it is a compatibility question. Shrink AMB-LCP-9, -10 and -11 to one-line pointers, or drop them, and update the table at `lcp-analysis.md:142,147,148` and the list at `:390`. Status: live.
@@ -136,6 +138,8 @@ Verified independently (no `.go` file or private key opened):
 
 **Verdict: request changes.** Both documents are accurate and well sourced, and the decisive observations reproduce. But the matrix misses one schema rule and misclassifies the optional LSD request parameters, and the observation document turns one reading of §5.3 rule 5 into a fact. Later signing and LSD code would inherit all three.
 
+**Outcomes:** 1 to 11 fixed in `fd0a629` (finding 3 was partly inaccurate); the OBS-25 inference mark in `3eba945`.
+
 ## Verified
 - Coverage script rerun: LCP 88, LSD 34, PDF 10 tagged lines, `uncovered: []`. The row counts per class match lines 40-47. Every row follows the class rules: Client gives out of scope, MUST/MUST NOT/Stated give required, SHOULD/SHOULD NOT/MAY give optional. Section 07 changed no specification row.
 - About 60 rows checked against the specification lines for wording, level and applies-to. Checked: LCP §2.1-§3.8, §4.2-§4.4, §5.2-§5.5, §6.2-§6.3, §7; LSD §2.1-§4.2; LCP-PDF lines 13-25. The schema rows were checked against license, link, status and lcpdf schemas. The hash at LCP line 782 is the SHA-256 of line 776, so the LCP-5.3-3 note holds.
@@ -163,6 +167,8 @@ Verified independently (no `.go` file or private key opened):
 **Verdict: request changes.** Both documents are accurate in nearly every claim I checked. That covers the transition table against LSD §2.3 and §3.3 to §3.5, the failure table, the clear set against LCP §2.1 and OCF 3.2, the compression order, the encryption.xml form, the LCP for PDF layout, the observed ZIP headers and most claims about reading-app code. Two gaps would still lead to a wrong or incomplete implementation: one AMB-PUB-2 recommendation would refuse common publisher EPUBs that all three apps read, and LSD has no list of hostile inputs.
 
 Verified, no finding: the LSD §3.3, §3.4 and §3.5 rows, status codes and titles; the schema `uniqueItems` and the required `license` link; Thorium blocking on status (openPublication.ts L143-158); Kotlin's `ignoreInternetErrors` applying to writable containers only (LicensesService L333, LicenseValidation L189); Kotlin's license dates taking precedence (L406-447); Kotlin's `end=` expansion and 400/403 mapping (URITemplate.kt, License.kt L196-282); Swift marking a device registered before it checks the response (DeviceService); Swift dropping incomplete events; Swift's `+0000` dates and `urlQueryAllowed` encoding; the OCF 3.2 OriginalLength "positive integer"; "encrypted files SHOULD be stored"; the EPUB 3.3 `EncryptedKey [1 or more]` and the EPUB 3.4 fix of 13 November 2026; RWPM-ENC requiring `profile`; the 1008-byte entry for 989 bytes; the range formula; the observed ZIP flags (data descriptor on every entry, `mimetype` included; `cover.jpg` deflated); Thorium `supports()` (profile check).
+
+**Outcomes:** 1 to 8 fixed in `5fdeb78`.
 
 ## Findings
 
