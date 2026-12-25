@@ -136,7 +136,7 @@ Inference: the smallest abstraction that serves the basic profile and a producti
 | Resource, value and signature algorithms | fixed functions in `lcp-crypto`, chosen by the URIs in the spec | AES-256-CBC (XML Encryption padding), RSA PKCS#1 v1.5 SHA-256 |
 
 - A `Profiles` registry holds the enabled profiles, keyed by URI. The service is built with it; nothing else knows which profiles exist.
-- One enabled legacy profile is the default, named in the settings; the default setting is the basic profile. Every licence is issued in it ([record 0014](../decisions/0014-status-lifecycle.md)).
+- One enabled legacy profile is the default, named in the settings; the default setting is the basic profile. Every licence is issued in it ([record 0014](../decisions/0014-status-lifecycle.md)). The basic profile is for test only (LCP §6.1): it is issued only with the setting `allow_test_profile` on, and otherwise start-up fails (OD-71).
 - Content encryption does not depend on the profile beyond the resource algorithm URI, so one protected publication serves licences of every profile (NOTE-PU-2, AMB-PUB-7).
 - A profile that changes an algorithm, not just the derivation, adds a function to `lcp-crypto` and a URI to match. No trait is added for algorithms until a second one exists.
 - Inference: if EDRLab's library also changes how `key_check` or `content_key` are encrypted, `UserKeyDerivation` widens to an `encrypt_for_license` method. That is unknown until EDRLab answers the open question of the cryptography analysis on the library's interface.
@@ -370,8 +370,8 @@ No User Key is stored. Device ids and names, and the events that carry them, are
 | `lcp key check` | no | the configured credentials, as at server start |
 | `lcp token new` | no | print a new admin token once, and its SHA-256 for the settings |
 | `lcp kek rotate` | yes | open values sealed under a retired key-encryption key and seal them again under the current one |
-| `lcp publication add|show|list|withdraw` | yes | as the admin API |
-| `lcp license create|show|document|status|renew|return|revoke|cancel` | yes | as the admin API |
+| `lcp publication add\|show\|list\|withdraw` | yes | as the admin API |
+| `lcp license create\|show\|document\|status\|renew\|return\|revoke\|cancel` | yes | as the admin API |
 | `lcp purge` | yes | delete device data of licences ended more than the retention period ago (ARCH-10) |
 
 - The idea's `lcp license inspect` is `lcp inspect`, and its `lcp server` is the `lcp-api` binary, which keeps Axum out of the CLI.
@@ -433,7 +433,7 @@ Every ARCH item was decided on 2026-12-25, during an unsupervised run in which t
 - **ARCH-13: enabling an experimental profile.** A Cargo feature, off by default, and a settings switch, off by default (OD-67, record 0015).
 - **ARCH-14: purchase and loan in the API.** An explicit `kind` (OD-30, record 0015).
 - **ARCH-15: cryptographic backend.** `aws-lc-rs` for RSA signing and verification and AES-256-GCM; RustCrypto `aes`, `cbc` and `sha2` for the LCP value and resource format; `rustls-webpki` for path and CRL checks; `getrandom` for random bytes (OD-13, record 0012).
-- Open for the product owner: the fallback signing rule of AMB-CRY-5 (OD-28) signs some fresh licences with a certificate that was not valid at `issued`, which LCP-5.2.1-5 forbids; record 0010 records it with that conflict.
+- To review: the fallback signing rule of AMB-CRY-5 (OD-28) signs some fresh licences with a certificate that was not valid at `issued`, which LCP-5.2.1-5 forbids; record 0010 records it with that conflict.
 
 ## Sources
 

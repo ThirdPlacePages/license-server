@@ -60,6 +60,7 @@ Documents that bear on it:
 ### Profiles (OD-57, OD-58)
 
 - The default legacy profile is a setting, by default the basic profile; every licence is issued in it, and the Issue request names no profile.
+- The basic profile is for test only (LCP §6.1), so it is issued only when the setting `allow_test_profile`, off by default, is on. With it off, a server or command whose default profile is the basic profile refuses to start, saying which setting to change (OD-71).
 - With one enabled profile, the Status Document has one `license` link, to `/licenses/{license_id}`.
 - When a second profile is enabled, that link comes first with its `profile`, followed by one `license` link per further enabled profile for which the licence has material, each with its `profile` and the URL `/licenses/{license_id}?profile=<URI>` (LSD-3.2-3, NOTE-PU-1, NOTE-PU-2) (OD-57, AMB-LSD-1). The route and those links are built with the second profile (OD-58).
 - An experimental profile is never the default and never the first link ([record 0015](0015-api-access-and-privacy.md)).

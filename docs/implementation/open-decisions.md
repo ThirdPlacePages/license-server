@@ -1,6 +1,6 @@
 # Open decisions
 
-The choices that [`AGENTS.md`](../../AGENTS.md) reserves for the product owner and that Phase 0 leaves open. Each has its context, options, a recommendation and a consequence. Every entry but OD-71 is decided: see [Decisions taken](#decisions-taken). The records in `docs/decisions/` state each decision; this document keeps the options weighed.
+The choices that [`AGENTS.md`](../../AGENTS.md) reserves for the product owner and that Phase 0 leaves open. Each has its context, options, a recommendation and a consequence. Every entry is decided: see [Decisions taken](#decisions-taken). The records in `docs/decisions/` state each decision; this document keeps the options weighed.
 
 ## Reading this document
 
@@ -10,7 +10,7 @@ The choices that [`AGENTS.md`](../../AGENTS.md) reserves for the product owner a
 
 ## Decisions taken
 
-All entries but OD-71 were decided on 2026-12-25, during an unsupervised run in which the product owner role was delegated. Each takes its recommended option, except the two departures below.
+All entries were decided on 2026-12-25 (OD-71 on 2026-12-26), during an unsupervised run in which the product owner role was delegated. Each takes its recommended option, except the two departures below.
 
 | Record | Entries |
 | --- | --- |
@@ -30,7 +30,7 @@ Departures from the recommendation:
 
 OD-39 and OD-68 are human actions, decided but not done: EDRLab has not been asked for the test-grade library, and no device has been bought.
 
-OD-71 is not decided: the review of the decision pack raised it after the other entries were taken. Until it is, [record 0014](../decisions/0014-status-lifecycle.md) stands.
+OD-71 was raised by the review of the decision pack and takes option (b), recorded in [record 0014](../decisions/0014-status-lifecycle.md).
 
 ## Decide first
 
@@ -91,7 +91,7 @@ OD-71 is not decided: the review of the decision pack raised it after the other 
 | OD-37 | [User data in a licence](../specifications/lcp-analysis.md#decisions-for-the-product-owner) (LCP-3.7-2). | (a) an opaque `user.id` in clear, `name` and `email` only if supplied, encrypted; (b) no `user` object; (c) `name` and `email` in clear | (a) | Apps can look up stored keys by `user.id`; little personal data is readable. |
 | OD-38 | [Provider extensions](../specifications/lcp-analysis.md#decisions-for-the-product-owner): own links, rights or user fields (LCP-3.5-16, LCP-3.6-12, LCP-3.7-7). | (a) none in the first version; (b) allow them, named by URIs | (a) | A smaller API; adding them later breaks nothing signed. |
 | OD-39 | [Test-grade reading library](compatibility-matrix.md#decisions-for-the-product-owner) for iOS and Android, required by record [0007](../decisions/0007-required-reading-apps.md). | (a) ask EDRLab before the first release that claims mobile compatibility; (b) claim it only once an operator has production access | (a) | The owner contacts EDRLab; without the library no mobile claim is possible. |
-| OD-71 | Issuing in the basic profile on a server in real use (RISK-36, [risk register](risk-register.md)). The profile is for test only (LCP §6.1), and [record 0014](../decisions/0014-status-lifecycle.md) makes it the default legacy profile. A shop has sold basic-profile licences ([issue 314](../specifications/cryptography-analysis.md#test-and-production-certificates)). | (a) as record 0014: basic by default, with a warning at start and in the readiness report; (b) refuse to issue in it unless a setting, off by default, allows it; (c) as (b), only in a build that registers a production profile | (b) | Not decided. With (b), every test installation switches it on; (b) and (c) amend record 0014. |
+| OD-71 | Issuing in the basic profile on a server in real use (RISK-36, [risk register](risk-register.md)). The profile is for test only (LCP §6.1), and [record 0014](../decisions/0014-status-lifecycle.md) makes it the default legacy profile. A shop has sold basic-profile licences ([issue 314](../specifications/cryptography-analysis.md#test-and-production-certificates)). | (a) as record 0014: basic by default, with a warning at start and in the readiness report; (b) refuse to issue in it unless a setting, off by default, allows it; (c) as (b), only in a build that registers a production profile | (b) | Decided (b), in record 0014. Every test installation switches the setting on. |
 
 ## Phase 4: status documents
 
