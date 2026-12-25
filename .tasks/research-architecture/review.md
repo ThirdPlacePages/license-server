@@ -91,3 +91,42 @@ Findings:
     - Fix sketch: state that `lcp-license` transitions take `now` and the derived status.
     - Status: live.
 
+## 05-cryptography-analysis, 03-lcp-analysis
+
+### Review: sections 05-cryptography-analysis (6205519) and 03-lcp-analysis (a26df30), tip 0bc03b5
+
+**Verdict: request changes.** Every byte-level fact I re-ran held. Two things still need fixing: the duplicated ambiguities disagree on whether the PO must decide, and the consumer steps and the IV rule are stated weakly enough that an implementation built from them could be wrong.
+
+Verified independently (no `.go` file or private key opened):
+- §5.4.1 printed form hashes to `23c684…c2ad`, the fully sorted form to `5e9fe4…6cda`.
+- The example certificate is v1, signed with SHA-1, valid 2014-01-02 to 2015-01-02.
+- `-verifyrecover` on the example signature gives a SHA-1 DigestInfo with digest `7bd1b4…921a`.
+- The example `key_check` is 48 bytes, `encrypted_value` is 64 bytes, and the e-mail is 95 characters.
+- The §5.4.1 signed licence has no `provider`.
+- §5.3 rules 2, 4 and 5, §5.2.1 (`issued`) and §5.5.1 step 4 (last updated) say what the documents say.
+- App behaviour matches the cited code for: SHA-256 to lower-case hex in all three apps; last-byte unpadding (Swift, Kotlin, Thorium fallback); the profile list in all three; Thorium's algorithm check; 7-day CRL refresh; KT hash 44/64 characters; TH length and hash refusal; SW negative rights become nil while KT blocks; KT/SW keep the counters of the first licence; SW date formats; TH `rel` compared as one string; detection by the `URI` attribute.
+
+## Findings
+
+1. **03 + 05, Should fix.** At `lcp-analysis.md:333-339` and `cryptography-analysis.md:327-333`, AMB-LCP-9 and AMB-CRY-7 are the same question (how encrypted user fields are encoded). One says `PO decision: yes`, the other `no`. AMB-LCP-10 and AMB-LCP-11 (`lcp-analysis.md:341-355`) repeat `cryptography-analysis.md:137-145`, which section 03's plan step 9 forbids ("name it, do not repeat it"). Why it matters: later tasks and the decision pack will count the same question twice, with flags that contradict each other. Fix: keep AMB-CRY-7 as the only entry and settle one PO flag. I would say yes, because it is a compatibility question. Shrink AMB-LCP-9, -10 and -11 to one-line pointers, or drop them, and update the table at `lcp-analysis.md:142,147,148` and the list at `:390`. Status: live.
+
+2. **05, Should fix (crypto C3).** At `cryptography-analysis.md:58` and `:304`, the only IV requirement stated is "must not repeat under one key". CBC also needs IVs that cannot be predicted (NIST SP 800-38A, Appendix C). A counter or a value derived from the licence `id` would meet the rule as written and be insecure. Fix: say that the IV must be unpredictable and cite SP 800-38A App. C. The CSPRNG requirement then follows from that rule rather than from an inference. Status: live.
+
+3. **05, Should fix (crypto C6).** At `cryptography-analysis.md:97-104`, "Decryption by a consumer" puts signature and certificate validation at step 6, after the `key_check` and the Content Key are decrypted. Yet its text says "before trusting any of it". LCP §7.2 orders "validate the syntax", then "validate the signature". A tool built from this list would decrypt with fields nobody has verified, and it would expose a `key_check` oracle before the signature check. Fix: make the order syntax and profile, then signature and certificate (§5.5), then User Key, `key_check`, Content Key and resources. Citing LCP-7.2-3 and LCP-7.2-4 is enough. Status: live.
+
+4. **05 + 03, Should fix.** At `cryptography-analysis.md:289` and `lcp-analysis.md:173`, the library error list (101, 102, 111, 112, 141) is incomplete. Kotlin `LcpClient.kt:110-122` also maps 11 ("License is out of date (check start and end date)"), 121, 131 (Content Key decrypt) and 151 (content decrypt). Code 11 shows that the private library enforces `rights.start` and `rights.end` itself, not only the toolkits' check before it. That affects the OBS-3 inference "end before start" at `lcp-analysis.md:257`, and every app that does no check of its own. Fix: list all the codes, and add to §7.5 of the LCP analysis that the library also rejects a licence outside its dates (code 11). Status: live.
+
+5. **03 + 05, Should fix.** At `lcp-analysis.md:248` and `:218` against `cryptography-analysis.md:218`, the LCP analysis infers "keep `issued` and move `updated`" and a stable `id`. The cryptography analysis shows that after a certificate rotation, LCP-5.2.1-5 (the certificate was valid at `issued`) cannot hold for any existing licence whose `issued` keeps its value. The LCP analysis states its inference as if it were settled, while that choice is open for the PO under AMB-CRY-5. Fix: cross-reference AMB-CRY-5 at `lcp-analysis.md:248`, and add "licence refresh after a certificate rotation" to the LCP analysis's decision list. Status: live.
+
+6. **05, Nit.** `cryptography-analysis.md:41` and `lcp-analysis.md:166` say the apps "hash … and pass the lowercase hex". Kotlin also tries the typed text unchanged as a User Key when it is 64 hex characters (`PassphrasesService.kt:53-59`). A passphrase that looks like a SHA-256 hex string is therefore accepted on Kotlin in two forms. That matters for any passphrase or User Key format the server generates or documents. Fix: state it as a fact with its citation. Status: live.
+
+7. **05, Nit.** `cryptography-analysis.md:290` labels the Kotlin row "Without the library". The probe (`LicenseValidation.kt:149-157`) always runs. It tells the production library from the test library, and the toolkit cannot run without one of them. `lcp-analysis.md:201` gets this right ("basic only with the test library"). Fix: relabel the row to "with the test library". Status: live.
+
+8. **05, Nit.** `cryptography-analysis.md:57` says a strict PKCS#7 decryptor "rejects" the observed values. That holds only when N > 1 and the random bytes differ from N. An N = 1 value, which is common for resources, passes PKCS#7. A test that asserts rejection on arbitrary values will sometimes fail. Fix: change "rejects them" to "rejects them except when N = 1 or the random bytes happen to equal N". Status: live.
+
+9. **05, Nit.** `cryptography-analysis.md:27` cites RFC 6931 and says its successor, RFC 9231, "was not read". The cited source is out of date. Fix: read RFC 9231 §2.3.2 and cite it instead. Status: live.
+
+10. **05, Nit.** At `cryptography-analysis.md:129`, AMB-CRY-1's inference that apps accept the fully sorted form rests on `lcpchecker`, which is not a reading app. Under AGENTS.md, compatibility counts only with a test. Fix: add "to be proven by an interoperability test with a reading app (basic profile)" so that later tasks plan that test. Status: live.
+
+11. **03, Nit.** At `lcp-analysis.md:258`, OBS-4 says hex `hash` "passed the schema all the same". The reason is that `contentEncoding` in draft-07 (`link.schema.json`) is only an annotation, so schema validation never checks Base64. That limit matters for the claim at `:157` that output "must pass the schema". Fix: add the reason in one line. Status: live.
+
