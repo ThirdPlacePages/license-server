@@ -1,6 +1,6 @@
 # Feature matrix
 
-The inventory of the requirements of Readium LCP, License Status Document and LCP for PDF, with the IDs other documents cite. It also lists the server features that the Automatic Key Retrieval and Profile Upgrade notes describe.
+The inventory of the requirements of Readium LCP, License Status Document and LCP for PDF, with the IDs other documents cite. It also lists the server features that the Automatic Key Retrieval and Profile Upgrade notes describe. A second table lists behaviour of the observed Go server that no specification requires, and the extensions we propose.
 
 Read from [readium/lcp-specs](https://github.com/readium/lcp-specs) at commit `812dd91d6b90087e657a5c94d04e6f16abd8873b`:
 
@@ -30,14 +30,21 @@ Read from [readium/lcp-specs](https://github.com/readium/lcp-specs) at commit `8
 
 A `required` row about an optional feature or link applies when the feature or link is used.
 
+The second table, [Server features and extensions](#server-features-and-extensions), lists what no specification requires. Its `Lines` and `Level` are `-`, and its `Class` is one of:
+
+- `existing-server behaviour` (`SRV-<n>`): what the observed server does, with the `OBS-` finding as `Source` ([observation document](observed-lcp-server.md)). `Notes` says whether we propose the same.
+- `proposed extension` (`EXT-<n>`): what we propose beyond the specifications, with the [architecture proposal](../architecture/architecture-proposal.md) as `Source`. `Notes` names the open choice it depends on.
+
 ## Rows per class
 
-| Class | LCP | LSD | PDF | NOTE | Total |
-| --- | --- | --- | --- | --- | --- |
-| required | 93 | 69 | 14 | 0 | 176 |
-| optional | 36 | 25 | 2 | 4 | 67 |
-| out of scope | 43 | 27 | 0 | 0 | 70 |
-| all | 172 | 121 | 16 | 4 | 313 |
+| Class | LCP | LSD | PDF | NOTE | SRV | EXT | Total |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| required | 93 | 69 | 14 | 0 | 0 | 0 | 176 |
+| optional | 36 | 25 | 2 | 4 | 0 | 0 | 67 |
+| out of scope | 43 | 27 | 0 | 0 | 0 | 0 | 70 |
+| existing-server behaviour | 0 | 0 | 0 | 0 | 18 | 0 | 18 |
+| proposed extension | 0 | 0 | 0 | 0 | 0 | 16 | 16 |
+| all | 172 | 121 | 16 | 4 | 18 | 16 | 347 |
 
 ## Specification requirements
 
@@ -357,9 +364,48 @@ A `required` row about an optional feature or link applies when the feature or l
 | NOTE-PU-1 | Profile Upgrade note | - | Provider | MAY | Advertise in the Status Document one `license` link per supported Encryption Profile, each with `profile`, the legacy one first. | optional | The note says order matters to legacy clients (line 258); LSD §3.2 says it does not. |
 | NOTE-PU-2 | Profile Upgrade note | - | Provider | MAY | Serve a license in each supported profile at its own URL, keeping the encrypted publication and Content Key. | optional | The note words the extra routes as must (line 252), within an optional mechanism. |
 
+## Server features and extensions
+
+| ID | Source | Lines | Applies to | Level | Requirement | Class | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| SRV-1 | OBS-30 | - | Provider | - | A provider route receives each newly encrypted publication from the encryption tool, with its Content Key in clear. | existing-server behaviour | Not proposed: publications are added through our admin API (ARCH-7), and the Content Key stays in the server. |
+| SRV-2 | OBS-7 | - | Provider | - | Licence generation takes the User Key from the provider as hex `pass_hash`, in either case; the passphrase never reaches the server. | existing-server behaviour | Proposed in substance: our admin API takes a 32-byte User Key (ARCH-5). The observed server also accepts 16 bytes, which we refuse (AMB-CRY-8). |
+| SRV-3 | OBS-29 | - | Provider | - | A fresh licence is built by the provider's gateway calling the server again with the user data and `pass_hash`; the `license` link points to that gateway. | existing-server behaviour | Option (c) of ARCH-4 and option (b) of ARCH-6; the proposal recommends otherwise. |
+| SRV-4 | OBS-29 | - | Provider | - | A fresh licence re-encrypts `content_key` and `key_check` with new IVs. | existing-server behaviour | Not required by LCP; ARCH-4 option (a) reuses the first values. |
+| SRV-5 | OBS-26 | - | Provider | - | An authenticated revoke route sets `cancelled` on a never-registered licence and `revoked` on a registered one, and moves the end to the revocation time. | existing-server behaviour | Proposed as separate revoke and cancel operations of our admin API (AMB-LSD-9). |
+| SRV-6 | OBS-22 | - | Provider | - | A renewal without `end` sets the end to now plus a configured default period, which can shorten a loan. | existing-server behaviour | Not proposed: AMB-LSD-5 recommends adding the period to the current end. |
+| SRV-7 | OBS-23 | - | Provider | - | A renewal beyond a configured maximum is capped at the maximum without error. | existing-server behaviour | Depends on AMB-LSD-6. |
+| SRV-8 | OBS-28 | - | Provider | - | `potential_rights.end` is the first end plus a configured maximum, fixed through renewals. | existing-server behaviour | Depends on AMB-LSD-4. That §2.6 means how far a licence may be extended is the observation document's reading, not the specification's words. |
+| SRV-9 | OBS-21 | - | Provider | - | A repeated registration of the same device adds no event; device `id` and `name` of 300 characters are refused. | existing-server behaviour | Proposed: one registration per licence and device (Storage). A length limit is proposed; its value is ours. |
+| SRV-10 | OBS-20 | - | Provider | - | Revoke and cancel events carry `system` and `admin` as the client `name` and `id`. | existing-server behaviour | Not proposed: LSD-2.7-4 and LSD-2.7-5 describe the client of an interaction. |
+| SRV-11 | OBS-24 | - | Provider | - | Renewal of an expired loan is accepted and the licence becomes `active` again, with a configuration switch documented to refuse it by default. | existing-server behaviour | Depends on AMB-LSD-7. |
+| SRV-12 | OBS-12 | - | Provider | - | The PDF cover is a rendering of the first page. | existing-server behaviour | Not proposed: a cover only when the operator supplies one (publication analysis, Decisions). |
+| SRV-13 | OBS-31 | - | Provider | - | The Content Key is stored in clear; device identifiers and names are stored; the passphrase, User Key, hint and user name and e-mail are not. | existing-server behaviour | ARCH-3 and ARCH-10. |
+| SRV-14 | OBS-30 | - | Provider | - | A health route answers without authentication. | existing-server behaviour | Proposed as EXT-9. |
+| SRV-15 | OBS-30 | - | Provider | - | Provider routes use HTTP Basic authentication. | existing-server behaviour | One option of ARCH-8. |
+| SRV-16 | OBS-2 | - | Provider | - | Licence creation with `?link=true` answers `303` to the fresh-licence link. | existing-server behaviour | Not proposed. |
+| SRV-17 | OBS-30 | - | Provider | - | A licence information route returns the stored record. | existing-server behaviour | Proposed in substance as EXT-4. |
+| SRV-18 | OBS-32 | - | Provider | - | The production library is linked at build time, as a static archive through cgo, under a build tag. | existing-server behaviour | ARCH-2 option (a) is the nearest equivalent. |
+| EXT-1 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Admin API: add, get, list and withdraw publications; the server encrypts. | proposed extension | ARCH-7. |
+| EXT-2 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Admin API: issue a purchase or a loan, returning the signed licence. | proposed extension | ARCH-5, ARCH-14. |
+| EXT-3 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Admin API: renew, return, revoke and cancel a licence. | proposed extension | AMB-LSD-9; revoke and cancel have no request in LSD. |
+| EXT-4 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Admin API: get a licence record, its current document and its Status Document with the device list. | proposed extension | ARCH-10 for the device list. |
+| EXT-5 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Problem Details for admin API errors, with our own `type` URIs. | proposed extension | Mirrors LSD-3.1-1 on the reader-facing side. |
+| EXT-6 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Fresh licence served by our server at a public, unguessable URL, rendered from the stored record. | proposed extension | ARCH-4, ARCH-6. |
+| EXT-7 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Content Keys encrypted at rest under a key-encryption key. | proposed extension | ARCH-3. |
+| EXT-8 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Several signing credentials with their validity, chosen per licence, checked at start, with expiry warnings. | proposed extension | AMB-CRY-5, ARCH-12. |
+| EXT-9 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Health and readiness routes. | proposed extension | Readiness covers database, file store and credentials. |
+| EXT-10 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Rate limits and a registration cap per licence on the unauthenticated LSD routes. | proposed extension | AMB-LSD-13; LSD-3.3-8. |
+| EXT-11 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | CLI: `encrypt`, `inspect`, `verify`, `key check`, `db migrate`, and the admin operations. | proposed extension | Same service as the API. |
+| EXT-12 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Licence verification by our tools, against a given root, CRL and time. | proposed extension | ARCH-11. |
+| EXT-13 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Profile registry; experimental profiles off by default and offered only as an additional `license` link after the legacy one. | proposed extension | ARCH-13; NOTE-PU-1. |
+| EXT-14 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Retention and purge of device data and user data of ended licences. | proposed extension | ARCH-10. |
+| EXT-15 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | OpenAPI document of the HTTP API, generated from the code. | proposed extension | `AGENTS.md`, Testing. |
+| EXT-16 | [architecture proposal](../architecture/architecture-proposal.md) | - | Provider | - | Operator limits on publication size, entry count, inflated size and parse time. | proposed extension | Publication analysis, Hostile input. |
+
 ## Decisions for the product owner
 
-None.
+- Every `EXT-` row is a proposal; the choices it depends on (`ARCH-` and `AMB-` IDs in its `Notes`) are listed in the [architecture proposal](../architecture/architecture-proposal.md).
 
 ## Sources
 
@@ -379,3 +425,5 @@ All read on 2026-12-25.
 | RFC 4627, JSON | https://www.rfc-editor.org/rfc/rfc4627.txt | July 2006 | The Internet Society (2006), BCP 78 |
 | JSON Schema Validation, draft-07 | https://json-schema.org/draft-07/draft-handrews-json-schema-validation-01 | draft-handrews-json-schema-validation-01 | IETF Trust Legal Provisions |
 | Readium Web Publication Manifest publication schema | https://readium.org/webpub-manifest/schema/publication.schema.json | as served, unversioned | not stated in the file |
+| Observation of EDRLab's LCP Server 2.1.0 | [observed-lcp-server.md](observed-lcp-server.md) | this repository | MIT |
+| Architecture proposal | [architecture-proposal.md](../architecture/architecture-proposal.md) | this repository | MIT |
