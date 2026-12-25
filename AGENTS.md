@@ -4,6 +4,8 @@ This repo is an independent Rust implementation of Readium LCP (License Content 
 
 Nothing is released yet: change our own APIs, schema and data freely, with no backwards compatibility. Compatibility with the LCP and LSD specifications and with existing clients is the product.
 
+There is no remote git repo, so instead use branches and worktrees and merge to main into main instead of PR
+
 ## Protocol and cryptography
 
 These bind every agent, in every flow.
