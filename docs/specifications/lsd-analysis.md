@@ -91,7 +91,7 @@ Register, return and renew are LSD interactions. Revoke and cancel are provider 
 | `revoked` | cancel | Open question: not stated | LSD §2.3 | same route as revoke (OBS-26) |
 | `revoked` | expiry | Open question: not stated | LSD §2.3 | not observed |
 | `returned` | register | Open question: not stated | LSD §3.3 | 400 `registration` (OBS-21) |
-| `returned` | return | fails, 403 `return/already`; status unchanged | LSD §3.4 | 400 `return` (OBS-25) |
+| `returned` | return | Inference: fails, 403 `return/already` by its title; status unchanged | LSD §3.4 | 400 `return` (OBS-25) |
 | `returned` | renew | Open question: not stated | LSD §3.5 | 400 `renew` (case A) |
 | `returned` | revoke | Open question: not stated | LSD §2.3 | not observed |
 | `returned` | cancel | Open question: not stated | LSD §2.3 | not observed |
@@ -103,7 +103,7 @@ Register, return and renew are LSD interactions. Revoke and cancel are provider 
 | `cancelled` | cancel | Open question: not stated | LSD §2.3 | not observed |
 | `cancelled` | expiry | Open question: not stated | LSD §2.3 | not observed |
 | `expired` | register | Open question: not stated | LSD §3.3 | 200, event added, stays `expired` (OBS-21) |
-| `expired` | return | fails, 403 `return/expired` | LSD §3.4 | not observed |
+| `expired` | return | Inference: fails, 403 `return/expired` by its title | LSD §3.4 | not observed |
 | `expired` | renew | Open question: not stated, AMB-LSD-7 | LSD §3.5 | 200, back to `active` (OBS-24) |
 | `expired` | revoke | Open question: not stated | LSD §2.3 | not observed |
 | `expired` | cancel | Open question: not stated | LSD §2.3 | not observed |
@@ -121,7 +121,7 @@ Any interaction may fail with a `server` error (LSD §3.3 to §3.5).
 
 ### Requests
 
-A templated link is a URI Template (LSD §2.5), for which LSD cites RFC 6570: the parameters become a query string, and an undefined variable is left out ([RFC 6570][rfc6570] §3.2.1, §3.2.8). LSD gives no maximum length for `id` or `name`; the observed server refuses 300 characters (OBS-21).
+A templated link is a URI Template (LSD §2.5), for which LSD cites RFC 6570: the parameters become a query string, and an undefined variable is left out ([RFC 6570][rfc6570] §3.2.1, §3.2.8). LSD gives no maximum length for `id` or `name`; the observed server refuses 300 characters (OBS-21). Limits are under Hostile input.
 
 | Interaction | `id` | `name` | `end` |
 | --- | --- | --- | --- |
@@ -158,6 +158,26 @@ Types start with `http://readium.org/license-status-document/error/`.
 ### Registration and abuse
 
 Registration gives the server a hint of how many clients used a license (LSD §3.3). A provider that uses it to monitor abuse should guard against forged registrations (LSD-3.3-8). Reading systems must not block the publication when registration fails, and must try again later (LSD §3.3: LSD-3.3-2, LSD-3.3-3).
+
+### Hostile input
+
+Anyone can send these requests (AMB-LSD-13). The dangers, and `We` (what our software should do), are inferences and proposals, settled with AMB-LSD-12. We: a refused request changes nothing and echoes none of its input, logs escape it, and every row has a test. "400" is the interaction's own type: `registration`, `return` or `renew` (LSD-3.1-4).
+
+| Case | Danger | We | Source |
+| --- | --- | --- | --- |
+| A parameter given twice (`id=a&id=b`) | parsers differ on which value counts | 400 | Inference |
+| Broken percent-encoding, or a decoded value that is not UTF-8 | parsers differ; corrupt stored text | 400 | Inference |
+| Control characters or line breaks in `id` or `name` | forged log lines; both return in `events` (LSD-2.7-4, LSD-2.7-5) | 400 | Inference |
+| `id` or `name` over 255 characters once decoded | storage and `events` growth | 400 | OBS-21: 300 refused |
+| Register with `id` or `name` missing or empty | registration of no device | 400 `registration` | LSD-3.3-12, LSD-3.3-13; observed `about:blank` (OBS-21) |
+| Unknown parameter, such as one split off a `name` holding `&` | refusing it breaks a client | ignore it | [templates][s-uri] |
+| `end` not a date-time with offset (AMB-LSD-12): no time or offset, `24:00`, offset out of range, a year such as 99999, or a UTC value outside years 0000 to 9999 | arithmetic overflow, wrong loan length | 400 `renew` | RFC 3339 §5.6 ([RFC 3339][rfc3339]) |
+| `end` with second `60` | date libraries differ | 400 `renew`; Inference: no app produces it | RFC 3339 §5.6 allows leap seconds |
+| `end` with a fraction of a second, or valid but far ahead | none once bounded | drop the fraction (AMB-LSD-3); cap at the maximum (AMB-LSD-6) | observed keeps fractions (OBS-23) |
+| License id unknown or malformed (wrong form, `..`, `%2F`, overlong) | injection, traversal, probing | as an unknown license: retrieval 404 `about:blank`, interaction 400; no lookup for a wrong form | AMB-LSD-10 |
+| Body or `Content-Type` on POST or PUT | memory exhaustion; refusing the header could break a client | never parse either; a body over 4 KiB gets 413 | apps send no body ([device][k-dev], [license][k-lic], [device][s-dev], [license][s-lic], [lsd][t-lsd]); [RFC 9110][rfc9110] §15.5.14 |
+| Query over 8 KiB | memory and log flooding | 414 | RFC 9110 §15.5.15 |
+| Wrong method, such as GET on `register` | a crawler or link preview changes state | 405 with `Allow`, no change | RFC 9110 §15.5.6; observed 405, empty body (status responses table) |
 
 ## Purchases and loans
 
@@ -210,20 +230,22 @@ A license without `rights.end` has no date limit (LCP-3.6-6); this document call
 | Behaviour | Thorium | Kotlin toolkit | Swift toolkit |
 | --- | --- | --- | --- |
 | Buttons | shown whenever the link exists ([controls][t-ui]) | available whenever the link exists ([license][k-lic]) | same ([license][s-lic]) |
-| `renew` link | PUT only with the status type; `text/html` opens a browser; anything else fails ([lcp][t-lcp]) | status type or HTML, as the app prefers, else untyped taken as PUT ([license][k-lic]) | same ([license][s-lic]) |
+| `renew` link | PUT only if `type` is exactly the status type, no parameters; `text/html` opens a browser; anything else fails ([lcp][t-lcp]) | status type or HTML, as the app prefers, else untyped taken as PUT ([license][k-lic]) | same ([license][s-lic]) |
 | `end` | never chosen ([lcp][t-lcp], [lsd][t-lsd]) | asked of the app if the template has `end`; the toolkit's date picker goes up to `potential_rights.end` ([license][k-lic], [picker][k-renew]) | asked of the app if the template has `end`; the standard delegate gives none ([license][s-lic], [delegate][s-renew]) |
-| `return` link | status type; HTML opens a browser ([lcp][t-lcp]) | the first `return` link ([license][k-lic]) | status type or untyped ([license][s-lic]) |
+| `return` link | the exact status type; `text/html` or `application/xhtml+xml` opens a browser ([lcp][t-lcp]) | the first `return` link ([license][k-lic]) | status type or untyped ([license][s-lic]) |
 | Errors | one generic message each for renew and return ([lcp][t-lcp]) | by HTTP status: renew 400 failed, 403 bad period; return 400 failed, 403 already returned or expired; else server error ([license][k-lic]) | same ([license][s-lic]) |
 | After success | fetches the status again, then the new license ([lcp][t-lcp]) | processes the returned status and fetches the new license ([license][k-lic]) | same ([license][s-lic]) |
+| After a web renewal | opens the browser and fetches nothing then ([lcp][t-lcp]) | when the page closes, GETs the License Document's `status` link with `Accept` set to the status type ([license][k-lic]) | same ([license][s-lic]) |
 | `Accept-Language` | interface language ([http][t-http]) | not set by the toolkit ([validation][k-val]) | not set by the toolkit ([validation][s-val]) |
 
 ### What these apps need beyond the specification
 
-- `renew` and `return` links typed as Status Document: Thorium fails without it ([lcp][t-lcp]), though `type` is only a should (LSD-2.5-5).
+- `renew` and `return` links typed exactly `application/vnd.readium.license.status.v1.0+json`, with no parameters: Thorium compares the whole string ([lcp][t-lcp]), though `type` is only a should (LSD-2.5-5).
 - The `license` link typed as License Document or untyped, and the first such link usable by every app. The License Document's `status` link typed as Status Document or untyped ([validation][k-val], [validation][s-val]).
 - `rel` as one string on those links: Thorium compares strings ([lsd][t-lsd]).
 - The HTTP status codes of the failure table: the toolkits read the code, not `type` or `title` ([license][k-lic], [license][s-lic]). Thorium reads a problem body only as `application/problem+json` or `application/api-problem+json` ([content types][t-types]).
 - Events with all of `type`, `name`, `id` and `timestamp`: Swift drops any other ([event][s-event]).
+- A status URL that serves the Status Document whatever the `Accept` header: the toolkits ask for the status type ([license][k-lic], [license][s-lic]), and Thorium sets no `Accept` ([http][t-http]). Inference: a web renewal must be committed, with both `updated` timestamps, before the page closes, since the next fetch is how the app sees it.
 - `message`, `updated.license` and `updated.status` always present: both toolkits reject a document without them ([status][k-status], [status][s-status]).
 - Lenient query parsing. Kotlin fills every template variable, so a renewal for which the app gives no date arrives with `end=` ([templates][k-uri]). Swift formats dates with `+0000` ([dates][s-date]) and encodes values with Foundation's query set ([templates][s-uri]). Inference: `+`, `&` and `=` reach the server unencoded, as a local run of Foundation showed.
 - Fresh licenses that keep the publication link's `hash` and `length`: Thorium downloads the publication again when either changes ([lcp][t-lcp]).
@@ -234,7 +256,7 @@ A license without `rights.end` has no date limit (LCP-3.6-6); this document call
 
 - Register. Inference: the same `id` arriving twice at once should give one registration and one event, through a uniqueness rule on license and device `id`.
 - Renew, return and revoke. Inference: each should check the status and write end, status, timestamps and event as one atomic step, or a late renew could revive a returned or revoked license.
-- Return retries: a client should retry a failed return (LSD §3.4: LSD-3.4-1). A retry after a lost response meets `returned` and gets `return/already`.
+- Return retries: a client should retry a failed return (LSD §3.4: LSD-3.4-1). Inference: a retry after a lost response meets `returned` and gets `return/already`.
 - Renew without `end`: if the period is added to the current end (AMB-LSD-5), retries and several devices each add one. Inference: the maximum end is then the only bound.
 
 ### Clock and timestamps
@@ -261,7 +283,7 @@ A license without `rights.end` has no date limit (LCP-3.6-6); this document call
 | `license` link not templated (LSD-2.5-9) | `templated: true` (OBS-19) | Inference: none, the URL has no variable |
 | Event `name` and `id` (LSD-2.7-4, LSD-2.7-5) | `device_name`, `device_id` (OBS-20) | Swift drops every event ([event][s-event]) |
 | Return of `ready` gives `cancelled` (LSD-3.4-10) | refused (OBS-25) | return fails |
-| Second return is 403 `return/already` (LSD-3.4-18) | 400 `return` (OBS-25) | toolkits show a generic failure ([license][k-lic], [license][s-lic]) |
+| Inference: a second return is 403 `return/already` (LSD-3.4-18) | 400 `return` (OBS-25) | toolkits show a generic failure ([license][k-lic], [license][s-lic]) |
 | `id` and `name` optional on return (LSD-3.4-5, LSD-3.4-6) | 400 without them (OBS-25) | none: all three send both ([lsd][t-lsd], [license][k-lic], [license][s-lic]) |
 | Listed titles (LSD-3.3-21, LSD-3.4-17, LSD-3.5-18) | other titles (OBS-27) | none: apps do not show them ([lcp][t-lcp], [license][k-lic], [license][s-lic]) |
 | A listed failure type (LSD-3.1-4) | `about:blank` for parameter errors (OBS-27) | the status code still drives the toolkits |
@@ -353,7 +375,7 @@ A license without `rights.end` has no date limit (LCP-3.6-6); this document call
 
 - Specification: `end` is ISO 8601 (LSD-3.5-9); nothing covers empty values.
 - Observed: a date without time is refused; offsets and fractions are kept (OBS-23). Reading apps: `end=` and `+0000` can arrive ([templates][k-uri], [dates][s-date]).
-- Recommendation: accept a date-time with `Z` or an offset with or without colon, read a space in it as `+`, and treat an empty value as absent.
+- Recommendation: accept a date-time with `Z` or an offset with or without colon, read a space in it as `+`, and treat an empty value as absent. The limits and refusals, such as 255 characters for `id` and `name`, are under Hostile input.
 - PO decision: yes.
 
 ### AMB-LSD-13: Authentication of interactions
@@ -383,7 +405,7 @@ A license without `rights.end` has no date limit (LCP-3.6-6); this document call
 - AMB-LSD-9: status of a license revoked before activation.
 - AMB-LSD-10: status codes and failure types in unassigned cases.
 - AMB-LSD-11: whether links are withdrawn by status.
-- AMB-LSD-12: how lenient the HTTP contract is with query values.
+- AMB-LSD-12: how lenient the HTTP contract is with query values, and its length limits.
 - AMB-LSD-13: whether return and renew are open to anyone who holds the license.
 - Personal data: whether to offer registration, what to store of `id` and `name`, for how long, whether `events` publishes them, and whether they are kept out of logs.
 - Languages for `message`, `title` and `detail`.
@@ -400,6 +422,8 @@ All read on 2026-12-25.
 | RFC 7807, Problem Details | https://www.rfc-editor.org/rfc/rfc7807 | March 2016 | IETF Trust, BCP 78 |
 | RFC 9457, Problem Details | https://www.rfc-editor.org/rfc/rfc9457 | July 2023 | IETF Trust, BCP 78 |
 | RFC 6570, URI Template | https://www.rfc-editor.org/rfc/rfc6570 | March 2012 | IETF Trust, BCP 78 |
+| RFC 3339, Date and Time on the Internet | https://www.rfc-editor.org/rfc/rfc3339 | July 2002 | The Internet Society, copying permitted |
+| RFC 9110, HTTP Semantics | https://www.rfc-editor.org/rfc/rfc9110 | June 2022 | IETF Trust, BCP 78 |
 | Thorium desktop | https://github.com/edrlab/thorium-reader | commit `d0cf2ac629d39dba23594579eeac6b1a736c9469` | BSD-3-Clause |
 | Readium Kotlin toolkit | https://github.com/readium/kotlin-toolkit | commit `89b96c20c447d0aec17db57a06456b7decffde4c` | BSD-3-Clause |
 | Readium Swift toolkit | https://github.com/readium/swift-toolkit | commit `56821b0e0454a9213635c789a1242953633e2559` | BSD-3-Clause |
@@ -408,7 +432,9 @@ All read on 2026-12-25.
 [schema]: https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/schema/status.schema.json
 [link-schema]: https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/schema/link.schema.json
 [rfc6570]: https://www.rfc-editor.org/rfc/rfc6570
+[rfc3339]: https://www.rfc-editor.org/rfc/rfc3339
 [rfc7807]: https://www.rfc-editor.org/rfc/rfc7807
+[rfc9110]: https://www.rfc-editor.org/rfc/rfc9110
 [rfc9457]: https://www.rfc-editor.org/rfc/rfc9457
 [t-lsd]: https://github.com/edrlab/thorium-reader/blob/d0cf2ac629d39dba23594579eeac6b1a736c9469/src/main/services/lsd.ts
 [t-lcp]: https://github.com/edrlab/thorium-reader/blob/d0cf2ac629d39dba23594579eeac6b1a736c9469/src/main/services/lcp.ts

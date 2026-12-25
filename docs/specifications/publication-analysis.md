@@ -62,6 +62,8 @@ LCP §1.2 defines Codec by intrinsic binary format qualities and gives video and
 | `audio/*`, `video/*`; `image/png`, `jpeg`, `gif`, `webp`, `avif`, `jxl`; `font/woff`, `woff2`; `application/font-woff`, `pdf`, `zip` | Codec | no Deflate, `Method="0"` |
 | All others: XHTML, CSS, SVG, JavaScript, SMIL, JSON, text, TTF, OTF | Non-Codec | raw Deflate, `Method="8"` |
 
+We: keep the deflated form even when it is larger than the input. Inference: the growth is about 0.03% at worst, as [zlib](https://zlib.net/zlib_tech.html) states for its default settings, and one rule keeps the pipeline single-pass. LCP-2.2-2 is a should, so storing such a resource with `Method="0"` stays open.
+
 ### `META-INF/encryption.xml`
 
 The root element is `encryption` in the namespace `urn:oasis:names:tc:opendocument:xmlns:container` (OCF §3.5.2.2). The file is never encrypted (LCP-2.1-1). We write this form, with the prefixes of the LCP §2.2 example:
@@ -97,7 +99,7 @@ The root element is `encryption` in the namespace `urn:oasis:names:tc:opendocume
 | `ds:RetrievalMethod` | Present, with the `URI` and `Type` shown | LCP-2.2-7, LCP-2.2-8, LCP-2.2-9 |
 | `CipherReference/@URI` | Path from the container root as a percent-encoded relative URL (a literal `%` is `%25`) | OCF §3.3; XMLENC §3.3.1; [K-href], [S-href], [T-match] |
 | `Compression/@Method` | `8` Deflate, `0` none | OCF §3.5.2.2.1 |
-| `Compression/@OriginalLength` | Size before compression and encryption, a positive integer. Required when compressed (LCP-2.2-5), recommended otherwise (LCP-2.2-6). We: write it for every resource. | LCP §2.2; OCF §3.5.2.2.1 |
+| `Compression/@OriginalLength` | Size before compression and encryption, a positive integer. Required when compressed (LCP-2.2-5), recommended otherwise (LCP-2.2-6). We: write it for every encrypted resource; empty files stay clear (AMB-PUB-8). | LCP §2.2; OCF §3.5.2.2.1 |
 
 Inference: the prefixes are free, because all three apps match namespace URIs, not prefixes.
 
@@ -249,14 +251,19 @@ LCP cites EPUB 3.2 and OCF 3.2. OCF is now EPUB33 §4.
 
 ## Hostile input
 
-The publication and PDF parsers read untrusted files. We: reject the whole input with a typed error, never extract an entry to disk under its own name, and never fetch a URL found in the input. Every row needs a test.
+The publication and PDF parsers read untrusted files. We: unless a row says otherwise, reject the whole input with a typed error, never extract an entry to disk under its own name, and never fetch a URL found in the input. Every row needs a test.
 
 | Case | Danger | We | Source |
 | --- | --- | --- | --- |
 | Absolute path, drive letter, `..`, backslash or NUL in a ZIP name | Writes outside the target on extraction, here or in an app that receives our copy | Reject | APPNOTE §4.4.17; OCF §3.4 |
 | `full-path`, `href` or `CipherReference` that leaves the root after percent-decoding, or an absolute URL | Traversal, server-side request | Resolve inside the container only | OCF §3.3; EPUB33 §3.6 |
+| Name that is not UTF-8, with or without bit 11 | Without the bit a reader may assume code page 437 and see another name | Reject; read every name as UTF-8 | OCF §3.4; APPNOTE Appendix D |
+| `full-path` or relative manifest `href` with a query or fragment | The entry we encrypt may not be the one an app matches | Reject | EPUB33 §4.2.6.3.1.3, §5.6.2 allow neither; Inference |
+| Manifest item whose entry is not in the ZIP | A parser that assumes it exists fails, or lists it as encrypted | Keep the item, write no `EncryptedData`; a missing package document is rejected | EPUB33 §4.2.5; Inference |
+| One entry listed with `media-type`s of both classes, as by two renditions | Its treatment depends on reading order | Encrypt once; do not deflate it if any item is Codec | LCP-2.2-2, LCP-2.2-4; Inference |
 | Duplicate names, or names equal after case folding or normalisation | Two parsers pick different content | Reject | OCF §3.4; EPUB33 §4.2.3 |
 | Local header and central directory disagree; entries overlap | Parser differential; overlap bomb | Reject | APPNOTE §4.3.6; [Fifield](https://www.bamsoftware.com/hacks/zipbomb/) |
+| Data before the first local header, a second end of central directory record outside entry data, or an archive comment holding one | Another parser reads a second archive | Reject: the first local header is at offset 0, and the one end record's comment ends the file | APPNOTE §4.3.6, §4.3.16; Inference |
 | Symbolic or hard link (UNIX extra field, or Unix mode bits) | Escape on extraction | Reject | APPNOTE §4.4.15, §4.5.7 |
 | ZIP encryption, other method, split archive, other version needed | Defined as errors | Reject | OCF §4.2 |
 | Decompression bomb | Deflate reaches 1032:1; overlapping entries reach 28 million to 1 | Cap entry count, inflated bytes per entry and in total, and ratio; count real bytes | [zlib](https://zlib.net/zlib_tech.html); [Fifield] |
@@ -265,7 +272,8 @@ The publication and PDF parsers read untrusted files. We: reject the whole input
 | Entity expansion | Memory exhaustion: XML forbids recursion, not growth | Reject a `DOCTYPE` whose internal subset declares entities | XML §4.1, Appendix D; Inference |
 | Deep nesting, huge documents or attribute lists | Stack or memory exhaustion | Limit depth, size and counts | Inference |
 | Unexpected XML encoding | Parser differential | Accept UTF-8 and UTF-16 only | EPUB33 §3.9 |
-| Input already protected (LCP entry, `license.lcpl`, another DRM's entries) | Unreadable output | Reject (AMB-PUB-2) | Inference |
+| Input already protected: `license.lcpl`, or an `encryption.xml` entry whose algorithm is not a font obfuscation (an LCP entry, another DRM) | Unreadable output | Reject; font obfuscation is not DRM and is kept (AMB-PUB-2) | Inference |
+| Obfuscation entry naming a resource that is not a font | It would ship without LCP encryption | Reject (AMB-PUB-2) | EPUB33 §4.4; Inference |
 | Hostile or password-protected PDF | Parser exploit or exhaustion; a second password prompt after LCP | Time and memory limits; reject a PDF that needs a password to open | [qpdf](https://qpdf.readthedocs.io/en/stable/encryption.html); Inference |
 
 ## Ambiguities
@@ -280,10 +288,10 @@ The publication and PDF parsers read untrusted files. We: reject the whole input
 
 ### AMB-PUB-2: entries already in `encryption.xml`
 
-- Specification: obfuscated fonts must have an entry with `http://www.idpf.org/2008/embedding` (OCF §5.4) and obfuscation precedes compression (OCF §5.3). Neither LCP nor OCF says how LCP combines with it.
+- Specification: obfuscated fonts must have an entry with `http://www.idpf.org/2008/embedding` (OCF §5.4) and obfuscation precedes compression (OCF §5.3). Neither LCP nor OCF says how LCP combines with it. Adobe's obfuscation, `http://ns.adobe.com/pdf/enc#RC`, is in neither OCF nor EPUB33.
 - Observed: not established.
-- Reading apps: deobfuscate by the entry's algorithm ([K-deobf], [S-epub], [T-match]). Inference: one path has one effective entry, so a font LCP-encrypted while still obfuscated stays obfuscated after decryption.
-- We: keep obfuscated fonts and their entries unchanged and unencrypted by LCP; reject any other algorithm, an LCP entry or a `license.lcpl` as already protected.
+- Reading apps: all three deobfuscate both algorithms by the entry's `Algorithm` ([K-deobf], [S-deobf], [T-obf]), and Thorium gives neither an LCP scheme ([T-match]). Inference: one path has one effective entry, so a font LCP-encrypted while still obfuscated stays obfuscated after decryption.
+- We: keep a font obfuscated with either algorithm, and its entry, unchanged and unencrypted by LCP. Both keys come from the publication identifier ([K-deobf], [S-deobf]), in the package document, which we do not change. Reject either algorithm on a resource that is not a font, and reject any other algorithm or a `license.lcpl` as already protected.
 - PO decision: yes.
 
 ### AMB-PUB-3: the cover of an EPUB 2
@@ -328,15 +336,15 @@ The publication and PDF parsers read untrusted files. We: reject the whole input
 
 ### AMB-PUB-8: empty resources
 
-- Specification: `OriginalLength` is a positive integer (OCF §3.5.2.2.1); an empty file has length 0.
+- Specification: `OriginalLength` is a positive integer (OCF §3.5.2.2.1); an empty file has length 0. An uncompressed resource only should declare it (LCP-2.2-6).
 - Observed: not established.
 - Reading apps: not established.
-- We: leave empty files clear.
+- We: leave empty files clear, which discloses nothing. The alternative is to encrypt one undeflated, with no `Compression` element.
 - PO decision: no.
 
 ## Decisions for the product owner
 
-- AMB-PUB-2: keep obfuscated fonts outside LCP and reject other protected input (recommended), or deobfuscate fonts and encrypt them with LCP.
+- AMB-PUB-2: keep fonts obfuscated by either algorithm, IDPF or Adobe, outside LCP and reject other protected input (recommended), or deobfuscate fonts and encrypt them with LCP. Refusing Adobe's would refuse files that all three apps read.
 - AMB-PUB-3: leave EPUB 2 covers clear (recommended), or encrypt them.
 - AMB-PUB-4: copy unlisted entries clear (recommended), encrypt them, or drop them.
 - AMB-PUB-6: keep the PDF undeflated (recommended), or deflate it for smaller downloads.
@@ -387,11 +395,12 @@ All read on 2026-12-25.
 [S-href]: https://github.com/readium/swift-toolkit/blob/56821b0e0454a9213635c789a1242953633e2559/Sources/Shared/Toolkit/URL/RelativeURL.swift#L146
 [S-sniff]: https://github.com/readium/swift-toolkit/blob/56821b0e0454a9213635c789a1242953633e2559/Sources/Shared/Toolkit/Format/Sniffers/EPUBFormatSniffer.swift#L60
 [S-rpf]: https://github.com/readium/swift-toolkit/blob/56821b0e0454a9213635c789a1242953633e2559/Sources/Shared/Toolkit/Format/Sniffers/RPFFormatSniffer.swift
-[S-epub]: https://github.com/readium/swift-toolkit/blob/56821b0e0454a9213635c789a1242953633e2559/Sources/Streamer/Parser/EPUB/EPUBParser.swift#L60
+[S-deobf]: https://github.com/readium/swift-toolkit/blob/56821b0e0454a9213635c789a1242953633e2559/Sources/Streamer/Parser/EPUB/Resource%20Transformers/EPUBDeobfuscator.swift
 [S-webpub]: https://github.com/readium/swift-toolkit/blob/56821b0e0454a9213635c789a1242953633e2559/Sources/Streamer/Parser/Readium/ReadiumWebPubParser.swift#L202
 [S-cover]: https://github.com/readium/swift-toolkit/blob/56821b0e0454a9213635c789a1242953633e2559/Sources/Streamer/Parser/EPUB/OPFParser.swift#L153
 [T-epub]: https://github.com/edrlab/thorium-reader/blob/d0cf2ac629d39dba23594579eeac6b1a736c9469/src/r2-xxx-js/r2-shared-js/parser/epub.ts#L200
 [T-match]: https://github.com/edrlab/thorium-reader/blob/d0cf2ac629d39dba23594579eeac6b1a736c9469/src/r2-xxx-js/r2-shared-js/parser/epub.ts#L872-L925
+[T-obf]: https://github.com/edrlab/thorium-reader/blob/d0cf2ac629d39dba23594579eeac6b1a736c9469/src/r2-xxx-js/r2-shared-js/transform/transformer.ts#L173-L174
 [T-supports]: https://github.com/edrlab/thorium-reader/blob/d0cf2ac629d39dba23594579eeac6b1a736c9469/src/r2-xxx-js/r2-lcp-js/transform/transformer-lcp.ts#L60-L130
 [T-length]: https://github.com/edrlab/thorium-reader/blob/d0cf2ac629d39dba23594579eeac6b1a736c9469/src/r2-xxx-js/r2-lcp-js/transform/transformer-lcp.ts#L295-L330
 [T-inflate]: https://github.com/edrlab/thorium-reader/blob/d0cf2ac629d39dba23594579eeac6b1a736c9469/src/r2-xxx-js/r2-lcp-js/transform/transformer-lcp.ts#L636
