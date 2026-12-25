@@ -5,8 +5,8 @@ The work expected for phases 1 to 7 of the roadmap, counted in tasks, sections a
 ## Basis
 
 - A task and a section are those of [`AGENTS.md`](../../AGENTS.md): a section is one subagent and one commit, small enough to review in one sitting.
-- The scope is the [architecture proposal](../architecture/architecture-proposal.md): nine crates, five tables, the admin and reader routes and the CLI. The [feature matrix](feature-matrix.md) holds 176 required and 67 optional requirements.
-- It assumes the recommendations of the [open decisions](open-decisions.md). Another choice changes the figures, most of all for OD-3, OD-24 and OD-25.
+- The scope is the [architecture proposal](../architecture/architecture-proposal.md): nine crates, five tables, the admin and reader routes and the CLI. The [feature matrix](feature-matrix.md) holds 183 required and 62 optional requirements.
+- It assumes the decisions taken in the [open decisions](open-decisions.md#decisions-taken), which depart from the recommendation for OD-13 and OD-28. Another choice changes the figures, most of all for OD-3, OD-24 and OD-25.
 - Inference: every number below is judgment from counting those pieces. No code exists, so no line figure is measured. A section is assumed to change 300 to 900 lines, tests included.
 
 ## Size by phase
@@ -54,6 +54,7 @@ Every task also needs the owner to approve its proposal and plan and to try the 
 - The reader-facing routes move to Phase 4, whose acceptance asks that reading apps can interact. Phase 4 therefore adds the OpenAPI script, snapshot and drift test (`AGENTS.md`, Testing and merging).
 - CI from Phase 1 is dropped: `AGENTS.md` has no remote and no CI, and the workspace checks run locally.
 - No worker is built (OD-66).
+- The roadmap's acceptance is narrowed. Phases 2, 3 and 4 ask that existing compatible readers open, accept and interact; they can show that only for Thorium, in the basic profile. iOS and Android wait for EDRLab's test-grade library (OD-39), and e-readers for production access in Phase 7 (OD-68), as [record 0016](../decisions/0016-clean-room-and-test-material.md) decides.
 - Phase 2 asks that reading apps open a publication before Phase 3 issues licences. Inference: the observed server can license a publication of ours through its publication notice ([OBS-30](observed-lcp-server.md#obs-30-provider-endpoints-used)), outside the repository.
 - PDF follows EPUB ([record 0003](../decisions/0003-epub-then-pdf.md)). The roadmap (§10) defers it if it would significantly delay the first release; the figures keep it in Phase 2.
 
@@ -61,6 +62,8 @@ Every task also needs the owner to approve its proposal and plan and to try the 
 
 | If | Effect |
 | --- | --- |
+| The crate set changes (OD-3) | One library and two apps drops most of the boundaries between crates and some Phase 1 work; the roadmap's fifteen adds six crates and their setup |
+| The cryptographic backend changes (OD-13) | The cryptography sections of Phase 2 change, not their number |
 | The library can only be called from Go (OD-24) | One more small program and section in Phase 7 |
 | User Keys are stored (OD-25) | Encryption at rest and purge grow in Phases 4 and 5 |
 | Key retrieval is offered (OD-63) | A task for reader authentication and catalog entries |
@@ -72,5 +75,5 @@ All read on 2026-12-25.
 
 | Source | Version | Licence |
 | --- | --- | --- |
-| [Architecture proposal](../architecture/architecture-proposal.md), [feature matrix](feature-matrix.md), [compatibility matrix](compatibility-matrix.md), [observation document](observed-lcp-server.md), [open decisions](open-decisions.md), [questions for EDRLab](edrlab-questions.md), [record 0003](../decisions/0003-epub-then-pdf.md) | This repository | MIT |
+| [Architecture proposal](../architecture/architecture-proposal.md), [feature matrix](feature-matrix.md), [compatibility matrix](compatibility-matrix.md), [observation document](observed-lcp-server.md), [open decisions](open-decisions.md), [questions for EDRLab](edrlab-questions.md), [records 0003](../decisions/0003-epub-then-pdf.md) and [0016](../decisions/0016-clean-room-and-test-material.md) | This repository | MIT |
 | `AGENTS.md` and the roadmap idea (§5, §10) | This repository | MIT |

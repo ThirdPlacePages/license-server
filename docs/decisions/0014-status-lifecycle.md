@@ -12,7 +12,7 @@ Documents that bear on it:
 - [LSD analysis](../specifications/lsd-analysis.md#ambiguities): AMB-LSD-1 to AMB-LSD-14, Failures, Concurrency, Clock and timestamps.
 - [Architecture proposal](../architecture/architecture-proposal.md#transaction-boundaries): transactions and derived expiry; [Reader-facing side](../architecture/architecture-proposal.md#reader-facing-side).
 - [Observation document](../implementation/observed-lcp-server.md#obs-25-return): OBS-25 and the other status observations.
-- [Open decisions](../implementation/open-decisions.md): OD-41 to OD-54, OD-57, OD-58, OD-61.
+- [Open decisions](../implementation/open-decisions.md): OD-41 to OD-54, OD-57, OD-58, OD-61, OD-69, OD-70.
 
 ## Decision
 
@@ -45,6 +45,11 @@ Documents that bear on it:
 - Renew is allowed from `ready` and `active`, status unchanged; cancel only from `ready` (LSD-2.3-7); `revoked`, `returned`, `cancelled` and `expired` never change (OD-51).
 - Each interaction that changes the licence writes one event, oldest first in `events` (LSD-2.7-2, AMB-LSD-14); a repeated registration of a known device adds none.
 
+### Requests (OD-69, OD-70)
+
+- Return and renew are accepted without `id` and without `name`, which LSD makes optional (LSD-3.4-5, LSD-3.4-6, LSD-3.5-7, LSD-3.5-8); the event carries only what was sent. Register still requires both (LSD-3.3-12, LSD-3.3-13) (OD-69).
+- `id` and `name` are at most 255 characters once decoded; a longer one, a parameter given twice, or a control character or line break in either is refused with 400 of the interaction's type. A body over 4 KiB gets 413 and a query over 8 KiB gets 414. A refused request changes nothing (OD-70, AMB-LSD-12).
+
 ### Status Document content (OD-43, OD-53, OD-54, OD-61)
 
 - `potential_rights.end` is the latest end a renewal can grant, the loan's maximum end; it is omitted when no renewal is possible: on a purchase, and on a loan whose status offers no `renew` (LSD-2.6-2) (OD-43, AMB-LSD-4).
@@ -72,6 +77,7 @@ Documents that bear on it:
 - Apps show no button that must fail, and can tell "already returned" and "expired" from a fault.
 - Kotlin's `end=` and Swift's `+0000` work.
 - Anyone holding the licence can cancel an unopened loan by returning it.
+- Inference: Swift drops an event without `id` or `name`, so a return or renewal sent without them does not show there (LSD analysis, Reading apps). An app that sends longer values than the limits is refused.
 - Departs from the two SHOULD rows on languages until a language is added.
 - On SQLite, transitions run one at a time.
 

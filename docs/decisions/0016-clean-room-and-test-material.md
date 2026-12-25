@@ -21,6 +21,7 @@ Documents that bear on it:
 
 - No agent that writes or reviews production code opens, searches or quotes a `.go` file of either Go server.
 - Behaviour comes from the specifications, the observation document and black-box runs of the Go server in containers outside the repository. What they cannot show stays unknown.
+- `AGENTS.md` forbids translating or copying the Go code, not reading it, and is the product owner's to amend; until it states this rule, this record does.
 
 ### Fixtures from the Go server (OD-2)
 

@@ -5,7 +5,7 @@
 
 ## Context
 
-Compatibility with existing clients is the product. The Phase 0 proposal (decision D8) names the clients that must work.
+Compatibility with existing clients is the product. Decided by the product owner on 2026-12-25: the clients named below are the product owner's requirement.
 
 Documents that bear on it:
 

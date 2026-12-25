@@ -5,7 +5,7 @@
 
 ## Context
 
-Production licences need signed Terms of Use and a confidential certificate, private key and software library from EDRLab, while the software is to be open source. The Phase 0 proposal (decision D6 and its constraints) separates the two.
+Production licences need signed Terms of Use and a confidential certificate, private key and software library from EDRLab, while the software is to be open source. Decided by the product owner on 2026-12-25: keeping the two apart lets the software stay free and open source while production use is certified.
 
 Documents that bear on it:
 

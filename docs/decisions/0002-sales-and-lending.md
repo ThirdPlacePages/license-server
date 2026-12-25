@@ -5,7 +5,7 @@
 
 ## Context
 
-The operator needs to sell publications and to lend them. The Phase 0 proposal (decision D3) asks the architecture to cover both.
+The operator needs to sell publications and to lend them. Decided by the product owner on 2026-12-25: the architecture covers both, because the operator needs both.
 
 Documents that bear on it:
 
@@ -19,7 +19,7 @@ The architecture covers both permanent purchases and time-limited loans.
 
 ## Consequences
 
-- A purchase has no `rights.end` (LCP-3.6-6).
+- Inference: a purchase is modelled as a licence with no `rights.end`; LCP-3.6-6 only says that an absent right is unconstrained.
 - A loan has an end date, which return and renewal change (LSD-3.4-7, LSD-3.5-10).
 
 ## Sources

@@ -5,7 +5,7 @@
 
 ## Context
 
-The roadmap puts post-quantum cryptography in Phase 6. The Phase 0 proposal (decision D7) limits what is designed before then.
+The roadmap puts post-quantum cryptography in Phase 6. Decided by the product owner on 2026-12-25: the implementation belongs to that phase, so until then nothing more than room for it is designed.
 
 Documents that bear on it:
 

@@ -5,7 +5,7 @@
 
 ## Context
 
-Both Go servers have an admin API, which no specification defines and reading apps do not call. The Phase 0 proposal (decision D10) chooses ours.
+Both Go servers have an admin API, which no specification defines and reading apps do not call. Decided by the product owner on 2026-12-25: ours is designed from the specifications and the operator's needs, and reading apps are unaffected.
 
 Documents that bear on it:
 

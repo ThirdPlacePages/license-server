@@ -5,7 +5,7 @@
 
 ## Context
 
-The software is to be free and open source. The Phase 0 proposal (decision D5) names the licence.
+Decided by the product owner on 2026-12-25: the software is to be free and open source.
 
 Documents that bear on it:
 

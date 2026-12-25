@@ -8,13 +8,15 @@ Nothing is implemented. No row of this document claims compatibility, and no lic
 
 | Term | Meaning |
 | --- | --- |
-| Basic profile | `http://readium.org/lcp/basic-profile`, for testing only (LCP §6.3) |
+| Basic profile | `http://readium.org/lcp/basic-profile`, for test only (LCP §6.1, informative), with the URI and algorithms of LCP §6.3 |
 | Production profiles | `http://readium.org/lcp/profile-1.0` and `profile-2.0` to `profile-2.9`, defined by EDRLab and not part of the open standard ([encryption profiles][profiles], [FAQ][faq]) |
 | Test certificate | The provider certificate, private key and test root that EDRLab publishes with its servers (OBS-17, [v1 README][v1]) |
 
 ## What a reading app checks
 
-A reading app checks the License Document's syntax and completeness (LCP §7.2), the Provider Certificate against the root it embeds, revocation and expiry at the last update (LCP §5.5.1), the signature (LCP §5.5.2), the profile's algorithms (LCP §6.2) and the rights (LCP §7.5).
+A reading app checks the License Document's syntax and completeness (LCP §7.2), the Provider Certificate against the root it embeds, revocation and expiry at the last update (LCP §5.5.1), the signature (LCP §5.5.2) and the rights (LCP §7.5).
+
+Inference: it also opens only a licence whose profile's algorithms it implements, since a profile names them by URI (LCP §6.1, §6.2).
 
 Inference: an app that makes these checks refuses a licence signed with our own throwaway certificate. Of the outside software, throwaway keys then work only with `lcpchecker`, which does not appear to validate the chain ([`lcpchecker` results](observed-lcp-server.md#lcpchecker-results)), and Thorium built without its private library.
 
@@ -25,7 +27,7 @@ Inference: an app that makes these checks refuses a licence signed with our own 
 | Thorium desktop | Basic | Source build: nothing. Released app: the test certificate | Import the licence or package; read, copy, print, register, renew, return | A person, by hand | Production profiles | Public statements and source |
 | Readium-based iOS apps | Inference: basic with a test-grade library, production with a production one | `R2LCPClient` library | The same, in a test app built on the toolkit, then in store apps | A person with a device | Building a test app; production profiles | Toolkit guide and source |
 | Readium-based Android apps | Basic with a test-grade library, production with a production one | `liblcp` library | The same | A person with a device | Building a test app; production profiles | Toolkit guide and source |
-| E-reader hardware | Production. Open question: basic | Production certificate, key and server library | Side-load licences onto each device | A person with the devices | Everything | Statements by EDRLab, a maker and a retailer |
+| E-reader hardware | Production. Inference: basic on a PocketBook, from one report | Production certificate, key and server library | Side-load licences onto each device | A person with the devices | Everything, for production profiles | Statements by EDRLab, a maker and a retailer; one user report |
 
 ### Thorium desktop
 
@@ -34,7 +36,7 @@ Inference: an app that makes these checks refuses a licence signed with our own 
 - Such a build checks the profile, the algorithms and `key_check`, and verifies no signature ([`lcp.ts`][th-lcp]). It can test the package, `encryption.xml`, the keys and decryption, not the signature or certificate.
 - Inference: it can also test status interactions, whose code is open ([`lsd.ts`][th-lsd]).
 - Thorium 3.4.0 refused basic-profile licences signed under a test certificate that EDRLab had since replaced ([issue 314][th-314]). Inference: the released app verifies the chain, so its test needs the current test certificate, and passing it says nothing about production profiles.
-- Using EDRLab's published test key conflicts with the throwaway-key rule in [`AGENTS.md`](../../AGENTS.md).
+- Using EDRLab's published test key conflicts with the throwaway-key rule in [`AGENTS.md`](../../AGENTS.md). [Record 0016](../decisions/0016-clean-room-and-test-material.md) allows it for hand-run checks only (OD-11).
 
 ### Readium-based iOS and Android apps
 
@@ -52,8 +54,10 @@ Inference: an app that makes these checks refuses a licence signed with our own 
 - PocketBook's release notes add LCP to InkPad 3 in firmware 6.5.765 ([InkPad 3][pb-inkpad]), "profile 2.x" to Verse in 6.8.4081 ([Verse][pb-verse]), and protected PDF and audiobooks to Verse Pro in 6.9.850 ([Verse Pro][pb-verse-pro]).
 - A retailer, not a maker, lists PocketBook and tolino models that cannot use a profile above 1.0, so that a profile 2.9 licence appears as a refused passphrase ([retailer article][ebooks]).
 - Inference: results depend on model and firmware, so each tested device is recorded with both.
-- Open question: whether any e-reader opens a basic-profile licence. No page read says so.
-- Inference: e-reader compatibility can be proven only with production licences, which need the Terms of Use, the fees and physical devices.
+- A user reports that a protected EPUB bought on pocketbook.ua opens on their PocketBook e-reader although Thorium refuses it. An EDRLab developer found the licence of a free book from that shop to be in the basic profile, under a test certificate since replaced ([issue 314][th-314]).
+- Inference: PocketBook e-readers have accepted a basic-profile licence under that certificate. Limits: one report; no model or firmware; the inspected licence is not shown to be the one opened on the device; it says nothing about other makers, the current test certificate, what the device checks or our licences.
+- Open question: which e-readers, with which firmware, open a basic-profile licence signed under the current test certificate.
+- Inference: a basic-profile check says nothing about production profiles, so e-reader compatibility of the licences an operator sells can be proven only with production licences, which need the Terms of Use, the fees and physical devices.
 - EDRLab's public [production licence samples][devices] show that a device opens production licences, not that it opens ours.
 
 ## Order of proof
@@ -98,6 +102,7 @@ One row for each specification section with `required` rows in the [feature matr
 | LCP §6.2 | Profile identification | no | yes | part | yes | |
 | LCP §6.3 | Basic profile | no | yes | yes | yes | |
 | `license.schema.json` | License Document | yes | yes | yes | part | |
+| `link.schema.json` | Link Objects of both documents | yes | yes | part | part | Checker did not report the `license` link marked `templated` (OBS-19) |
 | LSD §2.1 | Format and media type | part | part | part | part | The server sends `application/json`, unreported by checker (OBS-18) |
 | LSD §2.2 | `id`, `status`, `message` | yes | yes | yes | part | |
 | LSD §2.3 | Status values | yes | yes | part | part | Checker neither revokes nor cancels |
@@ -137,7 +142,7 @@ All from the [provider steps][provider].
 
 - Inference: the tools of step 4 are useful to our server although its own-server route skips the step.
 - Open question: how the library and patch script of step 6 serve a server not written in Go (ARCH-2, [architecture proposal](../architecture/architecture-proposal.md)).
-- The Terms of Use require licensees to comply with Robustness Rules and to accept reasonable audit requests ([FAQ][faq]).
+- The Terms of Use require licensees to comply with Robustness Rules and to accept reasonable audit requests ([FAQ][faq]). The FAQ describes those rules as levels of protection for LCP-based apps and devices. Open question: whether any of them bind a server (RISK-35, [risk register](risk-register.md)).
 
 ### Test tools
 
@@ -174,7 +179,7 @@ From their public READMEs, the version 1 wiki and the version 2 documentation; n
 | --- | --- | --- |
 | Status | Points to version 2 as ready for production; advises existing users not to move in 2026, lacking a migration procedure; calls the two "functionally equivalent" [v1] | A "major evolution", not incremental; ready for production since 2.0.0 [v2] |
 | Programs | `lcpencrypt`, `lcpserver` (intranet), `lsdserver` (public), a frontend test server [v1] | `lcpserver` (licences and status), `lcpencrypt` (command or watch folder), `lcpchecker`; dashboard and demo store apart [v2] |
-| Go | 1.19 or later [v1] | 1.24 or later [v2] |
+| Go | 1.19 or later under Prerequisites, but 1.16 or later under Install [v1] | 1.24 or later [v2] |
 | Databases | SQLite, MySQL, MS SQL, PostgreSQL; separate SQLite files for the two servers [v1] | SQLite by default, MySQL, PostgreSQL [v2]; SQL Server also named [v2-choices] |
 | Publication notice | `PUT /contents/{id}` [v1-api] | `POST /publications/` [v2-api] |
 | New licence | `POST /contents/{id}/license` with a partial licence [v1-api] | `POST /licenses/` with flat JSON [v2-api] |
@@ -198,10 +203,12 @@ From their public READMEs, the version 1 wiki and the version 2 documentation; n
 
 ## Decisions for the product owner
 
-- Test certificate in reading-app tests (also in the [cryptography analysis](../specifications/cryptography-analysis.md)): (a) interoperability tests load EDRLab's published test certificate and key from outside the repository; (b) throwaway keys only, leaving `lcpchecker` and a source build of Thorium. Recommendation: (a).
-- Test-grade reading library for iOS and Android: (a) ask EDRLab for it before the first release that claims mobile compatibility; (b) claim mobile compatibility only once an operator has production access. Recommendation: (a). It means contacting EDRLab.
-- E-reader targets, which cost money: (a) buy none until an operator has production access, then one current PocketBook and one current tolino; (b) buy them now. Recommendation: (a).
-- Manual reading-app checks: (a) the product owner or operator runs a written checklist for each release that claims compatibility; (b) claim only what an automated check proves. Recommendation: (a).
+Each is decided. The options weighed are in the [open decisions](open-decisions.md), and the decisions in [record 0016](../decisions/0016-clean-room-and-test-material.md).
+
+- Test certificate (OD-11, also in the [cryptography analysis](../specifications/cryptography-analysis.md)): automated tests, interoperability tests included, use throwaway keys; hand-run reading-app checks may load EDRLab's published test certificate and key from outside the repository.
+- Test-grade reading library for iOS and Android (OD-39): EDRLab is asked for it before the first release that claims mobile compatibility. Not done: it means contacting EDRLab.
+- E-reader targets, which cost money (OD-68): none is bought until an operator has production access, then one current PocketBook and one current tolino.
+- Manual reading-app checks (OD-12): each release that claims compatibility has a written checklist, run by hand by the product owner or operator.
 
 ## Sources
 
@@ -223,7 +230,7 @@ All read on 2026-12-25. Web pages are as served that day.
 | readium-lcp-server wiki: [licence API][v1-api], [status API][v1-lsd] | Wiki `0a109e03b972bdc534281a3ccc7ebdc89814f671` | Not stated |
 | [readium-lcp-server commit `7edf2b8`][v1-cert], date and file names only | That commit | Not applicable |
 | [lcp-server README][v2] and documentation: [configuration][v2-conf], [API][v2-api], [checker][v2-check], [choices][v2-choices] | v2.1.0, `27d193dcf5d51d2e9a61073d708ec7cfac1c2db4`; site as served | BSD 3-Clause |
-| [Observation document](observed-lcp-server.md), [feature matrix](feature-matrix.md), [cryptography analysis](../specifications/cryptography-analysis.md), [LCP analysis](../specifications/lcp-analysis.md), [architecture proposal](../architecture/architecture-proposal.md) | This repository | MIT |
+| [Observation document](observed-lcp-server.md), [feature matrix](feature-matrix.md), [cryptography analysis](../specifications/cryptography-analysis.md), [LCP analysis](../specifications/lcp-analysis.md), [architecture proposal](../architecture/architecture-proposal.md), [open decisions](open-decisions.md), [risk register](risk-register.md), [record 0016](../decisions/0016-clean-room-and-test-material.md) | This repository | MIT |
 
 [provider]: https://edrlab.org/?p=9165
 [rsp]: https://www.edrlab.org/readium-lcp/how-to-lcp-reading-system-provider/
