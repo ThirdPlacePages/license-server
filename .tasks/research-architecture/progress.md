@@ -9,7 +9,7 @@ Integration branch: task/research-architecture/integration
 |---|---|---|---|---|---|
 | 01 | feature-matrix | - | df6b55f | landed | Coverage and doc checks pass; 313 rows. No .go file opened. |
 | 02 | observed-server | - | 91e535c | landed | Secrets and doc checks pass; signature form re-verified by the orchestrator. No .go file opened. Two server schema JSON files were diffed (outside the allow-list; nothing used). |
-| 03 | lcp-analysis | 01, 02 | - | planned | |
+| 03 | lcp-analysis | 01, 02 | a26df30 | landed | Uncited-rows and doc checks pass. No .go file opened. |
 | 04 | lsd-analysis | 01, 02 | 7d685a7 | landed | Uncited-rows and doc checks pass. No .go file opened. OBS-28 reads more into LSD §2.6 than it says (see AMB-LSD-4). |
 | 05 | cryptography-analysis | 01, 02 | 6205519 | landed | Uncited-rows and doc checks pass. Ran on Opus. No .go file opened. |
 | 06 | publication-analysis | 01, 02 | - | planned | |
