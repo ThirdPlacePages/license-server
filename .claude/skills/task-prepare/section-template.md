@@ -41,4 +41,4 @@ Run (affected only):
 <Steps a person runs after merge that tests cannot cover, such as opening a publication in a reading app, each with its expected result, and who runs it. "None." when there are none.>
 
 ## Notes
-<Hotspots, gotchas, issues this closes (`Closes #n`). Omit the section when empty.>
+<Hotspots and gotchas. Omit the section when empty.>

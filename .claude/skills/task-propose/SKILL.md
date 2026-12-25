@@ -1,19 +1,19 @@
 ---
 name: task-propose
-description: Stage 1 of the task workflow. Interview the Product Owner about an idea in rounds of AskUserQuestion until every decision is settled, write .tasks/<task>/proposal.md, and open the proposal PR. Use when the user brings a new idea or feature to work on, or invokes /task-propose [idea]. Bug fixes and small changes go to /fix-execute.
+description: Stage 1 of the task workflow. Interview the Product Owner about an idea in rounds of AskUserQuestion until every decision is settled, write .tasks/<task>/proposal.md, and merge it into main once the PO approves. Use when the user brings a new idea or feature to work on, or invokes /task-propose [idea]. Bug fixes and small changes go to /fix-execute.
 argument-hint: "[idea, a path to an idea file, or the name of a task to resume]"
 ---
 
 # Propose
 
-Turn an idea into a proposal the PO accepts by merging a PR. Finding facts is your job. Making decisions is the PO's.
+Turn an idea into a proposal the PO approves. Finding facts is your job. Making decisions is the PO's.
 
 ## 1. Start
 
-1. `git fetch origin`. Work from `origin/main`.
+1. Work from `main`.
 2. Take the idea from the arguments. A path, or the name of a folder under `.tasks/` that holds `idea.md`, is read as the idea. If there is none, ask for it in plain text.
-3. Choose a task name: short, kebab-case, not already a folder under `.tasks/`, a `task/<name>/*` branch on origin or a row in `.tasks/completed.md`. When the idea is a roadmap or too big for one plan, the task is its next unfinished slice: agree the slice with the PO and say what is left for later tasks.
-4. If `origin/task/<task>/proposal` exists, resume: open its worktree (`.agents/scripts/new-worktree.sh task/<task>/proposal` checks out the existing branch), read `proposal.md` and the PR's comments, and carry on from its open questions.
+3. Choose a task name: short, kebab-case, not already a folder under `.tasks/`, a `task/<name>/*` branch or a row in `.tasks/completed.md`. When the idea is a roadmap or too big for one plan, the task is its next unfinished slice: agree the slice with the PO and say what is left for later tasks.
+4. If the branch `task/<task>/proposal` exists and is not yet in `main`, resume: open its worktree (`.agents/scripts/new-worktree.sh task/<task>/proposal` checks out the existing branch), read `proposal.md`, and carry on from its open questions.
 
 ## 2. Find the facts
 
@@ -49,19 +49,19 @@ The interview ends when the frontier is empty and nothing is silently assumed. T
 
 ## 4. Write
 
-From the main checkout, run `.agents/scripts/new-worktree.sh task/<task>/proposal origin/main`. In that worktree, write `.tasks/<task>/proposal.md` from [proposal-template.md](proposal-template.md):
+From the main checkout, run `.agents/scripts/new-worktree.sh task/<task>/proposal main`. In that worktree, write `.tasks/<task>/proposal.md` from [proposal-template.md](proposal-template.md):
 
 * Statements, not narrative. Every decision has its reason.
 * Acceptance criteria are numbered (`AC1`, `AC2`, ...) and each one is testable on its own.
 * No implementation plan; that is Prepare. Include technical constraints only when the PO decided them.
 * Open questions is "None." unless the PO chose to leave something open. In that case, say what it blocks.
 
-## 5. Open the PR
+## 5. Get approval and merge
 
-1. In the proposal worktree, commit only `.tasks/<task>/proposal.md` and push it with `git push -u origin task/<task>/proposal`.
-2. Open a PR to `main` titled `Proposal: <title>`: `fj pr create -B main -H task/<task>/proposal -t "Proposal: <title>" -F <body file>`. The body has a two-line summary and the number of acceptance criteria.
-3. Give the PO the link. The PO merges it to accept. Never merge it yourself.
+1. In the proposal worktree, commit only `.tasks/<task>/proposal.md`.
+2. Give the PO the file's absolute path, a two-line summary and the number of acceptance criteria, and ask whether to merge it into `main`.
+3. On a yes, merge it as `AGENTS.md` (Branches) says. Never merge without that yes.
 
-If the PO asks you to address PR comments, update the same branch.
+If the PO asks for changes, make them on the same branch, commit and ask again.
 
-Next: `/task-prepare <task>`, once the PR is merged.
+Next: `/task-prepare <task>`, once the proposal is on `main`.

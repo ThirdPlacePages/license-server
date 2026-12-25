@@ -1,21 +1,21 @@
 ---
 name: fix-execute
-description: Fix flow, step 1 of 2. Propose, plan and execute a fix in one run on the current branch with Sonnet agents, leaving the change staged and uncommitted. Takes free text, a #issue or a file path. Review it with /fix-review.
-argument-hint: "<what to fix: text, #issue or path>"
+description: Fix flow, step 1 of 2. Propose, plan and execute a fix in one run on the current branch with Sonnet agents, leaving the change staged and uncommitted. Takes free text or a file path. Review it with /fix-review.
+argument-hint: "<what to fix: text or path>"
 disable-model-invocation: true
 ---
 
 # Fix: execute
 
-Take a fix from proposal to a working change in one run, on the current branch. Propose, plan and execute all happen inline: no PRs, no worktrees, no commits. Every agent uses `model: "sonnet"`. The PO reviews the staged change, then runs `/fix-review`, which ends with the PR.
+Take a fix from proposal to a working change in one run, on the current branch. Propose, plan and execute all happen inline: no branches, no worktrees, no commits. Every agent uses `model: "sonnet"`. The PO reviews the staged change, then runs `/fix-review`, which ends with the merge.
 
-A feature, or anything that needs several PRs, belongs to `/task-propose`.
+A feature, or anything too big to review in one sitting, belongs to `/task-propose`.
 
 ## 1. Start or resume
 
 1. If `.tasks/fix-*/fix.md` exists, resume. Read it, then `git status --short`, `git add -N .` and `git diff <Base> -- . ':!.tasks/fix-<name>'` for the partial work. Continue from its Stage and Progress. Stage `Review` means Execute is finished: say so and stop.
 2. Otherwise `git status --short` must show nothing. Uncommitted changes would blur the review baseline: stop and tell the PO.
-3. Take the proposal from the arguments: text as given, `#n` through `fj issue view n --comments`, a path by reading it. With no arguments, ask for it in plain text.
+3. Take the proposal from the arguments: text as given, a path by reading it. With no arguments, ask for it in plain text.
 4. Name the fix `fix-<kebab>`, short and not already a folder under `.tasks/`. Create `.tasks/fix-<name>/fix.md` from [fix-template.md](fix-template.md) with `Base:` from `git rev-parse HEAD` and `Branch:` from `git branch --show-current`.
 
 Edit `fix.md` as the work moves: the Stage, Decisions and Progress stay current, with `Updated:` bumped.
@@ -28,7 +28,7 @@ Write the Proposal and Acceptance criteria into `fix.md`. State, don't narrate. 
 
 Put a decision to the PO with `AskUserQuestion` when it falls in the area `AGENTS.md` reserves (money, user permissions, privacy, security, cryptographic design, protocol compatibility, product behaviour, public API contracts, data ownership, licensing, long-term architecture), when it needs a migration, or when the proposal is ambiguous in a way the code and specifications cannot settle. Ask in one round: up to 4 questions per call, each standing alone, 2 to 4 exclusive options, your recommendation first with "(Recommended)". Record each answer under Decisions with By `PO`. Record the engineering decisions that shape the fix with By `agent`.
 
-If the work turns out to be a feature (several PRs' worth, or a new surface), say so and ask whether to continue as a fix or switch to `/task-propose`. Stop until the PO answers.
+If the work turns out to be a feature (too big to review in one sitting, or a new surface), say so and ask whether to continue as a fix or switch to `/task-propose`. Stop until the PO answers.
 
 Done when every acceptance criterion is testable, every reserved decision has an answer, and nothing is silently assumed. Set Stage `Plan`.
 

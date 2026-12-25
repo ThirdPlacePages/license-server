@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Remove a worktree created by new-worktree.sh. Refuses if it has uncommitted
-# or unpushed changes unless --force is passed.
+# changes unless --force is passed.
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
