@@ -144,7 +144,7 @@ Examples are informative (LCP §1.4). Examples 3 to 6 replace whole objects with
 | 3 (§3.5) | `hash` is 64 hexadecimal characters | AMB-LCP-1 |
 | 3 (§3.5) | `links` is an array, the prose says object | AMB-LCP-3 |
 | 4 (§3.6) | none | |
-| 5 (§3.7) | the encrypted `email` is 95 characters and not valid Base64 | AMB-LCP-9 |
+| 5 (§3.7) | the encrypted `email` is 95 characters and not valid Base64 | AMB-LCP-9 (AMB-CRY-7) |
 | 6 (§3.8) | the certificate is X.509 v1 signed with SHA-1 and was not yet valid at `issued` | AMB-LCP-11 |
 
 ## What a reading system does with our license
@@ -164,6 +164,7 @@ Examples are informative (LCP §1.4). Examples 3 to 6 replace whole objects with
 - The User Key should be stored securely and tried before prompting (LCP-7.3-2, LCP-7.3-3). The passphrase is not stored (LCP-7.3-6).
 - A reading system may obtain the User Key in the background (LCP-7.3-4) and tie keys to providers and user IDs (LCP-7.3-5).
 - The passphrase is hashed without any processing (LCP-4.2-5), and none of the three apps trims it first ([KT-passphrase], [SW-passphrase], [TH-service]). Inference: a passphrase we generate should be easy to type exactly, since a stray space or another Unicode normal form gives another key.
+- KT and SW also try typed text that is 64 hexadecimal characters, in either case, unchanged as a User Key, besides its hash; TH only hashes it ([KT-passphrase], [SW-passphrase], [TH-service]).
 
 ### Signature and rights (§7.4, §7.5)
 
@@ -171,6 +172,7 @@ Examples are informative (LCP §1.4). Examples 3 to 6 replace whole objects with
 - A deprecated root may still open a publication (LCP-7.4-4). An invalid signature or certificate never does (LCP-7.4-5). An unreachable network or revocation list does not block the User (LCP-7.4-6).
 - All rights limits are respected (LCP-7.5-1). An expired publication may be deleted (LCP-7.5-2). Unencrypted resources are not stored (LCP-7.5-3).
 - KT and SW compare `start` and `end` with the device clock before asking for the passphrase ([KT-validation], [SW-validation]). TH does so when importing a `.lcpl` file, before the download ([TH-import]).
+- Their LCP library also reports a license outside its dates: error 11 in KT and TH, `licenseOutOfDate` in SW ([KT-client], [TH-service], [SW-client]). Inference: the library itself refuses such a license, including where the app does no check of its own.
 
 ## Reading a license we did not create
 
@@ -246,6 +248,7 @@ Both are optional notes (NOTE-KR-1, NOTE-KR-2, NOTE-PU-1, NOTE-PU-2). Neither is
 
 - KT, SW and TH take a `license` link by relation and type or order, not by `profile` ([KT-validation], [SW-validation], [TH-lsd]), although LSD asks for a choice by profile (LSD-3.2-3).
 - The note's upgraded example gives a new `issued`, while `issued` is the date of first issue (LCP-3.3-2). Inference: keep `issued` and move `updated`.
+- After a certificate rotation, signing with the new certificate while keeping an earlier `issued` breaks LCP-5.2.1-5. What a refreshed license then carries is for the product owner: options under AMB-CRY-5 in the [cryptography analysis](cryptography-analysis.md#amb-cry-5-when-the-certificate-must-be-valid).
 
 ## Observed licenses compared with the specification
 
@@ -254,8 +257,8 @@ Both are optional notes (NOTE-KR-1, NOTE-KR-2, NOTE-PU-1, NOTE-PU-2). Neither is
 | OBS-2 | license served as `application/json` | diverges from LCP-3.2-4 |
 | OBS-3 | member order not alphabetical | no divergence: order matters only in the canonical form (LCP-5.3-3) |
 | OBS-3 | `issued` in UTC with nanoseconds, `updated` to the second | both conform (LCP-schema-2) |
-| OBS-3 | `rights` dates kept as sent; `end` before `start` signed | not forbidden by LCP §3.6. Inference: KT and SW can never open such a license |
-| OBS-4 | `hash` in lower-case hex | diverges from LCP-3.5-9, matches the §3.5 example; `lcpchecker` passed the schema all the same |
+| OBS-3 | `rights` dates kept as sent; `end` before `start` signed | not forbidden by LCP §3.6. Inference: KT and SW can never open such a license, nor can any app whose library checks the dates (error 11) |
+| OBS-4 | `hash` in lower-case hex | diverges from LCP-3.5-9, matches the §3.5 example; `lcpchecker` passed the schema all the same. Inference: expected, since draft-07 does not require a validator to check `contentEncoding` ([JSON Schema Validation][draft07] §8.2), so passing the schema does not show that `hash` is Base64 |
 | OBS-4 | `publication`, `status` and `hint` links, hint template expanded, no `templated` | conforms (LCP-3.5-11, LCP-3.5-12, LCP-schema-8) |
 | OBS-5 | `print: -1` omitted; `"rights":{}` without rights | conforms (LCP-3.6-6, LCP-schema-7) |
 | OBS-6 | Base64 encrypted fields listed in `encrypted`; no extension fields | conforms (LCP-3.7-5, LCP-3.7-10) |
@@ -332,26 +335,17 @@ Signed and served escaping (OBS-14, OBS-15) and the certificate (OBS-17) are for
 
 ### AMB-LCP-9: encoding of encrypted user fields
 
-- Specification: algorithm and key are stated, the encoding is not (LCP-3.7-10); the schema types the fields as strings ([license schema][spec-schema]); the example is not Base64 (LCP §3.7).
-- Observed server: Base64 of the IV followed by the ciphertext (OBS-6, OBS-8).
-- Reading apps: no code that decrypts a user field was found in the three; use inside their libraries is not established.
-- We should: encode as `content_key.encrypted_value` is encoded.
-- PO decision: yes
+- The same question as AMB-CRY-7, which owns it: see the [cryptography analysis](cryptography-analysis.md#amb-cry-7-encoding-of-encrypted-user-fields).
+- PO decision: yes (counted once, under AMB-CRY-7)
 
 ### AMB-LCP-10: length of the example `key_check`
 
-- Specification: `key_check` is the encrypted `id` (LCP-3.4-12); Example 2 holds 48 bytes (LCP §3.4).
-- Observed server: 64 bytes for a 36-character `id` (OBS-8).
-- Reading apps: not established; KT and SW leave the check to the confidential library ([KT-passphrase], [SW-passphrase]).
-- We should: follow the table; do not use the example as a test vector.
+- The example `key_check` of LCP §3.4 is too short to be an encrypted `id` (LCP-3.4-12). The [cryptography analysis](cryptography-analysis.md#the-541-signature-and-certificate-as-a-test-vector) owns the point; do not use the example as a test vector.
 - PO decision: no
 
 ### AMB-LCP-11: the example certificate
 
-- Specification: X.509 v3, issued by the License Authority, valid at `issued` (LCP-5.2.1-1, LCP-5.2.1-5); Example 6 shows a self-signed v1 certificate for `localhost`, valid from 2 January 2014, under an `issued` of November 2013 (LCP §3.8).
-- Observed server: a test certificate from a test root (OBS-17).
-- Reading apps: not established.
-- We should: ignore the example; certificate dates are for the cryptography analysis.
+- Example 6 of LCP §3.8 carries the certificate of §5.4.1. The [cryptography analysis](cryptography-analysis.md#the-541-signature-and-certificate-as-a-test-vector) owns why it is unusable (version, signature, validity at `issued`).
 - PO decision: no
 
 ### AMB-LCP-12: do changed `print` and `copy` values apply
@@ -387,7 +381,8 @@ Signed and served escaping (OBS-14, OBS-15) and the certificate (OBS-17) are for
 - Privacy: which user data goes into a license. Recommended: an opaque `user.id` in plain text, since KT and SW look up stored keys by it; `name` and `email` only when the provider supplies them, encrypted.
 - Public API: whether a provider may add its own links, rights or user fields (not recommended for the first version).
 - NOTE-PU-1, NOTE-PU-2: whether to build per-profile license links and routes before a second profile exists.
-- To confirm, as the evidence leaves one workable option (each entry's "We should"): AMB-LCP-2, AMB-LCP-3, AMB-LCP-4, AMB-LCP-5, AMB-LCP-6, AMB-LCP-7, AMB-LCP-8, AMB-LCP-9.
+- Licence refresh after a certificate rotation, which bears on keeping `issued`: AMB-CRY-5 in the cryptography analysis lists the options and counts the decision.
+- To confirm, as the evidence leaves one workable option (each entry's "We should"): AMB-LCP-2, AMB-LCP-3, AMB-LCP-4, AMB-LCP-5, AMB-LCP-6, AMB-LCP-7, AMB-LCP-8. AMB-LCP-9 is counted under AMB-CRY-7.
 
 ## Sources
 
@@ -396,6 +391,7 @@ All read on 2026-12-25.
 - Readium `lcp-specs`, commit `812dd91d6b90087e657a5c94d04e6f16abd8873b`, BSD 3-Clause: [LCP 1.0 Revision 5](https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/releases/lcp/latest.md); [license schema][spec-schema]; [link schema][spec-link]; registries [relations][spec-relations], [rights][spec-rights], [user][spec-user], [profiles][spec-profiles]; [key retrieval note][spec-kr] (Revision 3); [profile upgrade note][spec-pu] (Revision 1); [processing model][spec-model].
 - [lcp-specs issue 52][spec-52], open, last comment 2021-12-31, licence not stated.
 - [RFC 4627][rfc4627], July 2006, copyright The Internet Society, BCP 78.
+- [JSON Schema Validation][draft07], draft-handrews-json-schema-validation-01 (draft-07), March 2018, copyright IETF Trust, BCP 78.
 - [Readium Kotlin toolkit](https://github.com/readium/kotlin-toolkit/tree/89b96c20c447d0aec17db57a06456b7decffde4c), commit `89b96c20c447d0aec17db57a06456b7decffde4c`, BSD 3-Clause.
 - [Readium Swift toolkit](https://github.com/readium/swift-toolkit/tree/56821b0e0454a9213635c789a1242953633e2559), commit `56821b0e0454a9213635c789a1242953633e2559`, BSD 3-Clause.
 - [Thorium Reader](https://github.com/edrlab/thorium-reader/tree/d0cf2ac629d39dba23594579eeac6b1a736c9469), commit `d0cf2ac629d39dba23594579eeac6b1a736c9469`, BSD 3-Clause.
@@ -411,6 +407,9 @@ All read on 2026-12-25.
 [spec-model]: https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/_pages/processing-model.md
 [spec-52]: https://github.com/readium/lcp-specs/issues/52
 [rfc4627]: https://www.rfc-editor.org/rfc/rfc4627.txt
+[draft07]: https://json-schema.org/draft-07/draft-handrews-json-schema-validation-01
+[KT-client]: https://github.com/readium/kotlin-toolkit/blob/89b96c20c447d0aec17db57a06456b7decffde4c/readium/lcp/src/main/java/org/readium/r2/lcp/service/LcpClient.kt
+[SW-client]: https://github.com/readium/swift-toolkit/blob/56821b0e0454a9213635c789a1242953633e2559/Sources/LCP/LCPClient.swift
 [KT-model]: https://github.com/readium/kotlin-toolkit/blob/89b96c20c447d0aec17db57a06456b7decffde4c/readium/lcp/src/main/java/org/readium/r2/lcp/license/model/LicenseDocument.kt
 [KT-link]: https://github.com/readium/kotlin-toolkit/blob/89b96c20c447d0aec17db57a06456b7decffde4c/readium/lcp/src/main/java/org/readium/r2/lcp/license/model/components/Link.kt
 [KT-rights]: https://github.com/readium/kotlin-toolkit/blob/89b96c20c447d0aec17db57a06456b7decffde4c/readium/lcp/src/main/java/org/readium/r2/lcp/license/model/components/lcp/Rights.kt

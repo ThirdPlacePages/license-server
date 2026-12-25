@@ -24,7 +24,7 @@ LCP §6.3 defines the profile `http://readium.org/lcp/basic-profile` (LCP-6.3-1)
 - Every profile names algorithms for these four targets (LCP-6.2-1), should take them from XML Encryption or XML Signature (LCP-6.2-2), and identifies itself by a URI in `encryption/profile` (LCP-6.2-3).
 - The three `algorithm` members must match the profile: `content_key/algorithm` (LCP-3.4-7), `user_key/algorithm` (LCP-3.4-10), `signature/algorithm` (LCP-3.8-3). The observed server writes the three URIs above (OBS-3).
 - XML Encryption 1.1 §5.2.3: AES is used in CBC mode with a 128-bit IV; `aes256-cbc` takes a 256-bit key. §5.8.2 gives the SHA-256 identifier.
-- RFC 6931 §2.3.2: `rsa-sha256` is PKCS#1 v1.5 signature (RSASSA-PKCS1-v1_5, by reference to its §2.3.1 and RFC 3447 §8.2.1) with the SHA-256 algorithm designator. RFC 6931 is obsoleted by RFC 9231, which was not read.
+- RFC 9231 §2.3.2: `rsa-sha256` is the PKCS#1 v1.5 signature (RSASSA-PKCS1-v1_5, RFC 8017 §8.2.1, by reference to RFC 9231 §2.3.1) with the SHA-256 algorithm designator.
 - Producer: we emit exactly these URIs when the profile is the basic profile. Consumer: a value other than the profile's is a mismatch that LCP-3.4-7, LCP-3.4-10 and LCP-3.8-3 forbid.
 
 ## Data flow, byte for byte
@@ -39,6 +39,8 @@ LCP §6.3 defines the profile `http://readium.org/lcp/basic-profile` (LCP-6.3-1)
 
 - The observed server takes the User Key from the provider as hex (`pass_hash`), in either case (OBS-7); it never sees the passphrase (OBS-31).
 - The three reading apps hash the UTF-8 bytes with SHA-256 and pass the lowercase hex to the private library: Kotlin ([`PassphrasesService.kt`](https://github.com/readium/kotlin-toolkit/blob/89b96c20c447d0aec17db57a06456b7decffde4c/readium/lcp/src/main/java/org/readium/r2/lcp/service/PassphrasesService.kt), [`Digest.kt`](https://github.com/readium/kotlin-toolkit/blob/89b96c20c447d0aec17db57a06456b7decffde4c/readium/lcp/src/main/java/org/readium/r2/lcp/util/Digest.kt)), Swift ([`String+SHA256.swift`](https://github.com/readium/swift-toolkit/blob/56821b0e0454a9213635c789a1242953633e2559/Sources/LCP/Toolkit/String+SHA256.swift)), Thorium ([`utils/lcp.ts`](https://github.com/edrlab/thorium-reader/blob/d0cf2ac629d39dba23594579eeac6b1a736c9469/src/utils/lcp.ts), [`main/services/lcp.ts`](https://github.com/edrlab/thorium-reader/blob/d0cf2ac629d39dba23594579eeac6b1a736c9469/src/main/services/lcp.ts)).
+- Kotlin and Swift also try the typed text unchanged as a User Key when it is 64 hexadecimal characters, in either case, besides its hash (Kotlin `PassphrasesService.kt`, Swift [`PassphrasesService.swift`](https://github.com/readium/swift-toolkit/blob/56821b0e0454a9213635c789a1242953633e2559/Sources/LCP/Services/PassphrasesService.swift)). Thorium's unlock code only hashes it (`main/services/lcp.ts`). So on Kotlin and Swift a passphrase that looks like a SHA-256 hex string is accepted in two forms, as a passphrase and as a User Key.
+- Inference: a User Key in hex therefore works at the prompt of those two toolkits, which matters for any passphrase or User Key format our server generates or documents.
 - Inference: because a reading app normalises nothing, a passphrase typed in another Unicode normalisation form or with a trailing space gives another User Key; our server must not normalise either (LCP-4.2-5).
 - The Provider should use the same User Key for all licences of a User (LCP-4.4-1).
 
@@ -54,12 +56,14 @@ pad    = (N - 1) arbitrary bytes || byte N,  1 <= N <= 16,  len(P || pad) a mult
 ```
 
 - Base64 values in the licence (`encrypted_value`, `key_check`, encrypted user fields) carry the bytes of `value` (LCP-3.4-5, LCP-3.4-11). Resources carry them raw in the ZIP entry (OBS-10, OBS-12).
-- XML Encryption 1.1 §5.2.1 lets the pad bytes before the last be arbitrary, and tells a decryptor to take the last byte, sanity-check it, and strip that many bytes. The observed server fills them with random bytes, so its values are not PKCS#7 padded and a strict PKCS#7 decryptor rejects them (OBS-8). A throwaway round trip of ours confirmed it: OpenSSL with `-nopad`, then stripping by the last byte, recovered the plaintext; OpenSSL's default PKCS#7 check rejected it.
-- Each encryption takes a new IV: the observed server draws one per value and per licence (OBS-8, OBS-10, OBS-29). Inference: a CBC IV must not repeat under one key; neither LCP nor XML Encryption 1.1 §5.2.3 says how to generate it, so we would draw it from a cryptographically secure generator.
+- XML Encryption 1.1 §5.2.1 lets the pad bytes before the last be arbitrary, and tells a decryptor to take the last byte, sanity-check it, and strip that many bytes. The observed server fills them with random bytes, so its values are not PKCS#7 padded, and a strict PKCS#7 decryptor rejects them except when `N` is 1 or the random bytes happen to equal `N` (OBS-8). A throwaway round trip of ours confirmed it: OpenSSL with `-nopad`, then stripping by the last byte, recovered the plaintext; OpenSSL's default PKCS#7 check rejected it.
+- Each encryption takes a new IV: the observed server uses one per value and per licence (OBS-8, OBS-10, OBS-29).
+- A CBC IV must be unpredictable: for a given plaintext, nobody can predict the IV before it is generated (NIST SP 800-38A, Appendix C). A counter used as the IV, or a value anyone can compute from the licence `id`, does not meet this. Neither LCP nor XML Encryption 1.1 §5.2.3 says how to generate it.
+- Producer: each IV comes from a cryptographically secure random generator, the second of the two methods App. C recommends (it asks for a FIPS-approved one).
 
 | Producer emits | Consumer accepts |
 |---|---|
-| A fresh random 16-byte IV, then whole blocks | Length a multiple of 16 and at least 32; anything else is malformed |
+| A fresh, unpredictable 16-byte IV, then whole blocks | Length a multiple of 16 and at least 32; anything else is malformed |
 | `N` from 1 to 16, so a full block of padding when `len(P)` is a multiple of 16 | Last byte `N` with 1 <= N <= 16 and `N` <= length of the decrypted text; other pad bytes not checked |
 | Pad bytes per AMB-CRY-6 | Random or PKCS#7 pad bytes alike |
 
@@ -96,12 +100,16 @@ pad    = (N - 1) arbitrary bytes || byte N,  1 <= N <= 16,  len(P || pad) a mult
 
 ### Decryption by a consumer
 
-1. Check `encryption/profile` and the three `algorithm` members (LCP-3.4-7, LCP-3.4-10, LCP-3.8-3).
-2. User Key = SHA-256 of the passphrase, or the stored User Key.
-3. Decrypt `key_check`; compare with `id`; on mismatch the User Key is wrong.
-4. Decrypt `content_key/encrypted_value`; the result must be 32 bytes.
-5. For each resource in `encryption.xml`: split the IV, decrypt, strip, inflate when compressed, compare with `OriginalLength` when given.
-6. Validate the signature and certificate before trusting any of it (LCP-7.2-4, a reading-system rule).
+LCP §7.2 lists syntax validation, then signature validation (LCP-7.2-3, LCP-7.2-4). Inference: nothing in the licence is used to decrypt before both pass.
+
+1. Validate the syntax and completeness of the licence (LCP-7.2-3), and check `encryption/profile` and the three `algorithm` members (LCP-3.4-7, LCP-3.4-10, LCP-3.8-3).
+2. Validate the certificate and the signature (LCP §5.5; LCP-7.2-4). Stop on failure. Which certificate checks our own tooling repeats is open ([Issuer duties and reading-system checks](#issuer-duties-and-reading-system-checks)).
+3. User Key = SHA-256 of the passphrase, or the stored User Key.
+4. Decrypt `key_check`; compare with `id`; on mismatch the User Key is wrong.
+5. Decrypt `content_key/encrypted_value`; the result must be 32 bytes.
+6. For each resource in `encryption.xml`: split the IV, decrypt, strip, inflate when compressed, compare with `OriginalLength` when given.
+
+- Inference: a tool that decrypts before step 2 acts on unverified values and exposes a `key_check` oracle: whoever supplies a file learns whether a User Key fits it before any signature is checked.
 
 ## Canonical form
 
@@ -126,7 +134,7 @@ The signature is calculated and validated over the canonical form of LCP §5.3 (
 - Specification: LCP §5.3 rule 2 sorts members at every level (LCP-5.3-3). The informative example of §5.3.1 and §5.4.1 keeps the link object as `rel`, `href`, `type`.
 - Experiment: the SHA-256 of the canonical form printed in §5.4.1 is `23c68442c7214ba294ddd1a2902756e9fe575116a88f36e55baf94590a90c2ad`, the value §5.4.1 states. The same document sorted at every level (`href`, `rel`, `type`) hashes to `5e9fe451c40b0b7a3187c4144c9ff8cb580d39e23e228c592ddbf420a4886cda`. So the stated hash is of the unsorted form, as the matrix notes for LCP-5.3-3.
 - Observed server: sorts inside link objects; only the fully sorted form verifies (OBS-13).
-- Reading apps: canonicalisation happens in the private library (see [Reading apps](#reading-apps)); not established. Inference: they accept the fully sorted form, since EDRLab's own server signs it and its `lcpchecker` reports such signatures valid (OBS-13, observation document, `lcpchecker` results).
+- Reading apps: canonicalisation happens in the private library (see [Reading apps](#reading-apps)); not established. Inference: they accept the fully sorted form, since EDRLab's own server signs it and its `lcpchecker` reports such signatures valid (OBS-13, observation document, `lcpchecker` results). To be proven by an interoperability test with a reading app (basic profile).
 - What we should do: sort at every level, as the rule says, and never use the §5.4.1 hash as a test vector.
 - PO decision: no.
 
@@ -134,7 +142,8 @@ The signature is calculated and validated over the canonical form of LCP §5.3 (
 
 | Check | Result |
 |---|---|
-| `openssl x509 -dates` on `signature.certificate` | `notBefore` 2014-01-02 21:26:16 GMT, `notAfter` 2015-01-02 21:26:16 GMT: expired |
+| `openssl x509 -dates` on `signature.certificate`, the same certificate as in LCP §3.8 Example 6 | `notBefore` 2014-01-02 21:26:16 GMT, `notAfter` 2015-01-02 21:26:16 GMT: expired |
+| Validity at the example's `issued`, 2013-11-04 | not yet valid, against LCP-5.2.1-5 |
 | Certificate | version 1 (no extensions), self-signed `C=US, ST=California, L=Everywhere, CN=localhost`, RSA 2048 bits, signed with `sha1WithRSAEncryption` |
 | `openssl pkeyutl -verifyrecover -pkeyopt rsa_padding_mode:pkcs1` on `signature.value` | succeeds: a PKCS#1 v1.5 block holding a DigestInfo for **SHA-1**, digest `7bd1b407e2011ecd6b06241a78e9b057f29c921a` |
 | That digest against SHA-1 of the printed form, the sorted form, each with a newline, the example licence, and the SHA-256 value as hex or raw | no match: what was signed is not established |
@@ -215,8 +224,18 @@ The signature is calculated and validated over the canonical form of LCP §5.3 (
 - Specification: valid at the time in `issued` (LCP-5.2.1-5); not expired when the licence was "last updated" (LCP-5.5.1-4), which for a licence with `updated` is that time.
 - Observed server: a fresh licence keeps `issued` and gets a new `updated` (OBS-29). The test provider certificate runs to 2036 (OBS-17), so no expiry was seen.
 - Reading apps: the libraries report "License has been issued by an expired certificate" (Kotlin [`LcpError.kt`](https://github.com/readium/kotlin-toolkit/blob/89b96c20c447d0aec17db57a06456b7decffde4c/readium/lcp/src/main/java/org/readium/r2/lcp/LcpError.kt), error 111 in [`LcpClient.kt`](https://github.com/readium/kotlin-toolkit/blob/89b96c20c447d0aec17db57a06456b7decffde4c/readium/lcp/src/main/java/org/readium/r2/lcp/service/LcpClient.kt)); Thorium shows it with the licence issue date ([`main/services/lcp.ts`](https://github.com/edrlab/thorium-reader/blob/d0cf2ac629d39dba23594579eeac6b1a736c9469/src/main/services/lcp.ts)). Which date the library checks is not established.
-- What we should do, as issuer: sign only with a certificate valid at both `issued` and `updated`, and never update a licence after its certificate expires. Inference: a licence issued under an old certificate and updated after a rotation then needs either a new `issued` or the old certificate; this is the product owner's to decide.
-- PO decision: yes.
+- What we should do, as issuer: sign only with a certificate valid at both `issued` and `updated`, and never with an expired one.
+- Certificate rotation: under the new certificate, LCP-5.2.1-5 cannot hold for a licence whose `issued` is earlier than that certificate's `notBefore` and keeps its value, as the observed server keeps it (OBS-29) and the [LCP analysis](lcp-analysis.md#profile-upgrade) infers it should. A licence left unchanged does not fail on expiry, which is checked at its last update (LCP-5.5.1-4).
+- PO decision: yes, including how to refresh such a licence (LSD):
+
+| Option | Keeps | Costs |
+|---|---|---|
+| A. Sign with the old certificate, same `issued` | both certificate rules and `issued` as first issue (LCP-3.3-2) | works only until the old certificate expires or is revoked, and while reading apps trust its root; the server holds several credentials |
+| B. Sign with the new certificate, new `issued` | both certificate rules | `issued` is no longer the date of first issue (LCP-3.3-2), though the example of the [Profile Upgrade note](https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/notes/lcp-profile-upgrade.md) gives a new one |
+| C. Sign with the new certificate, same `issued` | `issued` as first issue | breaks LCP-5.2.1-5; whether reading apps refuse it is not established |
+| D. Refuse to refresh it | no licence that breaks a certificate rule | a renewed end date never reaches the device, so renewal has to be refused too |
+
+- Inference: A is the only option that refreshes without departing from a rule, and only while the old certificate lasts.
 
 ### Issuer duties and reading-system checks
 
@@ -286,13 +305,14 @@ Inference: LCP-4.4-2 ("special care") and the SHA-256-only User Key mean a weak 
 | Hands the private library | the licence re-serialised by `org.json`, the hashed passphrase, the CRL in PEM | the downloaded licence text, the hashed passphrase, the CRL in PEM | the downloaded licence text, the hashed passphrase, the CRL in PEM |
 | Profile check before the library | outside production, only the basic profile; with the library, the list above | the library's list, or the list above | the list above, plus the two algorithms |
 | CRL | fetched from the URL above, cached, refreshed after 7 days, kept only if it parses as X.509 | fetched from the URL above, refreshed after 7 days | fetched from the URL above (`src/main.ts`), with a CRL bundled at build time as fallback |
-| Errors reported by the library | 101 revoked, 102 certificate not signed by the CA, 111 issued by an expired certificate, 112 signature mismatch, 141 key check failed | the same checks, as `LCPClientError` cases (certificate revoked, certificate signature invalid, licence signature date invalid, licence signature invalid, user key check invalid) | codes 101, 102, 111, 112 and 141 |
-| Without the library | a probe with a bundled production licence decides whether profiles other than the basic one are allowed | not established | key check and Content Key in JavaScript, with no signature check |
+| Errors reported by the library | 11 licence outside its dates, 101 revoked, 102 certificate not signed by the CA, 111 issued by an expired certificate, 112 signature mismatch, 121 invalid context, 131 Content Key decryption failed, 141 key check failed, 151 content decryption failed | declares the same nine as `LCPClientError` cases (licence out of date, certificate revoked, certificate signature invalid, licence signature date invalid, licence signature invalid, context invalid, content key decrypt error, user key check invalid, content decrypt error) | codes 1 (no correct User Key), 11, 101, 102, 111, 112, 121, 131, 141 and 151 |
+| Without the production library | cannot run with no library at all; with the test library only the basic profile is allowed, which a probe with a bundled production licence detects | not established | key check and Content Key in JavaScript, with no signature check |
 
-Sources: Kotlin `LicenseValidation.kt`, `LcpClient.kt`, `CRLService.kt`; Swift `LCPClient.swift`, `License/LicenseValidation.swift`, `Services/CRLService.swift`; Thorium `r2-lcp-js/parser/epub/lcp.ts`, `lcp-certificate.ts`, `main/services/lcp.ts`, `main.ts`, at the commits under [Sources](#sources).
+Sources: Kotlin `LicenseValidation.kt`, `LcpClient.kt`, `CRLService.kt`, [`LcpService.kt`](https://github.com/readium/kotlin-toolkit/blob/89b96c20c447d0aec17db57a06456b7decffde4c/readium/lcp/src/main/java/org/readium/r2/lcp/LcpService.kt); Swift `LCPClient.swift`, `License/LicenseValidation.swift`, `Services/CRLService.swift`; Thorium `r2-lcp-js/parser/epub/lcp.ts`, `lcp-certificate.ts`, `main/services/lcp.ts`, `main.ts`, at the commits under [Sources](#sources).
 
 - Signature verification, canonicalisation, certificate path, revocation and date checks all happen inside the private library, called through `createContext`. How it canonicalises, which root it embeds, and which licence date it checks cannot be established from public sources.
 - The error codes show that the library checks revocation, the CA signature, the certificate date and the licence signature, in line with LCP-5.5.1-1, LCP-5.5.1-3, LCP-5.5.1-4 and LCP-5.5.2-5.
+- Inference: code 11 means the library also checks `rights.start` and `rights.end` itself. Kotlin expects never to see it, because the toolkit checks the dates before calling the library (`LcpClient.kt`).
 
 ## Primitives an implementation needs
 
@@ -301,8 +321,8 @@ Sources: Kotlin `LicenseValidation.kt`, `LcpClient.kt`, `CRLService.kt`; Swift `
 | SHA-256 | User Key, publication `hash`, signature digest | LCP-6.3-4, LCP-6.3-5 |
 | AES-256 block cipher in CBC mode, without built-in padding | Content Key, `key_check`, user fields, resources | LCP-6.3-2, LCP-6.3-3 |
 | XML Encryption padding: add, and strip with a sanity check | every encrypted value | XML Encryption 1.1 §5.2.1 |
-| Cryptographically secure random bytes | IVs, Content Keys, pad bytes | Inference, above |
-| RSASSA-PKCS1-v1_5 with SHA-256, sign and verify | `signature/value` | RFC 6931 §2.3.2 |
+| Cryptographically secure random bytes | IVs, Content Keys, pad bytes | NIST SP 800-38A App. C for IVs; Inference, above, for the rest |
+| RSASSA-PKCS1-v1_5 with SHA-256, sign and verify | `signature/value` | RFC 9231 §2.3.2 |
 | X.509 v3 DER parsing; path validation at a given time; CRL parsing | `signature/certificate`, our own checks | LCP §5.2, RFC 5280 §6 |
 | Base64 (standard alphabet, padded) and hex | licence values, `pass_hash`-style input | LCP §3.4, OBS-7 |
 | Raw Deflate and inflate | resources before encryption | LCP-2.2-3 |
@@ -326,11 +346,11 @@ Sources: Kotlin `LicenseValidation.kt`, `LcpClient.kt`, `CRLService.kt`; Swift `
 
 ### AMB-CRY-7: encoding of encrypted user fields
 
-- Specification: encrypted with the User Key and the `content_key` algorithm (LCP-3.7-10); no encoding given. The §3.7 example value is not valid base64.
+- Specification: encrypted with the User Key and the `content_key` algorithm (LCP-3.7-10); no encoding given; the [license schema](https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/schema/license.schema.json) types `email` and `name` as strings. The §3.7 example value is not valid base64.
 - Observed server: base64 of `IV || C` over the UTF-8 value (OBS-6, OBS-8).
-- Reading apps: not established.
-- What we should do: the observed form, the same as `key_check`.
-- PO decision: no.
+- Reading apps: no code that decrypts a user field was found in the three; use inside their libraries is not established.
+- What we should do: the observed form, the same as `key_check` and `content_key/encrypted_value`.
+- PO decision: yes (compatibility).
 
 ### AMB-CRY-8: User Key length
 
@@ -342,14 +362,16 @@ Sources: Kotlin `LicenseValidation.kt`, `LcpClient.kt`, `CRLService.kt`; Swift `
 
 ## Corrections reported to other documents
 
-- None. The note on LCP-5.3-3 in the feature matrix is confirmed by the experiment above, and OBS-13 and OBS-17 were reproduced where we repeated them.
+- OBS-8: a decryptor that checks PKCS#7 padding does not reject every observed value; it accepts one when `N` is 1 or the random bytes equal `N`.
+- The note on LCP-5.3-3 in the feature matrix is confirmed by the experiment above, and OBS-13 and OBS-17 were reproduced where we repeated them.
 
 ## Decisions for the product owner
 
 - AMB-CRY-2: whether signed documents may hold non-integer numbers, or our server refuses them.
 - AMB-CRY-3: which string escaping our server signs with, or whether it refuses or replaces control characters, U+2028 and U+2029 in signed strings.
-- AMB-CRY-5: which licence time the Provider Certificate must cover (`issued`, `updated` or both), and what happens to a licence updated after a certificate rotation.
+- AMB-CRY-5: which licence time the Provider Certificate must cover (`issued`, `updated` or both), and licence refresh after a certificate rotation (options A to D).
 - AMB-CRY-6: random or PKCS#7 pad bytes.
+- AMB-CRY-7: the encoding of encrypted user fields (base64 of IV and cipher text, as observed, recommended). AMB-LCP-9 is the same question, counted here.
 - Whether our tooling repeats the reading-system checks (path, CRL, dates) when issuing or auditing licences.
 - Whether Content Keys and User Keys are stored, and encrypted at rest (with the observation document's decision on Content Keys).
 - Whether our API accepts passphrases at all, or only User Keys.
@@ -361,9 +383,11 @@ Sources: Kotlin `LicenseValidation.kt`, `LcpClient.kt`, `CRLService.kt`; Swift `
 |---|---|---|---|
 | [Readium LCP 1.0](https://readium.org/lcp-specs/releases/lcp/latest) §3.3 to §3.8, §4, §5, §6, Normative References | Revision 5, lcp-specs `812dd91d6b90087e657a5c94d04e6f16abd8873b` | BSD 3-Clause | 2026-12-25 |
 | [LCP Encryption Profiles Registry](https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/registries/profiles.md) | same commit | BSD 3-Clause | 2026-12-25 |
+| [License schema](https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/schema/license.schema.json) | same commit | BSD 3-Clause | 2026-12-25 |
 | [LCP Profile Upgrade 1.0](https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/notes/lcp-profile-upgrade.md) | Revision 1, same commit | BSD 3-Clause | 2026-12-25 |
 | [XML Encryption Syntax and Processing 1.1](https://www.w3.org/TR/xmlenc-core1/) §5.2, §5.2.1, §5.2.3, §5.8.2 | W3C Recommendation | not stated on the page read | 2026-12-25 |
-| [RFC 6931](https://www.rfc-editor.org/rfc/rfc6931) §2.3.1, §2.3.2 | RFC 6931 | not checked | 2026-12-25 |
+| [RFC 9231](https://www.rfc-editor.org/rfc/rfc9231) §2.3.1, §2.3.2 | July 2022, obsoletes RFC 6931 | IETF Trust, BCP 78 | 2026-12-25 |
+| [NIST SP 800-38A](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38a.pdf), Appendix C | 2001 Edition, December 2001 | stated as not subject to copyright | 2026-12-25 |
 | [RFC 5280](https://www.rfc-editor.org/rfc/rfc5280) §4.1.2.1, §4.1.2.5, §4.2.1.3, §4.2.1.9, §4.2.1.13, §6.1.1 | RFC 5280 | not checked | 2026-12-25 |
 | [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) §3.1, §3.2.1 to §3.2.3 | RFC 8785, for comparison only | not checked | 2026-12-25 |
 | [Readium Kotlin toolkit](https://github.com/readium/kotlin-toolkit), `readium/lcp/src/main/java/org/readium/r2/lcp/` | `89b96c20c447d0aec17db57a06456b7decffde4c` | BSD 3-Clause | 2026-12-25 |
