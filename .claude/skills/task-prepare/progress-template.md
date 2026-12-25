@@ -15,6 +15,6 @@ Status: planned, landed, reviewed, blocked.
 ## Decisions during execution
 None.
 
-## CI
-| Date | Commit | Run | Result |
-|---|---|---|---|
+## Checks
+| Date | Commit | Result |
+|---|---|---|

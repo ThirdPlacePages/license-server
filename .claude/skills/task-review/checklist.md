@@ -54,7 +54,7 @@ Raise only obvious concerns, with evidence.
 - Fact, inference and open question are told apart. Reference implementations are described in our words, without their code.
 
 ## Docs
-Docs are updated in the same PR when behaviour changed, describe the system as built, and never link into `.tasks/`.
+Docs are updated in the same change when behaviour changed, describe the system as built, and never link into `.tasks/`.
 
 ## Design
 Ignore the implementation and design the section from scratch. Is there a dramatically simpler design, existing code that already solves it, or a maintained crate that makes it unnecessary? Name the risks: technical debt, hidden assumptions, data migration, operations, and what the next section will trip over.

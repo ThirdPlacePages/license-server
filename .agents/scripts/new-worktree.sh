@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Create a worktree at ../tpp_drm_worktrees/<branch, / -> -> ->
-# per AGENTS.md parallel-work convention. Branch created off latest origin/main
+# per AGENTS.md parallel-work convention. Branch created off main
 # unless it already exists. With --detach the worktree has no branch: <label>
 # only names the directory, and the worktree starts at <ref>.
 set -euo pipefail
@@ -19,7 +19,7 @@ if [[ $# -lt 1 ]]; then
 fi
 
 BRANCH="$1"
-BASE_REF="${2:-origin/main}"
+BASE_REF="${2:-main}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -34,17 +34,12 @@ fi
 
 mkdir -p "$WORKTREES_ROOT"
 
-git -C "$REPO_ROOT" fetch origin
-
 if [[ "$DETACH" == true ]]; then
     echo "Creating detached worktree $BRANCH at $BASE_REF."
     git -C "$REPO_ROOT" worktree add --detach "$WORKTREE_PATH" "$BASE_REF"
 elif git -C "$REPO_ROOT" show-ref --verify --quiet "refs/heads/$BRANCH"; then
     echo "Branch $BRANCH exists locally, reusing it."
     git -C "$REPO_ROOT" worktree add "$WORKTREE_PATH" "$BRANCH"
-elif git -C "$REPO_ROOT" show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
-    echo "Branch $BRANCH exists on origin, checking it out."
-    git -C "$REPO_ROOT" worktree add "$WORKTREE_PATH" -b "$BRANCH" "origin/$BRANCH"
 else
     echo "Creating new branch $BRANCH from $BASE_REF."
     git -C "$REPO_ROOT" worktree add "$WORKTREE_PATH" -b "$BRANCH" "$BASE_REF"

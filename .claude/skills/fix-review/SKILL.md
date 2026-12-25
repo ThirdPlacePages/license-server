@@ -1,13 +1,13 @@
 ---
 name: fix-review
-description: Fix flow, step 2 of 2. Verify the staged change /fix-execute made on the current branch with fresh read-only Sonnet reviewers, fix the findings, run the affected tests, delete the fix record, then on the PO's yes commit it to a branch and open the PR.
+description: Fix flow, step 2 of 2. Verify the staged change /fix-execute made on the current branch with fresh read-only Sonnet reviewers, fix the findings, run the affected tests, delete the fix record, then on the PO's yes commit it to a branch and merge it.
 argument-hint: "[fix name, when several records exist]"
 disable-model-invocation: true
 ---
 
 # Fix: review
 
-Verify the change `/fix-execute` made, fix what the review finds, and hand it over as a PR whose checks are the gate, or as a staged change when the PO would rather commit it. Every agent uses `model: "sonnet"`.
+Verify the change `/fix-execute` made, fix what the review finds, and hand it over merged, or as a staged change when the PO would rather commit it. Every agent uses `model: "sonnet"`.
 
 ## 1. Start or resume
 
@@ -22,7 +22,7 @@ Verify the change `/fix-execute` made, fix what the review finds, and hand it ov
 Spawn fresh reviewers in parallel: one per area, at most 6, and a single one when the diff is small. Use `general-purpose`, `model: "sonnet"`, `run_in_background: true`. Give each its area's paths and this brief, and nothing about your reasoning.
 
 > You are an adversarial reviewer of one change to a Rust implementation of Readium LCP, in the area `<area>`. Assume a competent author, and find every weakness, hidden assumption, unnecessary complexity and future problem, with evidence from the code and the specifications.
-> You are read-only: no edits, no `git add/commit/checkout/merge/stash/reset`, no Forgejo. `git diff`, `git log`, `git show`, grep, reading files and reading specifications are fine. Other reviewers share this checkout, so you reason from the code and do not build or run tests. When a test would settle a point, name it (crate, test) in the finding.
+> You are read-only: no edits, no `git add/commit/checkout/merge/stash/reset`. `git diff`, `git log`, `git show`, grep, reading files and reading specifications are fine. Other reviewers share this checkout, so you reason from the code and do not build or run tests. When a test would settle a point, name it (crate, test) in the finding.
 > Read first: `AGENTS.md`; `.tasks/fix-<name>/fix.md`; `.claude/skills/task-review/checklist.md` and the files it points to for the areas this diff touches. Where the checklist says section, read this change; where it says proposal or plan, read `fix.md`.
 > Scope: `git diff <Base> -- <area paths>`. Read every changed file, production and tests. The diff may hold hand edits by the PO; review them like the rest.
 > Check each acceptance criterion in `fix.md`: is it met, and which test proves it?
@@ -45,7 +45,7 @@ Done when every `Blocker` and `Should fix` has an outcome: fixed, rejected with 
 
 ## 4. Gates
 
-Run the local checks of `AGENTS.md` (Testing and merging, and Bootstrap while CI is missing) on the staged change, each in the foreground with Bash `timeout: 600000`: format, clippy and the plan's affected tests for each touched crate, and `.agents/scripts/regen-openapi.sh` after an HTTP contract change.
+Run the local checks of `AGENTS.md` (Testing and merging) on the staged change, each in the foreground with Bash `timeout: 600000`: format, clippy and the plan's affected tests for each touched crate, and `.agents/scripts/regen-openapi.sh` after an HTTP contract change.
 
 Whenever a gate changes files, `git add -A` and run the gates again. Record each run in the Gates table of `fix.md`. On a failure, fix the cause (yourself, or with a Sonnet agent briefed like a fix agent) and rerun every gate.
 
@@ -54,11 +54,11 @@ Done when every gate passes on the final staged state.
 ## 5. Finish
 
 1. Delete `.tasks/fix-<name>/`, then `git add -A`.
-2. Without an `origin` remote, leave the change staged and skip to the report. Otherwise ask the PO with `AskUserQuestion` whether to open the PR now. Give the diff summary, the gates run and the flags in the question, and name the branch the PR will target: `main`, or `<Branch>` when `Branch:` is not `main`.
-3. On a yes: `git switch -c fix/<name>`, commit the staged change with a subject that says what the fix does and the session's attribution trailers, `git push -u origin fix/<name>` and open the PR to that target with the report below as its body (`fj pr create -B <target> -H fix/<name> -t "<subject>" -F <report file>`). The PR's checks run and are its gate; do not wait for them, and tell the PO that merging once they are green is theirs. On a no, leave the change staged and uncommitted on `<Branch>`: committing and pushing are the PO's.
+2. Ask the PO with `AskUserQuestion` whether to commit and merge now. Give the diff summary, the gates run and the flags in the question, and name the target: `main`, or `<Branch>` when `Branch:` is not `main`.
+3. On a yes: `git switch -c fix/<name>`, commit the staged change with a subject that says what the fix does and the session's attribution trailers, and run the workspace checks of `AGENTS.md` there, after merging the target in if it has moved. When they are green, `git switch <target>`, `git merge --no-ff fix/<name>` with the report below as the message, and `git branch -d fix/<name>`. When a check is red, leave `fix/<name>` unmerged and report. On a no, leave the change staged and uncommitted on `<Branch>`: committing and merging are the PO's.
 4. Report:
    * the verdict, and a table of findings with their outcomes (fixed, rejected because ..., decided by the PO as ...), including any survivors of round 2;
    * the acceptance criteria and the tests that prove them;
    * the gates run, with results, and what was not run here;
    * the flags: migration, contract or public API change, new dependency, human steps;
-   * the PR link, or that the change is staged and uncommitted on `<Branch>`.
+   * the merge commit, or that the change is staged and uncommitted on `<Branch>`, or that `fix/<name>` is unmerged and why.
