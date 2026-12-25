@@ -2,7 +2,7 @@
 
 Where everything in the documents under `docs/` came from: each source, its licence and how it was used, the clean-room record, and what could not be opened.
 
-The record covers the documents present at commit `7710566` and the [compatibility matrix](compatibility-matrix.md). Every source was read on 2026-12-25.
+The record covers the documents present at commit `7710566`, the [compatibility matrix](compatibility-matrix.md) and the decision pack: the open decisions, risk register, estimate, questions for EDRLab and decision records. Every source was read on 2026-12-25.
 
 ## Reading the table
 
@@ -18,6 +18,11 @@ The Use column is one of: `specification` (what our software or its input must d
 | CRY | [Cryptography analysis](../specifications/cryptography-analysis.md) |
 | PUB | [Publication analysis](../specifications/publication-analysis.md) |
 | ARCH | [Architecture proposal](../architecture/architecture-proposal.md) |
+| OPEN | [Open decisions](open-decisions.md) |
+| RISK | [Risk register](risk-register.md) |
+| EST | [Estimate](estimate.md) |
+| ASK | [Questions for EDRLab](edrlab-questions.md) |
+| REC | Decision records [0001](../decisions/0001-server-operator-first.md), [0002](../decisions/0002-sales-and-lending.md), [0003](../decisions/0003-epub-then-pdf.md), [0004](../decisions/0004-mit-licence.md), [0005](../decisions/0005-no-edrlab-material-in-repository.md), [0006](../decisions/0006-post-quantum-room-only.md), [0007](../decisions/0007-required-reading-apps.md), [0008](../decisions/0008-own-admin-api.md) |
 
 ## Pinned versions
 
@@ -70,7 +75,7 @@ The Use column is one of: `specification` (what our software or its input must d
 | Readium Swift toolkit, source and guide | [swift-toolkit](https://github.com/readium/swift-toolkit) | `56821b0` | BSD 3-Clause | client behaviour | LCPA, LSDA, CRY, PUB, COMP |
 | Thorium desktop, source and README | [thorium-reader](https://github.com/edrlab/thorium-reader) | `d0cf2ac` | BSD 3-Clause | client behaviour | LCPA, LSDA, CRY, PUB, COMP |
 | `thorium-reader-doc` issue 314 | [issue 314](https://github.com/edrlab/thorium-reader-doc/issues/314) | Thread as read | Not stated | client behaviour | CRY, COMP |
-| EDRLab, Become an LCP license provider | [page](https://edrlab.org/?p=9165) | Undated | Not stated | fact | CRY, COMP |
+| EDRLab, Become an LCP license provider | [page](https://edrlab.org/?p=9165) | Undated | Not stated | fact | CRY, COMP, ASK, REC |
 | EDRLab, LCP Encryption Profiles | [page](https://www.edrlab.org/readium-lcp/encryption-profiles/) | Undated | Not stated | fact | CRY, COMP |
 | EDRLab, LCP FAQ | [page](https://www.edrlab.org/readium-lcp/faq/) | Undated | Not stated | fact | COMP |
 | EDRLab, Become an LCP reading system provider | [page](https://www.edrlab.org/readium-lcp/how-to-lcp-reading-system-provider/) | Undated | Not stated | fact | COMP |
@@ -89,7 +94,7 @@ The Use column is one of: `specification` (what our software or its input must d
 | Files and documentation of the candidate crates | No URL recorded; the files are named in ARCH | Releases listed in ARCH | Per crate | fact | ARCH |
 | RustSec advisory database | [advisory-db](https://github.com/rustsec/advisory-db) | `bc59f0e1a3b483937cc168f612e1fee83e0216ec` | CC0 1.0 | fact | ARCH |
 | The Marvin Attack | [marvin](https://people.redhat.com/~hkario/marvin/) | As served | Not stated | fact | ARCH |
-| `AGENTS.md`, the task proposal and the roadmap idea | In this repository | `7710566` | MIT | fact | ARCH |
+| `AGENTS.md`, the task proposal and the roadmap idea | In this repository | `7710566` | MIT | fact | ARCH, OPEN, EST, REC |
 
 Identifiers and namespaces in the documents, such as profile and algorithm URIs, are names and not sources. The CRL addresses in the cryptography analysis are quoted from app source; no document lists them as read.
 
@@ -109,6 +114,7 @@ Identifiers and namespaces in the documents, such as profile and algorithm URIs,
 | --- | --- |
 | Sections 01 to 07 of this research task | Each reported opening none |
 | Section 08, this document and the compatibility matrix | None opened |
+| Section 09, the decision pack | None opened |
 | Proposal stage, before the sections | An agent read the Go servers' routing and request handling source to list their endpoints for scoping; nothing from it was copied into the repository |
 
 - The entries for sections 01 to 07 rest on each section's own report.
@@ -140,3 +146,4 @@ None.
 | --- | --- | --- | --- |
 | The `## Sources` sections of [the feature matrix](feature-matrix.md), [the observation document](observed-lcp-server.md), [the LCP](../specifications/lcp-analysis.md), [LSD](../specifications/lsd-analysis.md), [cryptography](../specifications/cryptography-analysis.md) and [publication](../specifications/publication-analysis.md) analyses and [the architecture proposal](../architecture/architecture-proposal.md) | This repository, `7710566` | MIT | 2026-12-25 |
 | The `## Sources` section of [the compatibility matrix](compatibility-matrix.md) | This repository | MIT | 2026-12-25 |
+| The `## Sources` sections of [the open decisions](open-decisions.md), [the risk register](risk-register.md), [the estimate](estimate.md), [the questions for EDRLab](edrlab-questions.md) and the decision records listed above | This repository | MIT | 2026-12-25 |
