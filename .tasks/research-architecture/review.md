@@ -91,6 +91,8 @@ Findings:
     - Fix sketch: state that `lcp-license` transitions take `now` and the derived status.
     - Status: live.
 
+**Outcomes:** 1 to 13 fixed in `6e27209`.
+
 ## 05-cryptography-analysis, 03-lcp-analysis
 
 ### Review: sections 05-cryptography-analysis (6205519) and 03-lcp-analysis (a26df30), tip 0bc03b5

@@ -13,8 +13,8 @@ Integration branch: task/research-architecture/integration
 | 04 | lsd-analysis | 01, 02 | 7d685a7 | reviewed | Uncited-rows and doc checks pass. No .go file opened. OBS-28 reads more into LSD §2.6 than it says (see AMB-LSD-4). |
 | 05 | cryptography-analysis | 01, 02 | 6205519 | reviewed | Uncited-rows and doc checks pass. Ran on Opus. No .go file opened. |
 | 06 | publication-analysis | 01, 02 | f1c192a | reviewed | Uncited-rows and doc checks pass. No .go file opened. |
-| 07 | architecture | 03, 04, 05, 06 | cd78497 | landed | Coverage and doc checks pass. Ran on Opus. No .go file opened. 15 open choices ARCH-1 to ARCH-15. |
-| 08 | compatibility-provenance | 07 | 7204d37 | landed | Doc check passes. No .go file opened. Two Sources entries in other documents lack URLs. |
+| 07 | architecture | 03, 04, 05, 06 | cd78497 | reviewed | Coverage and doc checks pass. Ran on Opus. No .go file opened. 15 open choices ARCH-1 to ARCH-15. |
+| 08 | compatibility-provenance | 07 | 7204d37 | reviewed | Doc check passes. No .go file opened. Two Sources entries in other documents lack URLs. |
 | 09 | decision-pack | 08 | 1ab5da3 | landed | Doc check passes; 8 records. No .go file opened. 68 open decisions OD-1 to OD-68. |
 
 Stages: Prepare, Execute, PO test, Review.
