@@ -156,3 +156,55 @@ Verified independently (no `.go` file or private key opened):
 10. **02, Nit**, observed-lcp-server.md:242. "The padding is never PKCS#7" is too strong: with N=1, or random bytes that happen to match, the padding is valid PKCS#7. Fix: "the padding bytes are random, not PKCS#7; a decryptor must read only the last byte." Live.
 11. **02, Nit**, observed-lcp-server.md:268, 457. OBS-14 cites RFC 8259 §7, but the normative JSON reference of LCP is RFC 4627 (LCP line 992), which the matrix cites. Fix: cite RFC 4627 §2.5, and RFC 8259 §7 as well if wanted. Live.
 
+## 04-lsd-analysis, 06-publication-analysis
+
+### Review: 04-lsd-analysis (7d685a7) and 06-publication-analysis (f1c192a), tip 0bc03b5
+
+**Verdict: request changes.** Both documents are accurate in nearly every claim I checked. That covers the transition table against LSD §2.3 and §3.3 to §3.5, the failure table, the clear set against LCP §2.1 and OCF 3.2, the compression order, the encryption.xml form, the LCP for PDF layout, the observed ZIP headers and most claims about reading-app code. Two gaps would still lead to a wrong or incomplete implementation: one AMB-PUB-2 recommendation would refuse common publisher EPUBs that all three apps read, and LSD has no list of hostile inputs.
+
+Verified, no finding: the LSD §3.3, §3.4 and §3.5 rows, status codes and titles; the schema `uniqueItems` and the required `license` link; Thorium blocking on status (openPublication.ts L143-158); Kotlin's `ignoreInternetErrors` applying to writable containers only (LicensesService L333, LicenseValidation L189); Kotlin's license dates taking precedence (L406-447); Kotlin's `end=` expansion and 400/403 mapping (URITemplate.kt, License.kt L196-282); Swift marking a device registered before it checks the response (DeviceService); Swift dropping incomplete events; Swift's `+0000` dates and `urlQueryAllowed` encoding; the OCF 3.2 OriginalLength "positive integer"; "encrypted files SHOULD be stored"; the EPUB 3.3 `EncryptedKey [1 or more]` and the EPUB 3.4 fix of 13 November 2026; RWPM-ENC requiring `profile`; the 1008-byte entry for 989 bytes; the range formula; the observed ZIP flags (data descriptor on every entry, `mimetype` included; `cover.jpg` deflated); Thorium `supports()` (profile check).
+
+## Findings
+
+1. **06, Should fix.** docs/specifications/publication-analysis.md:286, also :268 and :339.
+   - Problem: AMB-PUB-2 says to "reject any other algorithm" besides `http://www.idpf.org/2008/embedding`. Adobe font obfuscation (`http://ns.adobe.com/pdf/enc#RC`) is common in publisher EPUBs, and all three apps de-obfuscate it: Kotlin EpubDeobfuscator.kt L56/L75, Swift EPUBDeobfuscator.swift L130, Thorium epub.ts `fillEncryptionInfo`, which also exempts it from LCP.
+   - Why it matters: following the recommendation refuses readable inputs. The PO's choice at :339 is framed without this fact.
+   - Fix sketch: treat both obfuscation algorithms like the IDPF one (kept, not LCP-encrypted), cite the three files, and reword the "another DRM" row at :268 so that obfuscation is not counted as DRM.
+   - Status: live.
+2. **04, Should fix.** docs/specifications/lsd-analysis.md:124 and :126-130. The document has no hostile-input section.
+   - Problem: AGENTS.md requires tests with malformed and hostile input for everything that parses outside input, and the LSD endpoints parse query strings. Only "no maximum length, observed 300 refused" is recorded.
+   - Missing cases: duplicate parameters (`id=a&id=b`); invalid UTF-8 or percent-encoding; control characters and newlines in `name` (log injection, and the value is echoed in `events`); extreme `end` values (year 99999, `24:00`, leap second, fractions, offset overflow); unknown or malformed license IDs in the path; a request body or `Content-Type` sent on POST or PUT; a wrong method (GET on `register`, which observed 405 without a body).
+   - Why it matters: a later implementation task will have nothing to build these tests from.
+   - Fix sketch: add a hostile-input table like the one in publication-analysis, with a "We:" column and a length limit as a PO or engineering choice.
+   - Status: live.
+3. **04, Nit.** lsd-analysis.md:94 and :106.
+   - Problem: the rows "`returned` return: fails, 403 `return/already`; status unchanged" and "`expired` return: fails, 403 `return/expired`" are given as the specification result. LSD §3.4 only lists those failure types and titles. It does not tie them to a prior status, and it says nothing of the status staying unchanged.
+   - Fix sketch: prefix them with `Inference:` (from the titles), as AMB-LSD-10 already does for the other cells.
+   - Status: live.
+4. **04, Nit.** lsd-analysis.md:217.
+   - Problem: the "After success" row omits interactive (HTML) renewal. After the web page closes, Kotlin GETs the License Document's `status` link with `Accept: application/vnd.readium.license.status.v1.0+json` (License.kt L214-231). Swift does the same.
+   - Why it matters: the server must serve the status document whatever the `Accept` header, and an HTML renewal must be visible when the status is next fetched.
+   - Fix sketch: add a row or sentence.
+   - Status: live.
+5. **04, Nit.** lsd-analysis.md:213.
+   - Problem: Thorium compares `renewLink.Type !== ContentType.Lsd` as exact strings (lcp.ts L639), and for `return` it also accepts XHTML (L779).
+   - Fix sketch: say "exact `type` string, no parameters", which is a constraint on what we emit. Mention XHTML for return.
+   - Status: live.
+6. **06, Nit.** publication-analysis.md:252-269.
+   - Problem: the hostile-input table misses these cases:
+     - a manifest item whose entry is missing from the ZIP;
+     - one entry listed by two renditions with different `media-type`s, which gives conflicting Codec classes;
+     - non-UTF-8 names without bit 11;
+     - data before the first local header, several end-of-central-directory records, or a ZIP comment that hides a second archive;
+     - an `href` with a query or fragment.
+   - Fix sketch: add the rows, each with "We:".
+   - Status: live.
+7. **06, Nit.** publication-analysis.md:25 and :63.
+   - Problem: step 4 always deflates Non-Codec resources, and unknown types default to Non-Codec. Deflate can grow incompressible data. LCP-2.2-2 is only a should.
+   - Fix sketch: state whether we keep the deflated form when it is larger, or store with `Method="0"`.
+   - Status: live.
+8. **06, Nit.** publication-analysis.md:329-334.
+   - Problem: AMB-PUB-8 has one option only. An empty resource could instead be encrypted with `Method="0"` and no `Compression` element, which is allowed because LCP-2.2-6 is a should. Leaving it clear leaks nothing.
+   - Fix sketch: name the alternative. Note that "write OriginalLength for every resource" at :100 excludes empty files.
+   - Status: live.
+
