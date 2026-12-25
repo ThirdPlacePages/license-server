@@ -12,7 +12,7 @@ Integration branch: task/research-architecture/integration
 | 03 | lcp-analysis | 01, 02 | a26df30 | landed | Uncited-rows and doc checks pass. No .go file opened. |
 | 04 | lsd-analysis | 01, 02 | 7d685a7 | landed | Uncited-rows and doc checks pass. No .go file opened. OBS-28 reads more into LSD §2.6 than it says (see AMB-LSD-4). |
 | 05 | cryptography-analysis | 01, 02 | 6205519 | landed | Uncited-rows and doc checks pass. Ran on Opus. No .go file opened. |
-| 06 | publication-analysis | 01, 02 | - | planned | |
+| 06 | publication-analysis | 01, 02 | f1c192a | landed | Uncited-rows and doc checks pass. No .go file opened. |
 | 07 | architecture | 03, 04, 05, 06 | - | planned | |
 | 08 | compatibility-provenance | 07 | - | planned | |
 | 09 | decision-pack | 08 | - | planned | |
