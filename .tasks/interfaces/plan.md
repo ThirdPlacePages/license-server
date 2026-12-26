@@ -4,7 +4,7 @@ Proposal: [proposal.md](proposal.md)
 
 ## Approach
 
-This task builds on `task/crypto-publication` (Phase 2), `task/licensing` (Phase 3) and `task/status-lifecycle` (Phase 4), which must all be merged into `main` before Execute starts (`progress.md`). The plan was written against the real code of `lcp-protocol`, `lcp-crypto`, `lcp-publication` and `lcp-test-support` (crypto-publication was merged into `main` while this plan was written, `ce385d1`; the items below were checked there), and against the APIs that `.tasks/licensing/` and `.tasks/status-lifecycle/` fix for `lcp-license` and `lcp-store` (both deleted from `.tasks/` when those tasks complete; their records 0019 to 0023 and `docs/crates/lcp-license.md`, `docs/crates/lcp-store.md` remain). Every section starts by reading, on the integration tip, `Cargo.toml`, `docs/conventions.md`, `docs/testing.md`, the docs page of each crate it uses and the real code of every item it calls. If an item named here does not exist on the tip or has another signature, the section adapts when the change is mechanical (a renamed function, an extra argument) and stops and reports otherwise.
+This task builds on `task/crypto-publication` (Phase 2), `task/licensing` (Phase 3) and `task/status-lifecycle` (Phase 4), which must all be merged into `main` before Execute starts (`progress.md`). The plan was written against the real code of `lcp-protocol`, `lcp-crypto`, `lcp-publication` and `lcp-test-support` (crypto-publication was merged into `main` while this plan was written, `ce385d1`; the items below were checked there), and against the APIs that `.tasks/licensing/` and `.tasks/status-lifecycle/` fix for `lcp-license` and `lcp-store`. On `task/licensing/integration`, sections 01 to 03 have landed (`cd598a9`): `lcp_crypto::pki` (`certificate_validity`, `Validity::clamp`, `CertificateCheck`), `lcp_license::{record, issue}` and `render::{render_license, choose_credential, RenderedLicense, CredentialChoice, RenderError}` match what this plan uses; `verify` was still being written there, and its `VerifyOptions { at, certificates, user_key, profiles, limits }` and `verify_license` already match (both deleted from `.tasks/` when those tasks complete; their records 0019 to 0023 and `docs/crates/lcp-license.md`, `docs/crates/lcp-store.md` remain). Every section starts by reading, on the integration tip, `Cargo.toml`, `docs/conventions.md`, `docs/testing.md`, the docs page of each crate it uses and the real code of every item it calls. If an item named here does not exist on the tip or has another signature, the section adapts when the change is mechanical (a renamed function, an extra argument) and stops and reports otherwise.
 
 Items this plan relies on, by crate (signatures in the section plans):
 
@@ -15,7 +15,7 @@ Items this plan relies on, by crate (signatures in the section plans):
 - `lcp-store`: `store::{Store, Engine}`, `options::StoreOptions`, `schema::migrate`, `keys::SealingKeys`, `error::StoreError`, `publication::{PublicationKind, NewPublication, PublicationRecord}`, `license::Issued`, `transition::LicenseState`, `privacy::PurgeReport`, `admin::{Page, LicenseFilter, ResealReport, KeyUsage, MAX_PAGE}`, the `Store` methods of those modules, and its test helpers `tests/common/mod.rs` (`TestDb`, `on_both_engines!`).
 - `lcp-test-support`: `certs::{chain, chain_with, shared_chain, ChainOptions, TestChain}`, `epub::EpubBuilder`, `pdf::sample_pdf`, `png::png_1x1`, `raw_zip::{RawZip, RawEntry}`, `postgres::{start, TestPostgres}` (feature `postgres`).
 
-Four pieces are added. `lcp-store` gains two modules: `files` (02), the file store of protected publications (temporary files in `incoming/`, synced, renamed into place), and `refresh` (04), which moves a licence's `updated` to now so it can be signed again after a certificate rotation (record 0025). `lcp-service` (01, 02, 04, 05) holds every use case: typed settings, the configuration loader that both apps call (record 0024), the admin tokens, and `Service`, whose methods join the store, the file store, `lcp-publication` and `lcp-license`, cache rendered licences (record 0010) and map every failure to a typed `AdminError` or a `ReaderError` that carries its LSD Problem Details. `lcp-api` (06, 08, 09) serves the reader router (06) and the admin router (08, 09) on two listeners with Axum, with our own rate-limit and logging middleware, and OpenAPI from `utoipa`. `lcp-cli` (03, 07) is the `lcp` command over clap. The apps parse input, call one service method, and format the result; neither holds a rule of its own. Section 10 drives our server with EDRLab's `lcpchecker` in containers, and 11 documents and checks the local setup.
+Four pieces are added. `lcp-store` gains one module, `files` (02): the file store of protected publications (temporary files in `incoming/`, synced, hard-linked into place so nothing is clobbered, stale ones swept at start). `lcp-service` (01, 02, 04, 05) holds every use case: typed settings, the configuration loader that both apps call (record 0024), the admin tokens, and `Service`, whose methods join the store, the file store, `lcp-publication` and `lcp-license`, cache rendered licences (record 0010), sign with active credentials before retired ones (record 0025) and map every failure to a typed `AdminError` or a `ReaderError` that carries its LSD Problem Details. `lcp-api` (06, 08, 09) serves the reader router (06) and the admin router (08, 09) on two listeners with Axum, with our own rate-limit and logging middleware, and OpenAPI from `utoipa`. `lcp-cli` (03, 07) is the `lcp` command over clap. The apps parse input, call one service method, and format the result; neither holds a rule of its own. Section 10 drives our server with EDRLab's `lcpchecker` in containers, and 11 documents and checks the local setup.
 
 Independent references: the Readium licence and status schemas (by path from `crates/lcp-protocol/tests/fixtures/readium/schema/`, as licensing E7), `lcp_license::verify::verify_license` against the test chain's root for licences served over HTTP, RustCrypto `sha2` in tests for the publication `hash`, and in section 10 `lcpchecker` 2.1.0 built with the run's throwaway root (licensing E10).
 
@@ -25,16 +25,15 @@ Modules are the API; no crate root re-exports anything. Public enums that may gr
 
 | Crate::module | Section | Items |
 |---|---|---|
-| `lcp_service::settings` | 01 | `ServiceSettings`, `ApiSettings`, `RateLimit`, `LogSettings`, `LogFormat`, `LogLevel`, defaults |
+| `lcp_service::settings` | 01 | `ServiceSettings`, `ApiSettings`, `Credentials`, `RateLimit`, `LogSettings`, `LogFormat`, `LogLevel`, defaults |
 | `lcp_service::config` | 01 | `Config`, `KeyFiles`, `KekFile`, `CredentialFiles`, `ConfigError`, `config_path`, `load`, `load_from_str`, `read_secret_file`, `load_sealing_keys`, `load_credentials`, `open_service` (body filled by 02) |
 | `lcp_service::auth` | 01 | `AdminTokens`, `NewToken`, `new_token`, `AuthError` |
 | `lcp_store::files` | 02 | `FileStore`, `IncomingFile`, `FileStoreError`, `new_file_key` |
 | `lcp_service::service` | 02 | `Service`, `ServiceParts`, `StartError`, `Readiness`, `Check`, `CredentialReadiness` |
 | `lcp_service::error` | 02 | `AdminError`, `Resource`, `ConflictReason`, `ReaderError` |
-| `lcp_service::publications` | 02 | `AddPublication`, `PublicationSource`, `CoverInput`, `PublicationAdded`, `PublicationDelivery`, `detect_format`, `Service::{incoming, add_publication, publication, publication_by_reference, list_publications, withdraw_publication, publication_delivery}` |
-| `lcp_store::refresh` | 04 | `Store::refresh_updated` |
+| `lcp_service::publications` | 02 | `AddPublication`, `PublicationSource`, `IncomingPublication`, `CoverInput`, `PublicationAdded`, `PublicationDelivery`, `detect_format`, `Service::{incoming, add_publication, publication, publication_by_reference, list_publications, withdraw_publication, publication_delivery}` |
 | `lcp_service::licences` | 04 | `IssueLicense`, `KindRequest`, `IssuedLicense`, `RenderedDocument`, `LicenseView`, `Service::{issue_license, license, license_by_reference, list_licenses, license_document, fresh_license}` |
-| `lcp_service::lifecycle` | 05 | `StatusView`, `AdminStatus`, `RotationReport`, `Service::{status_document, register, renew, return_license, license_status, admin_renew, admin_return, revoke, cancel, purge, rotate_keys, key_usage}` |
+| `lcp_service::lifecycle` | 05 | `StatusView`, `AdminStatus`, `RotationReport`, `Service::{status_document, register, renew, return_license, license_status, admin_renew, admin_return, revoke, cancel, erase_user, purge, rotate_keys, key_usage}` |
 | `lcp_cli` | 03 | `run(Profiles) -> ExitCode` |
 | `lcp_api::serve` | 06 | `run(Profiles) -> ExitCode`, `reader_router`, `admin_router` (filled by 08, 09), `Server`, `ServeError`, `init_logging`, `log_start` |
 | `lcp_api::openapi` | 06, 08 | `json()` (06 a stub), `document()` (08) |
@@ -69,8 +68,8 @@ Reused: `lcp-crypto`, `lcp-protocol`, `lcp-publication` (01 adds its workspace p
 | # | Decision | Reason |
 |---|---|---|
 | E1 | The configuration loader lives in `lcp_service::config`: it reads the TOML file, applies `LCP_` variables, reads the key files with their permission check and builds the typed values. `Service::open` takes typed `ServiceParts` and reads nothing, so an embedding application can skip the loader. Record 0024 amends record 0009 on this point. | Both apps need the same parsing, the same start-up checks (AC7) and the same key loading; `lcp-cli` may not depend on `lcp-api` (Axum stays out of the CLI) and a tenth crate would change the crate set for a module. |
-| E2 | `lcp-service` emits no log. Every outcome an operator must see (a licence signed under record 0010 step 2, a refreshed `updated`, a certificate's days to expiry) is a field of the returned value, and `lcp-api` logs it. | `docs/conventions.md`, Logging: libraries emit no logs. |
-| E3 | `lcp-service` is async (the store is) and runs publication protection and file hashing in `tokio::task::spawn_blocking` behind a semaphore of `max_concurrent_publications` permits. | Architecture proposal, Publication processing; record 0013. |
+| E2 | `lcp-service` emits no log. Every outcome an operator must see (a licence signed under record 0010 step 2 or by a retired credential, a certificate's days to expiry) is a field of the returned value, and `lcp-api` logs it. | `docs/conventions.md`, Logging: libraries emit no logs. |
+| E3 | `lcp-service` is async (the store is) and runs publication protection and file hashing in `tokio::task::spawn_blocking` behind a semaphore of `max_concurrent_publications` permits; an upload takes its permit before its body is written to disk (`Service::incoming`). | Architecture proposal, Publication processing; record 0013. |
 | E4 | The publication's format is decided by its first bytes (`%PDF-` is a PDF, `PK\x03\x04` an EPUB), not by `Content-Type` or the file name; anything else is a 422 `publication-rejected`. | `lcp_publication::inspect` reads only ZIPs; one rule for the API and the CLI. |
 | E5 | Rendered licences are cached in `lcp_service` in an `lru::LruCache` behind a `std::sync::Mutex`, keyed by licence id, profile and record `version`, sized by `rendered_cache_entries`. A fingerprint that differs from the stored one is written with `Store::record_certificate` after the render. | Record 0010, Rendered-licence cache; status-lifecycle 08 leaves `record_certificate` to the caller. |
 | E6 | `lcp-service` builds the licence's links from `public_base_url`: `publication` is `{base}/publications/{publication_id}` (media type from the publication kind, `length` and `hash` from its record), `status` is `status_url_template(&StatusSettings { base_url })`. The redirect base of record 0015 changes only what that route answers. | Record 0011, Delivery: the link describes exactly the stored bytes, which never change. |
@@ -88,10 +87,10 @@ Reused: `lcp-crypto`, `lcp-protocol`, `lcp-publication` (01 adds its workspace p
 
 | # | Section | Area | After | Covers | Est. lines |
 |---|---|---|---|---|---|
-| 01 | [service-config](01-service-config/plan.md) | `lcp-service`, workspace, record 0024, docs | - | AC7, AC6 (secrets from files) | 800 |
+| 01 | [service-config](01-service-config/plan.md) | `lcp-service`, workspace, records 0024 and 0025, docs | - | AC7, AC6 (secrets from files) | 850 |
 | 02 | [service-publications](02-service-publications/plan.md) | `lcp-store` (`files`), `lcp-service` | 01 | AC1, AC4, AC7 | 800 |
 | 03 | [cli-offline](03-cli-offline/plan.md) | `lcp-cli`, workspace | 01, 02 | AC6 | 750 |
-| 04 | [service-licences](04-service-licences/plan.md) | `lcp-store` (`refresh`), `lcp-service`, record 0025 | 02 | AC1, AC2 | 800 |
+| 04 | [service-licences](04-service-licences/plan.md) | `lcp-service` | 02 | AC1, AC2 | 650 |
 | 05 | [service-lifecycle](05-service-lifecycle/plan.md) | `lcp-service` | 04 | AC1, AC2 | 750 |
 | 06 | [api-reader](06-api-reader/plan.md) | `lcp-api`, workspace, record 0026, docs | 05 | AC2, AC3, AC4, AC8 | 850 |
 | 07 | [cli-admin](07-cli-admin/plan.md) | `lcp-cli` | 03, 05 | AC1, AC6 | 700 |
@@ -125,11 +124,11 @@ Reused: `lcp-crypto`, `lcp-protocol`, `lcp-publication` (01 adds its workspace p
 | `crates/lcp-service/src/licences.rs` | 01, 04 | 01 creates it with a `//!` line; 04 replaces it. |
 | `crates/lcp-service/src/lifecycle.rs` | 01, 05 | 01 creates it with a `//!` line; 05 replaces it. |
 | `crates/lcp-service/tests/common/mod.rs` | 02, 04 | 02 creates it; 04 adds the licensing helpers at its end; 05 uses it unchanged. |
-| `crates/lcp-store/src/lib.rs` | 02, 04 | 02 adds `pub mod files;`, 04 adds `pub mod refresh;`; nothing else. |
-| `docs/crates/lcp-store.md` | 02, 04 | 02 adds `## Publication files`, 04 adds `## Refreshing a licence`. |
+| `crates/lcp-store/src/lib.rs` | 02 | Adds `pub mod files;`; nothing else. |
+| `docs/crates/lcp-store.md` | 02 | Adds `## Publication files`. |
 | `docs/crates/lcp-service.md` | 01, 02, 04, 05, 11 | 01 creates it with `## Publications`, `## Licences`, `## Lifecycle and maintenance` reading "Filled when built."; 02, 04, 05 each replace the line under their heading; 11 reconciles. |
-| `docs/operations/configuration.md` | 01, 06, 08, 11 | 01 creates it (every setting, variable, start-up check); 06 adds `## Behind a reverse proxy` and `## Logs`; 08 adds `## Admin tokens`; 11 reconciles. |
-| `crates/lcp-cli/src/cli.rs`, `src/lib.rs` | 03 | The whole command tree and dispatch; 07 implements the handlers in `src/admin.rs` only. |
+| `docs/operations/configuration.md` | 01, 06, 08, 11 | 01 creates it (every setting, variable, start-up check); 06 adds `## Behind a reverse proxy` and `## Logs`; 08 adds `## Admin tokens` and `## Supervision and PDF uploads`; 11 reconciles. |
+| `crates/lcp-cli/src/cli.rs`, `src/lib.rs` | 03 | The whole command tree (`user erase` included) and dispatch; 07 implements the handlers in `src/admin.rs` only. |
 | `crates/lcp-cli/src/admin.rs` | 03, 07 | 03 creates it with `pub(crate) async fn run(..)` answering every admin command with "not built"; 07 replaces it. |
 | `crates/lcp-cli/tests/common/mod.rs` | 03, 07 | 03 creates it; 07 appends database helpers. |
 | `docs/crates/lcp-cli.md` | 03, 07, 11 | 03 creates it with `## Commands with a database` reading "Filled when built."; 07 replaces that line; 11 reconciles. |
@@ -143,8 +142,9 @@ Reused: `lcp-crypto`, `lcp-protocol`, `lcp-publication` (01 adds its workspace p
 | `docs/crates/lcp-api.md` | 06, 08, 09, 11 | 06 creates it with `## Admin API` reading "Filled when built."; 08 replaces that line with the page's admin part and a `### Licences` heading reading "Filled when built."; 09 replaces that line; 11 reconciles. |
 | `docs/testing.md` | 02, 10 | 02 adds `## Service, API and CLI tests`; 10 adds the server script to `## Interoperability`. |
 | `docs/implementation/interoperability.md`, `docs/implementation/compatibility-matrix.md` | 10 | `## Server`; one sentence under `### Test tools`. |
-| `docs/implementation/risk-register.md` | 01, 06 | 01: PostgreSQL connections are not encrypted; 06: slow clients and per-instance rate limits rely on the proxy. |
-| `docs/decisions/0024-*.md`, `0025-*.md`, `0026-*.md`, `0027-*.md` | 01, 04, 06, 08 | One record each, written whole by its section. |
+| `docs/implementation/risk-register.md` | 01, 06, 08 | 01: PostgreSQL connections are not encrypted; 06: slow clients and per-instance rate limits rely on the proxy; 08: a hostile PDF aborts the process. |
+| `docs/decisions/0024-*.md`, `0025-*.md`, `0026-*.md`, `0027-*.md` | 01, 01, 06, 08 | One record each, written whole by its section. |
+| `docs/decisions/0010-canonical-form-and-signing.md` | 01 | The `Amended` line for record 0025 only. |
 | `.tasks/interfaces/proposal.md` | none | Decisions rows D5 to D8 were added with this plan. |
 | `README.md`, `.gitignore` | 11 | |
 
@@ -155,4 +155,5 @@ Reused: `lcp-crypto`, `lcp-protocol`, `lcp-publication` (01 adds its workspace p
 - PostgreSQL tests need Docker. Without it, a section runs the `sqlite::` tests and `--no-run` builds, and names the PostgreSQL tests not run (`AGENTS.md`).
 - `lcpchecker` level 2 to 4 messages are not documented beyond `docs/checker.md` of the clone: section 10 records what it logs, passes and fails, and classifies only after seeing the output (AC10 accepts recorded failures).
 - No reading app is tried: the compatibility matrix claims nothing new. A licence signed with a throwaway root opens in none.
-- Rate-limit counters are per instance and the defaults of record 0026 are a guess at reading-app traffic; the operator tunes them.
+- Rate-limit counters are per instance and the defaults of record 0024 are a guess at reading-app traffic; the operator tunes them.
+- A crafted PDF can overflow the stack in `lopdf` and abort the process (record 0018). This task does not isolate the parser (the hardening proposal on `main`, `.tasks/hardening/proposal.md`, does): 02 sweeps stale incoming files at start, and 08 records the limit in record 0027 and documents supervision and adding untrusted PDFs with `lcp publication add`.

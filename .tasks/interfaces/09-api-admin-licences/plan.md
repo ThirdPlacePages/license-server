@@ -4,7 +4,7 @@ After: 08
 
 ## Goal
 
-Add the licence operations to the admin router and the OpenAPI document (issue, get, list, document, status, renew, return, revoke, cancel), then prove the whole flow over HTTP on both listeners and that its logs hold no secret, licence id or personal data.
+Add the licence operations to the admin router and the OpenAPI document (issue, get, list, document, status, renew, return, revoke, cancel) and the erasure of a user's data, then prove the whole flow over HTTP on both listeners and that its logs hold no secret, licence id or personal data.
 
 ## Acceptance criteria
 
@@ -48,6 +48,7 @@ Must not touch:
                  devices?: u64, certificate_sha256?: hex, version: u64 }
    LicensePage { items: [LicenseJson], next? }
    LicenseListQuery { reference?, user?, publication?, status?, after?, limit? }
+   ErasureJson { licences, cleared, devices, events }
    AdminStatusJson { status_document: object, devices: [{ id, name, first_registered }] }
    RenewJson { end?: RFC 3339, beyond_maximum?: bool }
    ```
@@ -62,7 +63,8 @@ Must not touch:
    - `GET /licenses/{id}/document` → `license_document`; the licence media type.
    - `GET /licenses/{id}/status` → `license_status` → `AdminStatusJson`.
    - `POST /licenses/{id}/renew` with `Option<Json<RenewJson>>` (probed in `axum` 0.8.9: `None` when no `Content-Type`; a non-JSON type is a rejection) → `admin_renew`; `…/return` → `admin_return`; `…/revoke` → `revoke`; `…/cancel` → `cancel`; each `200` with `LicenseJson`.
-   - A `RenderedDocument` with `credential: UpdatedOnly` or `refreshed: true` is logged as 06 does on the reader route (version and fingerprint, never the id).
+   - `POST /users/{id}/erase` (tag `users`) → `erase_user`; `200` with `ErasureJson`. It lives in `licences.rs`'s `routes()`, so 08's router needs no change.
+   - A `RenderedDocument` with `credential: UpdatedOnly` or `retired: true` is logged as 06 does on the reader route (version and fingerprint, never the id).
 4. Run `.agents/scripts/regen-openapi.sh` and commit `crates/lcp-api/openapi.json`.
 5. `docs/crates/lcp-api.md`, `### Licences`: each operation with its request, answers and problems, an example `curl` for issuing a loan (the User Key read from a file: `--data @request.json`, never on the command line).
 
@@ -73,10 +75,11 @@ New:
   - `issue_and_repeat` (AC1): issue a loan → 201, `Location`, licence media type, valid against `license.schema.json`, verifies against the chain's root with the key check; the same `reference`, publication and user → 200, the same id; another user → 409 `conflict`; a withdrawn publication → 409; a purchase with `name` in clear → `user.name` in the licence in clear and absent from `user.encrypted`.
   - `issue_validation`: `user_key` of 31 bytes, of 33, not hex or Base64 → 400 on `user_key`; a tab in `user.name` → 400 naming `user.name`; a loan without `renewal`, a purchase with it, `rights.end` not RFC 3339, `max_end` before `end` → 400 with the field; an unknown member → 400; a body of 70 KiB → 413 `body-too-large`; no body detail or log line holds the submitted User Key.
   - `read_operations`: `GET` by id and by `reference`, list by `user`, `publication` and `status` (`ready` then `active` after a registration through the reader router), paging with `next`; `document` → the licence bytes; `status` → the Status Document and one device after a registration.
+  - `erase_user_route`: `POST /admin/v1/users/{id}/erase` without a token → 401; with one, after a returned loan → 200 with the counts, and `GET /admin/v1/licenses/{id}` of that loan shows no user id; an id of 300 characters → 400 `validation`.
   - `transitions_and_codes`: `renew` with no body → end + 7 days; with `end` in the past → 400 on `end`; with `beyond_maximum` → past the maximum; `return` → `returned`; `return` again → 409 naming `return/already`; `revoke` of an active loan → `revoked`, again → 200 unchanged; `cancel` of an active loan → 409; `cancel` of a ready one → `cancelled`; unknown and malformed ids → 404 `not-found`; every refusal `application/problem+json`.
 - `crates/lcp-api/tests/flow.rs`, on both engines:
   - `full_flow_over_http` (AC2): with only HTTP calls: upload an EPUB (admin), issue a loan (admin), `GET /lsd/{id}` (reader: `ready`, status media type, valid against the status schema, the links of record 0014), `POST register` (`active`), `PUT renew` (end moved, `updated.license` later), `GET /licenses/{id}` (verifies, `updated` equals the Status Document's `updated.license`, the `publication` link's `hash` and `length` equal the bytes `GET /publications/{publication_id}` serves, SHA-256 with `sha2`), `PUT return` (`returned`), `PUT return` again (403 `…/return/already`), `PUT renew` (400 `…/renew`); the admin `status` shows the device.
-  - `logs_of_a_full_flow_hold_no_secret` (AC8): run `full_flow_over_http` under 06's `capture_logs` and call `lcp_api::serve::log_start` with the test's configuration and readiness inside the capture; the captured bytes contain none of: the licence id, the publication's Content Key in hex and Base64 (read with `Store::publication_content_key` through a second store opened with the test's KEK), the User Key in hex and Base64, the passphrase, the admin token, the user id, name and email, the device id and name, the query strings sent; they do contain the route templates `/lsd/{license_id}/register` and `/admin/v1/licenses`.
+  - `logs_of_a_full_flow_hold_no_secret` (AC8; `#[tokio::test(flavor = "current_thread")]`, since 06's capture is thread-local): run `full_flow_over_http` under 06's `capture_logs` and call `lcp_api::serve::log_start` with the test's configuration and readiness inside the capture; the captured bytes contain none of: the licence id, the publication's Content Key in hex and Base64 (read with `Store::publication_content_key` through a second store opened with the test's KEK), the User Key in hex and Base64, the passphrase, the admin token, the user id, name and email, the device id and name, the query strings sent; they do contain the route templates `/lsd/{license_id}/register` and `/admin/v1/licenses`.
 - `crates/lcp-api/tests/openapi.rs` (08's) passes after step 4.
 
 Run (affected only):

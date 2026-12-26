@@ -4,7 +4,7 @@ After: 03, 05
 
 ## Goal
 
-Implement the `lcp` commands that use the database, each by one call of the same `Service` method the admin API calls: `db migrate`, `kek rotate`, `publication add|show|list|withdraw`, `license create|show|list|document|status|renew|return|revoke|cancel`, and `purge`.
+Implement the `lcp` commands that use the database, each by one call of the same `Service` method the admin API calls: `db migrate`, `kek rotate`, `publication add|show|list|withdraw`, `license create|show|list|document|status|renew|return|revoke|cancel`, `user erase`, and `purge`.
 
 ## Acceptance criteria
 
@@ -40,6 +40,7 @@ Must not touch:
    - `publication show` → `publication` or `publication_by_reference`; `list` → `list_publications(after, limit)`, one line per publication and the `after` value for the next page when the page is full; `withdraw` → `withdraw_publication`.
    - `license create` → `issue_license(IssueLicense { … })`: the User Key from `--user-key-file` through `config::read_secret_file`, trimmed, hex when 64 characters else Base64 (`UserKey::from_hex`, `from_base64`; anything else is refused naming the option); `--kind loan` requires `--end`, `--max-end` and `--renew-period-days` (a usage error otherwise), `purchase` refuses them; `--user-name` and `--user-email` become `UserField::encrypted` unless named in `--clear`; dates through `parse_rfc3339` then `Timestamp::from_datetime`; write the licence bytes to `--out` (created new) or standard output, and print to standard error `created` or `existing` with the licence id.
    - `license show` → `license` or `license_by_reference`; `list` → `list_licenses(LicenseFilter { user_id, publication_id, status }, after, limit)` (`--status` one of the six statuses); `document` → `license_document`, bytes to `--out` or standard output; `status` → `license_status`, the Status Document's bytes then the devices (id and name escaped by `output::text`, first registration); `renew` → `admin_renew(id, end, beyond_maximum)`; `return` → `admin_return`; `revoke` → `revoke`; `cancel` → `cancel`; each prints the licence (step 4).
+   - `user erase <USER_ID>` → `erase_user`; print the counts of the `ErasureReport`.
    - `purge` → `purge`; print the counts.
 4. Output (with `output.rs`): a publication as `id`, `reference`, `kind`, `title`, `media type`, `size`, `sha256`, `created`, `withdrawn`; a licence as `id`, `publication`, `reference`, `kind`, `status` (derived), `issued`, `updated`, `status updated`, rights, loan terms, `user id`, which user fields are encrypted, `devices` (count), `certificate sha256`, `version`. Values from the database go through `output::text`.
 5. Errors: `AdminError`'s `Display` on one line (`lcp: …`), exit 1; for `Invalid` the field is named. `StartError` and `ConfigError` the same.
@@ -52,6 +53,7 @@ New, `crates/lcp-cli/tests/admin.rs`, on both engines (process tests):
 - `migrate_then_full_flow` (AC1): `db migrate`; a second `db migrate` succeeds; `publication add` of a sample EPUB prints an id; `publication show`, by id and `--reference`; `publication list`; `license create --kind loan` with a `--user-key-file` of 64 hex digits writes a licence that `lcp verify --root` (03) accepts with the same key file; repeated with the same `--reference` prints `existing` and the same id; `license show`, `list --publication`, `document --out` (bytes equal the created licence once no transition happened), `status` (`ready`), `renew` (end + 7 days), `return` (`returned`), `revoke` of another loan (`revoked`), `cancel` of a fresh one (`cancelled`), `cancel` of the revoked one → exit 1 naming the conflict; `publication withdraw`, then `license create` for it → exit 1.
 - `user_key_file_rules`: a key file at `0o644` → exit 1 naming `--user-key-file`; 31 bytes in hex → exit 1; the key in Base64 → accepted.
 - `refuses_unmigrated_database`: any command but `db migrate` before migrating → exit 1 telling to run `lcp db migrate`.
+- `user_erase`: after the full flow, `user erase` of its user prints the counts; `license show` of the returned loan shows no user id.
 - `purge_and_rotate`: `purge` prints zero counts on fresh data; a configuration with `kek-2` current and `kek-1` retired: `kek rotate` reports `kek-1` removable; `license document` still works with only `kek-2` configured.
 - `outputs_hold_no_secret`: across the runs above, no standard output or error holds the User Key in hex or Base64, the KEK digits, or the passphrase.
 
