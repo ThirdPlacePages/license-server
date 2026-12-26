@@ -1,6 +1,6 @@
 //! The schema and its migrations: one per engine, embedded in the build.
 
-use sqlx::migrate::Migrator;
+use sqlx::migrate::{Migration, Migrator};
 
 use crate::engine::{Pool, on_tx};
 use crate::error::StoreError;
@@ -25,8 +25,12 @@ const APPLIED: &str = "SELECT version, checksum, success FROM _sqlx_migrations O
 ///
 /// # Errors
 ///
+/// [`StoreError::SchemaNotCurrent`] for a database migrated by another build:
+/// one that holds a migration this build does not have, one whose migration
+/// has another checksum, or one with a failed migration;
 /// [`StoreError::Database`] when the database cannot be reached or a
-/// migration fails, among them a database migrated by another build.
+/// migration fails; [`StoreError::UnsupportedUrl`] and
+/// [`StoreError::InvalidOptions`] for options that cannot be used.
 pub async fn migrate(options: &StoreOptions) -> Result<(), StoreError> {
     let pool = Pool::connect(options, true).await?;
     let result = match &pool {
@@ -54,10 +58,7 @@ pub(crate) async fn check_current(pool: &Pool) -> Result<(), StoreError> {
         }
     });
     tx.rollback().await?;
-    let expected: Vec<(i64, &[u8])> = migrator
-        .iter()
-        .map(|m| (m.version, m.checksum.as_ref()))
-        .collect();
+    let expected = applied_by(migrator.iter());
     let current = applied.is_some_and(|rows| {
         rows.iter().all(|(_, _, success)| *success)
             && rows
@@ -69,5 +70,42 @@ pub(crate) async fn check_current(pool: &Pool) -> Result<(), StoreError> {
         Ok(())
     } else {
         Err(StoreError::SchemaNotCurrent)
+    }
+}
+
+fn applied_by<'a>(migrations: impl Iterator<Item = &'a Migration>) -> Vec<(i64, &'a [u8])> {
+    migrations
+        .filter(|m| !m.migration_type.is_down_migration())
+        .map(|m| (m.version, m.checksum.as_ref()))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use sqlx::migrate::MigrationType;
+    use sqlx::{AssertSqlSafe, SqlSafeStr};
+
+    use super::*;
+
+    fn migration(version: i64, kind: MigrationType, sql: &'static str) -> Migration {
+        Migration::new(
+            version,
+            "m".into(),
+            kind,
+            AssertSqlSafe(sql).into_sql_str(),
+            false,
+        )
+    }
+
+    #[test]
+    fn down_migrations_are_not_counted() {
+        let migrations = [
+            migration(1, MigrationType::ReversibleUp, "CREATE TABLE a (x INTEGER)"),
+            migration(1, MigrationType::ReversibleDown, "DROP TABLE a"),
+            migration(2, MigrationType::Simple, "CREATE TABLE b (x INTEGER)"),
+        ];
+        let expected = applied_by(migrations.iter());
+        assert_eq!(expected.iter().map(|(v, _)| *v).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(expected[0].1, migrations[0].checksum.as_ref());
     }
 }

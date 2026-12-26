@@ -12,10 +12,12 @@
 mod common;
 
 use common::licensing::{
-    self, EMAIL, NAME, TEXT_HINT, add_publication, basic_profiles, credential, issue_loan,
-    issue_purchase, license_schema, loan_request, schema_valid, settings, user_key,
+    self, EMAIL, NAME, SECOND_PROFILE, TEXT_HINT, add_publication, basic_profiles, credential,
+    issue_loan, issue_purchase, license_schema, loan_request, schema_valid, settings, two_profiles,
+    user_key,
 };
 use common::{RawDb, TestDb, at, contains, forms, now, on_both_engines};
+use lcp_crypto::profile::BASIC_PROFILE_URI;
 use lcp_license::issue::{IssueError, IssueRequest, IssueSettings, UserField};
 use lcp_license::record::{FieldState, LicenseId, LicenseRecord};
 use lcp_license::render::render_license;
@@ -698,7 +700,275 @@ async fn debug_redacts(engine: Engine) {
     }
 }
 
+const PROFILES: &str = "SELECT profile, position FROM license_material \
+    WHERE license_id = $1 ORDER BY position";
+const SEALED_BY_POSITION: &str = "SELECT kek_id, nonce, sealed FROM license_material \
+    WHERE license_id = $1 ORDER BY position";
+const SET_SEALED: &str = "UPDATE license_material SET kek_id = $1, nonce = $2, sealed = $3 \
+    WHERE license_id = $4 AND position = $5";
+const SET_POSITION: &str =
+    "UPDATE license_material SET position = $1 WHERE license_id = $2 AND position = $3";
+
+async fn profiles(raw: &RawDb, id: &str) -> Vec<(String, i64)> {
+    match raw {
+        RawDb::Postgres(pool) => sqlx::query_as(PROFILES).bind(id).fetch_all(pool).await,
+        RawDb::Sqlite(pool) => sqlx::query_as(PROFILES).bind(id).fetch_all(pool).await,
+    }
+    .unwrap()
+}
+
+async fn set_position(raw: &RawDb, id: &str, from: i64, to: i64) {
+    macro_rules! set {
+        ($pool:expr) => {
+            sqlx::query(SET_POSITION)
+                .bind(to)
+                .bind(id)
+                .bind(from)
+                .execute($pool)
+                .await
+                .map(|r| r.rows_affected())
+        };
+    }
+    let changed = match raw {
+        RawDb::Postgres(pool) => set!(pool),
+        RawDb::Sqlite(pool) => set!(pool),
+    }
+    .unwrap();
+    assert_eq!(changed, 1);
+}
+
+async fn swap_sealed(raw: &RawDb, id: &str) {
+    let rows: Vec<(String, Vec<u8>, Vec<u8>)> = match raw {
+        RawDb::Postgres(pool) => {
+            sqlx::query_as(SEALED_BY_POSITION)
+                .bind(id)
+                .fetch_all(pool)
+                .await
+        }
+        RawDb::Sqlite(pool) => {
+            sqlx::query_as(SEALED_BY_POSITION)
+                .bind(id)
+                .fetch_all(pool)
+                .await
+        }
+    }
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+    for (position, (kek_id, nonce, sealed)) in [1_i64, 0].into_iter().zip(rows) {
+        macro_rules! set {
+            ($pool:expr) => {
+                sqlx::query(SET_SEALED)
+                    .bind(kek_id)
+                    .bind(nonce)
+                    .bind(sealed)
+                    .bind(id)
+                    .bind(position)
+                    .execute($pool)
+                    .await
+                    .map(|r| r.rows_affected())
+            };
+        }
+        let changed = match raw {
+            RawDb::Postgres(pool) => set!(pool),
+            RawDb::Sqlite(pool) => set!(pool),
+        }
+        .unwrap();
+        assert_eq!(changed, 1);
+    }
+}
+
+async fn swap_positions(raw: &RawDb, id: &str) {
+    set_position(raw, id, 0, 2).await;
+    set_position(raw, id, 1, 0).await;
+    set_position(raw, id, 2, 1).await;
+}
+
+async fn two_profiles_in_order(engine: Engine) {
+    let db = TestDb::new(engine).await;
+    let store = db.open().await;
+    let t = now();
+    let publication = add_publication(&store, t).await;
+    let request = loan_request(&publication, None, "user-1", t);
+    let record = new(store
+        .issue_license(request, &user_key(), &two_profiles(), &settings(), at(t))
+        .await
+        .unwrap());
+    let uris: Vec<&str> = record
+        .materials
+        .iter()
+        .map(|m| m.profile.as_str())
+        .collect();
+    assert_eq!(uris, [BASIC_PROFILE_URI, SECOND_PROFILE.uri]);
+    assert_ne!(
+        record.materials[0].content_key,
+        record.materials[1].content_key
+    );
+    assert_eq!(
+        store.license(&record.id).await.unwrap(),
+        Some(record.clone())
+    );
+    for material in &record.materials {
+        let rendered = render_license(
+            &record,
+            &material.profile,
+            std::slice::from_ref(credential()),
+        )
+        .unwrap();
+        assert!(schema_valid(&license_schema(), &rendered.bytes));
+    }
+
+    let id = record.id.as_str();
+    let raw = db.raw().await;
+    assert_eq!(
+        profiles(&raw, id).await,
+        [
+            (BASIC_PROFILE_URI.to_owned(), 0),
+            (SECOND_PROFILE.uri.to_owned(), 1)
+        ]
+    );
+
+    swap_sealed(&raw, id).await;
+    assert!(matches!(
+        store.license(&record.id).await,
+        Err(StoreError::SealedValueDoesNotOpen)
+    ));
+    swap_sealed(&raw, id).await;
+    assert_eq!(
+        store.license(&record.id).await.unwrap(),
+        Some(record.clone())
+    );
+
+    swap_positions(&raw, id).await;
+    assert_eq!(
+        profiles(&raw, id).await,
+        [
+            (SECOND_PROFILE.uri.to_owned(), 0),
+            (BASIC_PROFILE_URI.to_owned(), 1)
+        ]
+    );
+    assert!(matches!(
+        store.license(&record.id).await,
+        Err(StoreError::SealedValueDoesNotOpen)
+    ));
+    swap_positions(&raw, id).await;
+    assert_eq!(store.license(&record.id).await.unwrap(), Some(record));
+    raw.close().await;
+    store.close().await;
+}
+
+async fn publication_link_must_match(engine: Engine) {
+    let db = TestDb::new(engine).await;
+    let store = db.open().await;
+    let t = now();
+    let publication = add_publication(&store, t).await;
+    let changes: [fn(&mut IssueRequest); 3] = [
+        |r| r.publication.media_type = "application/pdf".to_owned(),
+        |r| r.publication.length += 1,
+        |r| r.publication.sha256[0] ^= 1,
+    ];
+    for change in changes {
+        let mut request = loan_request(&publication, Some("order-mismatch"), "user-1", t);
+        change(&mut request);
+        assert!(matches!(
+            issue(&store, request, t).await,
+            Err(StoreError::PublicationMismatch)
+        ));
+    }
+    store.close().await;
+    assert_eq!(count(&db, "licenses").await, 0);
+    let store = db.open().await;
+    let mut request = loan_request(&publication, None, "user-1", t);
+    request.publication.href = "https://elsewhere.example/p.epub".to_owned();
+    request.publication.title = None;
+    new(issue(&store, request, t).await.unwrap());
+    store.close().await;
+}
+
+const SET_REFERENCE: &str = "UPDATE licenses SET reference = $1 WHERE id = $2";
+const LOCK_WAITERS: &str = "SELECT count(*) FROM pg_stat_activity \
+    WHERE datname = current_database() AND wait_event_type = 'Lock'";
+
+async fn issue_behind_an_uncommitted_reference(
+    db: &TestDb,
+    store: &Store,
+    holder: &LicenseRecord,
+    request: IssueRequest,
+    t: OffsetDateTime,
+) -> Result<Issued, StoreError> {
+    let RawDb::Postgres(pool) = db.raw().await else {
+        unreachable!()
+    };
+    let reference = request.reference.clone().unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query(SET_REFERENCE)
+        .bind(reference.as_str())
+        .bind(holder.id.as_str())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let issuing = {
+        let store = store.clone();
+        tokio::spawn(async move { issue(&store, request, t).await })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let waiting: i64 = sqlx::query_scalar(LOCK_WAITERS)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        if waiting >= 1 {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the Issue never waited"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    tx.commit().await.unwrap();
+    let outcome = issuing.await.unwrap();
+    pool.close().await;
+    outcome
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn postgres_unique_index_settles_a_repeat() {
+    let db = TestDb::new(Engine::Postgres).await;
+    let store = db.open().await;
+    let t = now();
+    let publication = add_publication(&store, t).await;
+    let holder = new(
+        issue(&store, loan_request(&publication, None, "user-1", t), t)
+            .await
+            .unwrap(),
+    );
+
+    let request = loan_request(&publication, Some("order-uncommitted"), "user-1", t);
+    let issued = issue_behind_an_uncommitted_reference(&db, &store, &holder, request, t).await;
+    let mut expected = holder.clone();
+    expected.reference = Some("order-uncommitted".to_owned());
+    assert_eq!(existing(issued.unwrap()), expected);
+
+    let other = new(
+        issue(&store, loan_request(&publication, None, "user-1", t), t)
+            .await
+            .unwrap(),
+    );
+    let request = loan_request(&publication, Some("order-other-user"), "user-2", t);
+    let issued = issue_behind_an_uncommitted_reference(&db, &store, &other, request, t).await;
+    assert!(
+        matches!(issued, Err(StoreError::ReferenceConflict)),
+        "{issued:?}"
+    );
+
+    store.close().await;
+    assert_eq!(count(&db, "licenses").await, 2);
+    assert_eq!(count(&db, "license_material").await, 2);
+}
+
 on_both_engines!(
+    two_profiles_in_order,
+    publication_link_must_match,
     issue_and_read,
     reopen_renders_the_same_licence,
     repeated_reference,

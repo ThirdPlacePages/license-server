@@ -277,6 +277,61 @@ async fn withdraw(engine: Engine) {
     store.close().await;
 }
 
+const CORRUPT_CREATED_AT: &str = "UPDATE publications SET created_at = $1 WHERE id = $2";
+const WITHDRAWN_AT: &str = "SELECT withdrawn_at FROM publications WHERE id = $1";
+
+async fn a_row_that_cannot_be_read_is_not_withdrawn(engine: Engine) {
+    let db = TestDb::new(engine).await;
+    let store = db.open().await;
+    let t = at(now());
+    let added = store
+        .add_publication(sample(None, PublicationKind::Epub), &key(1), t)
+        .await
+        .unwrap();
+    let raw = db.raw().await;
+    let changed = match &raw {
+        RawDb::Postgres(pool) => sqlx::query(CORRUPT_CREATED_AT)
+            .bind(i64::MAX)
+            .bind(added.id.as_str())
+            .execute(pool)
+            .await
+            .map(|r| r.rows_affected()),
+        RawDb::Sqlite(pool) => sqlx::query(CORRUPT_CREATED_AT)
+            .bind(i64::MAX)
+            .bind(added.id.as_str())
+            .execute(pool)
+            .await
+            .map(|r| r.rows_affected()),
+    }
+    .unwrap();
+    assert_eq!(changed, 1);
+
+    assert!(matches!(
+        store.withdraw_publication(&added.id, t).await,
+        Err(StoreError::CorruptValue {
+            column: "publications.created_at"
+        })
+    ));
+    let withdrawn_at: Option<i64> = match &raw {
+        RawDb::Postgres(pool) => {
+            sqlx::query_scalar(WITHDRAWN_AT)
+                .bind(added.id.as_str())
+                .fetch_one(pool)
+                .await
+        }
+        RawDb::Sqlite(pool) => {
+            sqlx::query_scalar(WITHDRAWN_AT)
+                .bind(added.id.as_str())
+                .fetch_one(pool)
+                .await
+        }
+    }
+    .unwrap();
+    assert_eq!(withdrawn_at, None);
+    raw.close().await;
+    store.close().await;
+}
+
 async fn content_key_sealed_at_rest(engine: Engine) {
     let db = TestDb::new(engine).await;
     let store = db.open().await;
@@ -463,6 +518,7 @@ on_both_engines!(
     reference_is_unique,
     admin_strings_refused,
     withdraw,
+    a_row_that_cannot_be_read_is_not_withdrawn,
     content_key_sealed_at_rest,
     moved_content_key_does_not_open,
     retired_key_opens,

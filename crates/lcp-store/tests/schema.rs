@@ -12,9 +12,11 @@ mod common;
 
 use common::{RawDb, TestDb};
 use lcp_crypto::seal::{KeyEncryptionKey, KeyId};
+use lcp_store::admin::Page;
 use lcp_store::error::{DatabaseFailure, StoreError};
 use lcp_store::keys::SealingKeys;
 use lcp_store::options::StoreOptions;
+use lcp_store::publication::PublicationRecord;
 use lcp_store::store::{Engine, Store};
 
 async fn execute(raw: &RawDb, sql: &'static str) -> Result<u64, sqlx::Error> {
@@ -32,6 +34,10 @@ async fn execute(raw: &RawDb, sql: &'static str) -> Result<u64, sqlx::Error> {
 
 async fn open_error(db: &TestDb) -> StoreError {
     Store::open(&db.options(), db.keys()).await.unwrap_err()
+}
+
+async fn migrate_error(db: &TestDb) -> StoreError {
+    lcp_store::schema::migrate(&db.options()).await.unwrap_err()
 }
 
 async fn migrates_an_empty_database(engine: Engine) {
@@ -83,6 +89,10 @@ async fn refuses_another_schema(engine: Engine) {
         open_error(&db).await,
         StoreError::SchemaNotCurrent
     ));
+    assert!(matches!(
+        migrate_error(&db).await,
+        StoreError::SchemaNotCurrent
+    ));
     execute(&raw, DROP_VERSION_2).await.unwrap();
     db.open().await.close().await;
 
@@ -92,12 +102,20 @@ async fn refuses_another_schema(engine: Engine) {
         open_error(&db).await,
         StoreError::SchemaNotCurrent
     ));
+    assert!(matches!(
+        migrate_error(&db).await,
+        StoreError::SchemaNotCurrent
+    ));
     execute(&raw, RESTORE_CHECKSUM).await.unwrap();
     db.open().await.close().await;
 
     assert_eq!(execute(&raw, FAIL_VERSION_1).await.unwrap(), 1);
     assert!(matches!(
         open_error(&db).await,
+        StoreError::SchemaNotCurrent
+    ));
+    assert!(matches!(
+        migrate_error(&db).await,
         StoreError::SchemaNotCurrent
     ));
     raw.close().await;
@@ -109,10 +127,11 @@ const PUBLICATION: &str = "INSERT INTO publications (id, kind, media_type, file_
 
 const LICENSE: &str = "INSERT INTO licenses (id, publication_id, provider, kind, max_end, \
     renew_period, issued, publication_href, publication_type, publication_length, \
-    publication_sha256, hint_url, text_hint, user_email_state, user_email, status, \
-    status_updated, version) \
+    publication_sha256, hint_url, text_hint, user_email_state, user_email, user_name_state, \
+    user_name, status, status_updated, version) \
     VALUES ($1, $2, 'https://provider.example', $3, $4, $5, 0, 'https://p.example/b.epub', \
-    'application/epub+zip', 1, $6, 'https://hint.example', 'hint', $7, $8, 'ready', 0, 1)";
+    'application/epub+zip', 1, $6, 'https://hint.example', 'hint', $7, $8, $9, $10, 'ready', \
+    0, 1)";
 
 const EVENT: &str = "INSERT INTO events (license_id, event_type, occurred_at) VALUES ($1, $2, 0)";
 
@@ -147,6 +166,8 @@ struct License<'a> {
     renew_period: Option<i64>,
     email_state: Option<&'a str>,
     email: Option<&'a str>,
+    name_state: Option<&'a str>,
+    name: Option<&'a str>,
 }
 
 const PURCHASE: License<'static> = License {
@@ -157,6 +178,8 @@ const PURCHASE: License<'static> = License {
     renew_period: None,
     email_state: None,
     email: None,
+    name_state: None,
+    name: None,
 };
 
 async fn add_license(raw: &RawDb, l: &License<'_>) -> Result<(), sqlx::Error> {
@@ -171,6 +194,8 @@ async fn add_license(raw: &RawDb, l: &License<'_>) -> Result<(), sqlx::Error> {
                 .bind(vec![7_u8; 32])
                 .bind(l.email_state)
                 .bind(l.email)
+                .bind(l.name_state)
+                .bind(l.name)
                 .execute($pool)
                 .await
                 .map(|_| ())
@@ -296,6 +321,34 @@ async fn constraints_hold(engine: Engine) {
     };
     add_license(&raw, &encrypted).await.unwrap();
 
+    let name_cases = [
+        (None, Some("Reader")),
+        (Some("clear"), None),
+        (Some("encrypted"), Some("Reader")),
+        (Some("plain"), Some("Reader")),
+    ];
+    for (name_state, name) in name_cases {
+        let bad = License {
+            id: "l5",
+            name_state,
+            name,
+            ..PURCHASE
+        };
+        constraint(add_license(&raw, &bad).await.unwrap_err());
+    }
+    for (id, name_state, name) in [
+        ("l5", Some("clear"), Some("Reader")),
+        ("l6", Some("encrypted"), None),
+    ] {
+        let good = License {
+            id,
+            name_state,
+            name,
+            ..PURCHASE
+        };
+        add_license(&raw, &good).await.unwrap();
+    }
+
     constraint(add_event(&raw, "l1", "expire").await.unwrap_err());
     add_event(&raw, "l1", "register").await.unwrap();
     constraint(add_event(&raw, "unknown", "register").await.unwrap_err());
@@ -331,7 +384,53 @@ async fn unique_is_told_apart(engine: Engine) {
     raw.close().await;
 }
 
+const TEXT_COLUMNS_NOT_C: &str = "SELECT count(*) FROM information_schema.columns \
+    WHERE table_schema = current_schema() AND data_type = 'text' \
+    AND table_name IN ('publications', 'licenses', 'license_material', 'devices', 'events') \
+    AND collation_name IS DISTINCT FROM 'C'";
+
+async fn text_compares_bytes(engine: Engine) {
+    let db = TestDb::new(engine).await;
+    let raw = db.raw().await;
+    if let RawDb::Postgres(pool) = &raw {
+        let not_c: i64 = sqlx::query_scalar(TEXT_COLUMNS_NOT_C)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(not_c, 0);
+    }
+    for id in ["b", "B", "a", "A", "é", "e"] {
+        add_publication(&raw, id, 1).await.unwrap();
+    }
+    raw.close().await;
+    let store = db.open().await;
+    let first = Page {
+        after: None,
+        limit: 3,
+    };
+    let ids = |records: Vec<PublicationRecord>| -> Vec<String> {
+        records.into_iter().map(|r| r.id).collect()
+    };
+    assert_eq!(
+        ids(store.list_publications(&first).await.unwrap()),
+        ["A", "B", "a"]
+    );
+    let next = Page {
+        after: Some("a".to_owned()),
+        limit: 10,
+    };
+    assert_eq!(
+        ids(store.list_publications(&next).await.unwrap()),
+        ["b", "e", "é"]
+    );
+    assert!(store.publication("A").await.unwrap().is_some());
+    assert!(store.publication("é").await.unwrap().is_some());
+    assert!(store.publication("E").await.unwrap().is_none());
+    store.close().await;
+}
+
 common::on_both_engines!(
+    text_compares_bytes,
     migrates_an_empty_database,
     refuses_an_unmigrated_database,
     refuses_another_schema,

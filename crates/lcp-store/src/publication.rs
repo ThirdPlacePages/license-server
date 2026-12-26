@@ -10,6 +10,7 @@ use std::fmt;
 
 use lcp_crypto::seal::{KeyId, SealedValue};
 use lcp_crypto::secret::ContentKey;
+use lcp_license::record::PublicationLink;
 use lcp_protocol::timestamp::Timestamp;
 
 use crate::engine::{
@@ -139,30 +140,36 @@ pub(crate) struct PublicationRow {
     pub(crate) withdrawn_at: Option<i64>,
 }
 
-macro_rules! columns {
+macro_rules! publication_columns {
     () => {
         "id, reference, kind, title, media_type, file_key, size, sha256, \
          content_key_kek_id, content_key_nonce, content_key_sealed, created_at, withdrawn_at"
     };
 }
+pub(crate) use publication_columns;
 
 const INSERT: &str = concat!(
     "INSERT INTO publications (",
-    columns!(),
+    publication_columns!(),
     ") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULL)"
 );
-const BY_ID: &str = concat!("SELECT ", columns!(), " FROM publications WHERE id = $1");
+pub(crate) const BY_ID: &str = concat!(
+    "SELECT ",
+    publication_columns!(),
+    " FROM publications WHERE id = $1"
+);
 const BY_REFERENCE: &str = concat!(
     "SELECT ",
-    columns!(),
+    publication_columns!(),
     " FROM publications WHERE reference = $1"
 );
 const LOCK_POSTGRES: &str = concat!(
     "SELECT ",
-    columns!(),
+    publication_columns!(),
     " FROM publications WHERE id = $1 FOR UPDATE"
 );
-const WITHDRAW: &str = "UPDATE publications SET withdrawn_at = $1 WHERE id = $2";
+const WITHDRAW: &str =
+    "UPDATE publications SET withdrawn_at = $1 WHERE id = $2 AND withdrawn_at IS NULL";
 
 const CONTENT_KEY_LABEL: &[u8] = b"lcp-store content-key v1";
 
@@ -188,7 +195,7 @@ fn new_id() -> Result<String, StoreError> {
         .join("-"))
 }
 
-fn to_record(row: PublicationRow) -> Result<PublicationRecord, StoreError> {
+pub(crate) fn to_record(row: PublicationRow) -> Result<PublicationRecord, StoreError> {
     let sha256 =
         <[u8; 32]>::try_from(row.sha256.as_slice()).map_err(|_| StoreError::CorruptValue {
             column: "publications.sha256",
@@ -246,6 +253,12 @@ pub(crate) fn open_content_key(
 
 pub(crate) fn is_withdrawn(row: &PublicationRow) -> bool {
     row.withdrawn_at.is_some()
+}
+
+pub(crate) fn link_matches(row: &PublicationRow, link: &PublicationLink) -> bool {
+    link.media_type == row.media_type
+        && i64::try_from(link.length).ok() == Some(row.size)
+        && link.sha256.as_slice() == row.sha256.as_slice()
 }
 
 impl Store {
@@ -380,7 +393,7 @@ impl Store {
     ///
     /// The publication row is locked as Issue locks it. `withdrawn_at` is set
     /// once: withdrawing again keeps the first time. Returns the publication
-    /// as it is after.
+    /// as it is after; a row that cannot be read is not withdrawn.
     ///
     /// # Errors
     ///
@@ -396,7 +409,7 @@ impl Store {
         check_text(id, "publication_id", SHORT_TEXT)?;
         let mut tx = self.pool.begin_write().await?;
         let Some(mut row) = lock_publication(&mut tx, id).await? else {
-            tx.rollback().await?;
+            drop(tx);
             return Err(StoreError::PublicationNotFound);
         };
         if !is_withdrawn(&row) {
@@ -409,8 +422,9 @@ impl Store {
                 .map(|_| ()))?;
             row.withdrawn_at = Some(at);
         }
+        let record = to_record(row)?;
         tx.commit().await?;
-        to_record(row)
+        Ok(record)
     }
 
     async fn publication_row(
@@ -453,5 +467,90 @@ mod tests {
     #[test]
     fn content_key_associated_data() {
         assert_eq!(content_key_ad("p-1"), b"lcp-store content-key v1\0p-1");
+    }
+
+    fn keys() -> SealingKeys {
+        let kek =
+            lcp_crypto::seal::KeyEncryptionKey::new(KeyId::new("k-1").unwrap(), [9; 32]).unwrap();
+        SealingKeys::new(kek, vec![]).unwrap()
+    }
+
+    fn row(keys: &SealingKeys, content_key: &[u8]) -> PublicationRow {
+        let sealed = keys.seal(content_key, &content_key_ad("p-1")).unwrap();
+        PublicationRow {
+            id: "p-1".to_owned(),
+            reference: None,
+            kind: "epub".to_owned(),
+            title: None,
+            media_type: "application/epub+zip".to_owned(),
+            file_key: "f".to_owned(),
+            size: 1,
+            sha256: vec![0; 32],
+            content_key_kek_id: sealed.key_id.as_str().to_owned(),
+            content_key_nonce: sealed.nonce.to_vec(),
+            content_key_sealed: sealed.ciphertext,
+            created_at: 0,
+            withdrawn_at: None,
+        }
+    }
+
+    fn corrupt_column(result: Result<ContentKey, StoreError>) -> &'static str {
+        match result {
+            Err(StoreError::CorruptValue { column }) => column,
+            other => panic!("not corrupt: {:?}", other.map(|_| ())),
+        }
+    }
+
+    #[test]
+    fn content_key_rows_that_cannot_be_read() {
+        let keys = keys();
+        assert!(open_content_key(&keys, &row(&keys, &[7; 32])).is_ok());
+
+        let mut bad_id = row(&keys, &[7; 32]);
+        bad_id.content_key_kek_id = "no spaces".to_owned();
+        assert_eq!(
+            corrupt_column(open_content_key(&keys, &bad_id)),
+            "publications.content_key_kek_id"
+        );
+
+        let mut short_nonce = row(&keys, &[7; 32]);
+        short_nonce.content_key_nonce.pop();
+        assert_eq!(
+            corrupt_column(open_content_key(&keys, &short_nonce)),
+            "publications.content_key_nonce"
+        );
+
+        for length in [0, 16, 31, 33] {
+            assert_eq!(
+                corrupt_column(open_content_key(&keys, &row(&keys, &vec![7; length]))),
+                "publications.content_key_sealed",
+                "{length}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_link_must_match_the_row() {
+        let keys = keys();
+        let row = row(&keys, &[7; 32]);
+        let link = PublicationLink {
+            href: "https://p.example/p-1.epub".to_owned(),
+            media_type: "application/epub+zip".to_owned(),
+            title: None,
+            length: 1,
+            sha256: [0; 32],
+        };
+        assert!(link_matches(&row, &link));
+        let changes: [fn(&mut PublicationLink); 4] = [
+            |l| l.media_type = "application/pdf".to_owned(),
+            |l| l.length = 2,
+            |l| l.length = u64::MAX,
+            |l| l.sha256[31] = 1,
+        ];
+        for change in changes {
+            let mut other = link.clone();
+            change(&mut other);
+            assert!(!link_matches(&row, &other));
+        }
     }
 }

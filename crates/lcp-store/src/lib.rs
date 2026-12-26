@@ -18,10 +18,6 @@
 #![cfg_attr(test, allow(clippy::string_slice, clippy::unreachable))]
 
 pub mod admin;
-#[allow(
-    dead_code,
-    reason = "the helpers serve the store modules, each of which uses some"
-)]
 mod engine;
 pub mod error;
 pub mod keys;

@@ -3,14 +3,13 @@
 //! [`Store::purge_device_data`] deletes the devices and events of every
 //! licence that ended at least the retention period ago, and
 //! [`Store::erase_user`] deletes a user's devices and events and clears the
-//! user fields of the user's licences that have ended. Each is one write
-//! transaction that locks the licence rows it changes in ascending id order;
-//! on SQLite each ends with a WAL checkpoint, so that with `secure_delete` the
-//! deleted values leave the database files.
+//! user fields of every licence of the user. Each is one write transaction
+//! that locks the licence rows it changes in ascending id order; on SQLite
+//! each ends with a WAL checkpoint, so that with `secure_delete` the deleted
+//! values leave the database files.
 
-use lcp_license::lifecycle::{license_updated, status_at};
+use lcp_license::lifecycle::license_updated;
 use lcp_license::record::{LicenseId, LicenseRecord, UserRecord};
-use lcp_protocol::status::Status;
 use lcp_protocol::timestamp::Timestamp;
 use time::Duration;
 
@@ -29,40 +28,47 @@ pub struct PurgeReport {
     pub devices: u64,
     /// `events` rows deleted.
     pub events: u64,
+    /// Whether the deleted values may still be in the SQLite WAL file: the
+    /// checkpoint after the commit failed or could not truncate it, as when a
+    /// reader holds an older snapshot. The deletion is committed either way;
+    /// the next purge, erasure or checkpoint removes them. Always false on
+    /// PostgreSQL.
+    pub wal_pending: bool,
 }
 
-/// What [`Store::erase_user`] changed: the user's licences, those whose user
-/// fields were cleared, and the `devices` and `events` rows deleted.
+/// What [`Store::erase_user`] changed: the user's licences, all of which lost
+/// their user fields, and the `devices` and `events` rows deleted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ErasureReport {
-    /// Licences whose `user.id` was the erased user's.
+    /// Licences whose `user.id` was the erased user's: each lost `user.id`,
+    /// `user.email` and `user.name`.
     pub licences: u64,
-    /// Licences that had ended and whose user fields were cleared.
-    pub cleared: u64,
     /// `devices` rows deleted.
     pub devices: u64,
     /// `events` rows deleted.
     pub events: u64,
+    /// Whether the deleted values may still be in the SQLite WAL file, as for
+    /// [`PurgeReport::wal_pending`].
+    pub wal_pending: bool,
 }
 
-macro_rules! ended_by {
-    () => {
-        "((status IN ('returned', 'revoked', 'cancelled') \
-         AND COALESCE(ended_at, status_updated) <= $1) \
-         OR (status IN ('ready', 'active') AND rights_end IS NOT NULL AND rights_end <= $1))"
+macro_rules! ended_with_rows {
+    ($lock:literal) => {
+        concat!(
+            "SELECT id, version FROM licenses WHERE \
+             ((status IN ('returned', 'revoked', 'cancelled') \
+             AND COALESCE(ended_at, status_updated) <= $1) \
+             OR (status IN ('ready', 'active') AND rights_end IS NOT NULL AND rights_end <= $1)) \
+             AND (EXISTS (SELECT 1 FROM devices WHERE devices.license_id = licenses.id) \
+             OR EXISTS (SELECT 1 FROM events WHERE events.license_id = licenses.id)) \
+             ORDER BY id",
+            $lock
+        )
     };
 }
 
-const ENDED_SQLITE: &str = concat!(
-    "SELECT id, version FROM licenses WHERE ",
-    ended_by!(),
-    " ORDER BY id"
-);
-const ENDED_POSTGRES: &str = concat!(
-    "SELECT id, version FROM licenses WHERE ",
-    ended_by!(),
-    " ORDER BY id FOR UPDATE"
-);
+const ENDED_SQLITE: &str = ended_with_rows!("");
+const ENDED_POSTGRES: &str = ended_with_rows!(" FOR UPDATE");
 const OF_USER_SQLITE: &str = "SELECT id FROM licenses WHERE user_id = $1 ORDER BY id";
 const OF_USER_POSTGRES: &str = "SELECT id FROM licenses WHERE user_id = $1 ORDER BY id FOR UPDATE";
 const DELETE_DEVICES: &str = "DELETE FROM devices WHERE license_id = $1";
@@ -116,6 +122,8 @@ fn without_user(record: &LicenseRecord, now: Timestamp) -> LicenseRecord {
         material.name = None;
     }
     next.updated = Some(moved(license_updated(record), now));
+    next.status_updated = moved(record.status_updated, now);
+    next.version = record.version.saturating_add(1);
     next
 }
 
@@ -126,18 +134,26 @@ impl Store {
     /// A licence ended when it became `returned`, `revoked` or `cancelled`, or
     /// at its `rights.end` once it expired, as
     /// [`lifecycle::ended_at`](lcp_license::lifecycle::ended_at) says; it is
-    /// purged when that end plus `retention` is not after `now`. Licences,
+    /// purged when that end plus `retention` is not after `now`. Only the
+    /// licences that still have a device or an event are selected and
+    /// locked, so a licence already purged is not walked again. Licences,
     /// their material and their user fields stay. Each licence that lost a
     /// row moves `updated.status` strictly forward and raises `version`, as
     /// its Status Document changed (record 0021, Time). A purchase that was
     /// never revoked never ends, so its device data stays.
+    ///
+    /// The SQLite checkpoint that follows the commit never fails the call: a
+    /// WAL it could not truncate is [`PurgeReport::wal_pending`].
     ///
     /// # Errors
     ///
     /// [`StoreError::ValueOutOfRange`] for a negative `retention` or one with
     /// a fraction of a second; [`StoreError::ConcurrentUpdate`] should a
     /// licence change under its lock; [`StoreError::Database`] when the
-    /// database fails.
+    /// database fails, with [`DatabaseFailure::Timeout`] for a lock not
+    /// obtained within the lock timeout.
+    ///
+    /// [`DatabaseFailure::Timeout`]: crate::error::DatabaseFailure::Timeout
     pub async fn purge_device_data(
         &self,
         retention: Duration,
@@ -173,21 +189,25 @@ impl Store {
             report.events += events;
         }
         tx.commit().await?;
-        self.pool.checkpoint().await?;
+        report.wal_pending = self.pool.checkpoint_pending().await;
         Ok(report)
     }
 
     /// Erases the data of the user whose `user.id` is `user_id` (record 0015;
     /// record 0023).
     ///
-    /// For each of the user's licences it deletes the devices and events.
-    /// When the licence has ended at `now` (its status is neither `ready` nor
-    /// `active`), it also clears `user.id`, `user.email` and `user.name`, seals
-    /// the material again without the encrypted user fields and moves
-    /// `updated` strictly forward, so a client sees a new licence (LSD §3.2).
-    /// A licence that has not ended keeps its user, which its fresh licences
-    /// need. Every licence it changes moves `updated.status` strictly forward
-    /// and raises `version` (record 0021, Time).
+    /// For each of the user's licences, ended or running, it deletes the
+    /// devices and events, clears `user.id`, `user.email` and `user.name`,
+    /// values in clear and encrypted ones, seals the material again without
+    /// the encrypted user fields, and moves `updated` strictly forward, so a
+    /// client sees a new licence (LSD §3.2). LCP §3.7 makes `user` optional,
+    /// so the licence still opens with the user's passphrase. Each licence
+    /// also moves `updated.status` strictly forward and raises `version`
+    /// (record 0021, Time). A licence that has no `user.id` is not found by
+    /// it. `reference` and `text_hint` stay: they are the operator's.
+    ///
+    /// The SQLite checkpoint that follows the commit never fails the call: a
+    /// WAL it could not truncate is [`ErasureReport::wal_pending`].
     ///
     /// # Errors
     ///
@@ -197,7 +217,9 @@ impl Store {
     /// [`StoreError::SealedValueDoesNotOpen`] and
     /// [`StoreError::CorruptValue`] for stored values that cannot be read;
     /// [`StoreError::Crypto`] when sealing fails; [`StoreError::Database`]
-    /// when the database fails.
+    /// when the database fails, with
+    /// [`DatabaseFailure::Timeout`](crate::error::DatabaseFailure::Timeout)
+    /// for a lock not obtained within the lock timeout.
     pub async fn erase_user(
         &self,
         user_id: &str,
@@ -213,35 +235,20 @@ impl Store {
         let mut report = ErasureReport::default();
         for id in &ids {
             let license_id = parse_id(id)?;
-            let devices = delete_rows(&mut tx, DELETE_DEVICES, id).await?;
-            let events = delete_rows(&mut tx, DELETE_EVENTS, id).await?;
-            report.licences += 1;
-            report.devices += devices;
-            report.events += events;
+            report.devices += delete_rows(&mut tx, DELETE_DEVICES, id).await?;
+            report.events += delete_rows(&mut tx, DELETE_EVENTS, id).await?;
             let Some(stored) =
                 license::load_license(&mut tx, &self.keys, &license_id, false).await?
             else {
                 return Err(StoreError::ConcurrentUpdate);
             };
-            let record = stored.record;
-            let ended = !matches!(status_at(&record, now), Status::Ready | Status::Active);
-            let mut next = if ended {
-                without_user(&record, now)
-            } else if devices > 0 || events > 0 {
-                record.clone()
-            } else {
-                continue;
-            };
-            next.status_updated = moved(record.status_updated, now);
-            next.version = record.version.saturating_add(1);
-            license::update_license(&mut tx, &next, record.version).await?;
-            if ended {
-                license::replace_materials(&mut tx, &self.keys, &next).await?;
-                report.cleared += 1;
-            }
+            let next = without_user(&stored.record, now);
+            license::update_license(&mut tx, &next, stored.record.version).await?;
+            license::replace_materials(&mut tx, &self.keys, &next).await?;
+            report.licences += 1;
         }
         tx.commit().await?;
-        self.pool.checkpoint().await?;
+        report.wal_pending = self.pool.checkpoint_pending().await;
         Ok(report)
     }
 }

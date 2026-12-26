@@ -1,15 +1,17 @@
 //! Licences, their sealed material, and Issue.
 //!
 //! A licence is one `licenses` row and one `license_material` row per
-//! profile. The material of each profile (the encrypted Content Key, the key
-//! check and the encrypted user fields) is sealed under the current
-//! key-encryption key with the licence id and the profile URI as associated
-//! data, in the format of record 0022; no User Key is stored (record 0012).
+//! profile, the default profile at position 0. The material of each profile
+//! (the encrypted Content Key, the key check and the encrypted user fields) is
+//! sealed under the current key-encryption key with the licence id, the
+//! position and the profile URI as associated data, in the format of record
+//! 0022; no User Key is stored (record 0012).
 //! A record read back renders the same licence bytes (licensing record 0020).
 //!
 //! Issue locks the publication row, answers a repeated `reference` before it
-//! refuses a withdrawn publication, and calls [`lcp_license::issue::issue`]
-//! (records 0015 and 0022).
+//! refuses a withdrawn publication, checks the request's publication link
+//! against the row, and calls [`lcp_license::issue::issue`] (records 0015 and
+//! 0022).
 
 use std::fmt;
 
@@ -123,10 +125,6 @@ pub(crate) struct MaterialRow {
 /// signed it.
 pub(crate) struct StoredLicense {
     pub(crate) record: LicenseRecord,
-    #[allow(
-        dead_code,
-        reason = "read by the key rotation and revocation of a later change"
-    )]
     pub(crate) certificate_sha256: Option<[u8; 32]>,
 }
 
@@ -176,12 +174,16 @@ const CORRUPT_MATERIAL: StoreError = StoreError::CorruptValue {
     column: "license_material.sealed",
 };
 
-fn material_ad(license_id: &LicenseId, profile: &str) -> Vec<u8> {
+fn material_ad(license_id: &LicenseId, position: i64, profile: &str) -> Vec<u8> {
     let id = license_id.as_str().as_bytes();
-    let mut ad = Vec::with_capacity(MATERIAL_LABEL.len() + 2 + id.len() + profile.len());
+    let position = position.to_string();
+    let mut ad =
+        Vec::with_capacity(MATERIAL_LABEL.len() + 3 + id.len() + position.len() + profile.len());
     ad.extend_from_slice(MATERIAL_LABEL);
     ad.push(0);
     ad.extend_from_slice(id);
+    ad.push(0);
+    ad.extend_from_slice(position.as_bytes());
     ad.push(0);
     ad.extend_from_slice(profile.as_bytes());
     ad
@@ -409,7 +411,7 @@ fn open_material(
         nonce,
         ciphertext: row.sealed,
     };
-    let opened = keys.open(&sealed, &material_ad(id, &row.profile))?;
+    let opened = keys.open(&sealed, &material_ad(id, row.position, &row.profile))?;
     let (content_key, key_check, email, name) = decode_material(&opened)?;
     Ok(ProfileMaterial {
         profile: row.profile,
@@ -507,7 +509,10 @@ async fn insert_materials(
         let position =
             i64::try_from(index).map_err(|_| StoreError::ValueOutOfRange { field: "position" })?;
         let plaintext = encode_material(material)?;
-        let sealed = keys.seal(&plaintext, &material_ad(&record.id, &material.profile))?;
+        let sealed = keys.seal(
+            &plaintext,
+            &material_ad(&record.id, position, &material.profile),
+        )?;
         on_tx!(tx, |conn| sqlx::query(INSERT_MATERIAL)
             .bind(record.id.as_str())
             .bind(material.profile.as_str())
@@ -610,10 +615,6 @@ async fn load_by_reference(
     load_license(tx, keys, &id, false).await
 }
 
-#[allow(
-    dead_code,
-    reason = "used by the transitions and erasure of later changes"
-)]
 pub(crate) async fn update_license(
     tx: &mut Tx,
     record: &LicenseRecord,
@@ -648,7 +649,6 @@ pub(crate) async fn update_license(
     }
 }
 
-#[allow(dead_code, reason = "used by the erasure of a later change")]
 pub(crate) async fn replace_materials(
     tx: &mut Tx,
     keys: &SealingKeys,
@@ -677,9 +677,10 @@ impl Store {
     /// [`repeated_issue`](lcp_license::lifecycle::repeated_issue). It locks
     /// the publication row; when `request.reference` is set and a licence has
     /// it, it answers the repeat before it looks at the withdrawal (records
-    /// 0015 and 0022); it refuses a withdrawn publication; it opens the
-    /// Content Key, issues at `now` and writes the licence with its material
-    /// sealed. Two Issues with one new `reference` are settled by the unique
+    /// 0015 and 0022); it refuses a withdrawn publication, and a
+    /// `request.publication` whose `media_type`, `length` or `sha256` is not
+    /// the row's; it opens the Content Key, issues at `now` and writes the
+    /// licence with its material sealed. Two Issues with one new `reference` are settled by the unique
     /// index: the loser reads the winner's licence and answers as for a
     /// repeat.
     ///
@@ -694,6 +695,7 @@ impl Store {
     /// [`StoreError::PublicationNotFound`]; [`StoreError::ReferenceConflict`]
     /// when the reference belongs to a licence of another publication or
     /// `user.id`; [`StoreError::PublicationWithdrawn`];
+    /// [`StoreError::PublicationMismatch`];
     /// [`StoreError::Issue`] when [`issue`](lcp_license::issue::issue) refuses
     /// the request; [`StoreError::ValueOutOfRange`] for a value the database
     /// cannot store; [`StoreError::UnknownKeyId`],
@@ -750,7 +752,7 @@ impl Store {
                 Ok(Issued::New(record))
             }
             Ok(existing) => {
-                tx.rollback().await?;
+                drop(tx);
                 Ok(existing)
             }
             Err(error) => {
@@ -779,6 +781,9 @@ impl Store {
         }
         if publication::is_withdrawn(&row) {
             return Err(StoreError::PublicationWithdrawn);
+        }
+        if !publication::link_matches(&row, &request.publication) {
+            return Err(StoreError::PublicationMismatch);
         }
         let content_key = publication::open_content_key(&self.keys, &row)?;
         let record = issue(
@@ -944,8 +949,12 @@ mod tests {
     fn material_associated_data() {
         let id = LicenseId::parse("00000000-0000-4000-8000-000000000001").unwrap();
         assert_eq!(
-            material_ad(&id, "p"),
-            b"lcp-store license-material v1\x0000000000-0000-4000-8000-000000000001\x00p"
+            material_ad(&id, 0, "p"),
+            b"lcp-store license-material v1\x0000000000-0000-4000-8000-000000000001\x000\x00p"
+        );
+        assert_eq!(
+            material_ad(&id, 12, "urn:x"),
+            b"lcp-store license-material v1\x0000000000-0000-4000-8000-000000000001\x0012\x00urn:x"
         );
     }
 

@@ -18,7 +18,7 @@ use lcp_protocol::timestamp::Timestamp;
 use crate::engine::{SHORT_TEXT, Tx, by_engine, check_text, on_pool, on_tx, time_to_i64, to_u64};
 use crate::error::StoreError;
 use crate::license;
-use crate::publication::{self, PublicationRecord, PublicationRow};
+use crate::publication::{self, PublicationRecord, PublicationRow, publication_columns};
 use crate::store::Store;
 
 /// The most entries of one page, and the largest re-sealing batch.
@@ -133,17 +133,23 @@ macro_rules! license_filter {
 const LIST_LICENSES_POSTGRES: &str =
     license_filter!("$1::text", "$2::text", "$3::text", "$5::text", "$6::bigint");
 const LIST_LICENSES_SQLITE: &str = license_filter!("$1", "$2", "$3", "$5", "$6");
-const LIST_PUBLICATIONS_POSTGRES: &str =
-    "SELECT id FROM publications WHERE ($1::text IS NULL OR id > $1::text) ORDER BY id LIMIT $2";
-const LIST_PUBLICATIONS_SQLITE: &str =
-    "SELECT id FROM publications WHERE ($1 IS NULL OR id > $1) ORDER BY id LIMIT $2";
+const LIST_PUBLICATIONS_POSTGRES: &str = concat!(
+    "SELECT ",
+    publication_columns!(),
+    " FROM publications WHERE ($1::text IS NULL OR id > $1::text) ORDER BY id LIMIT $2"
+);
+const LIST_PUBLICATIONS_SQLITE: &str = concat!(
+    "SELECT ",
+    publication_columns!(),
+    " FROM publications WHERE ($1 IS NULL OR id > $1) ORDER BY id LIMIT $2"
+);
 
 macro_rules! publications_to_reseal {
     ($lock:literal) => {
         concat!(
-            "SELECT id, reference, kind, title, media_type, file_key, size, sha256, \
-             content_key_kek_id, content_key_nonce, content_key_sealed, created_at, withdrawn_at \
-             FROM publications WHERE content_key_kek_id <> $1 ORDER BY id LIMIT $2",
+            "SELECT ",
+            publication_columns!(),
+            " FROM publications WHERE content_key_kek_id <> $1 ORDER BY id LIMIT $2",
             $lock
         )
     };
@@ -209,12 +215,6 @@ async fn reseal_publications(
         let content_key = publication::open_content_key(&store.keys, row)?;
         let ad = publication::content_key_ad(&row.id);
         let sealed = store.keys.seal(content_key.expose_secret(), &ad)?;
-        let reopened = store.keys.open(&sealed, &ad)?;
-        if reopened.as_slice() != content_key.expose_secret().as_slice() {
-            return Err(StoreError::CorruptValue {
-                column: "publications.content_key_sealed",
-            });
-        }
         on_tx!(tx, |conn| sqlx::query(RESEAL_PUBLICATION)
             .bind(sealed.key_id.as_str())
             .bind(sealed.nonce.to_vec())
@@ -223,6 +223,21 @@ async fn reseal_publications(
             .execute(&mut *conn)
             .await
             .map(|_| ()))?;
+        let stored = on_tx!(tx, |conn| sqlx::query_as::<_, PublicationRow>(
+            publication::BY_ID
+        )
+        .bind(row.id.as_str())
+        .fetch_optional(&mut *conn)
+        .await)?
+        .ok_or(StoreError::ConcurrentUpdate)?;
+        let reopened = publication::open_content_key(&store.keys, &stored)?;
+        if stored.content_key_kek_id != store.keys.current_id().as_str()
+            || reopened.expose_secret() != content_key.expose_secret()
+        {
+            return Err(StoreError::CorruptValue {
+                column: "publications.content_key_sealed",
+            });
+        }
         resealed += 1;
     }
     Ok(resealed)
@@ -322,8 +337,8 @@ impl Store {
     }
 
     /// One page of the publications, withdrawn ones included, in ascending
-    /// id order (`GET /admin/v1/publications`). No record holds a Content
-    /// Key.
+    /// id order (`GET /admin/v1/publications`), read in one statement. No
+    /// record holds a Content Key.
     ///
     /// # Errors
     ///
@@ -342,18 +357,14 @@ impl Store {
             LIST_PUBLICATIONS_POSTGRES,
             LIST_PUBLICATIONS_SQLITE,
         );
-        let ids: Vec<String> = on_pool!(&self.pool, |executor| sqlx::query_scalar(sql)
-            .bind(page.after.as_deref())
-            .bind(limit)
-            .fetch_all(executor)
-            .await)?;
-        let mut records = Vec::with_capacity(ids.len());
-        for id in &ids {
-            if let Some(record) = self.publication(id).await? {
-                records.push(record);
-            }
-        }
-        Ok(records)
+        let rows = on_pool!(&self.pool, |executor| sqlx::query_as::<_, PublicationRow>(
+            sql
+        )
+        .bind(page.after.as_deref())
+        .bind(limit)
+        .fetch_all(executor)
+        .await)?;
+        rows.into_iter().map(publication::to_record).collect()
     }
 
     /// Seals again, under the current key-encryption key, up to `batch`
@@ -361,8 +372,8 @@ impl Store {
     /// that are sealed under another key, in one write transaction.
     ///
     /// Each value is opened with the key its row names and sealed again with
-    /// the same associated data (record 0022), and opened again before the
-    /// transaction commits; the publication rows and then the licence rows
+    /// the same associated data (record 0022), then read back from the
+    /// database and opened again before the transaction commits; the publication rows and then the licence rows
     /// are locked in ascending id order (record 0023). No licence field
     /// changes and `version` stays: the licence renders the same bytes. The
     /// operator command calls it until [`ResealReport::remaining`] is 0; a

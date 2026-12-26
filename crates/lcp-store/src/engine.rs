@@ -16,7 +16,9 @@ pub(crate) enum Pool {
 
 impl Pool {
     pub(crate) async fn connect(options: &StoreOptions, create: bool) -> Result<Self, StoreError> {
-        match options.engine()? {
+        let engine = options.engine()?;
+        options.check()?;
+        match engine {
             Engine::Postgres => {
                 let connect = options.postgres_options()?;
                 let pool = PgPoolOptions::new()
@@ -63,13 +65,17 @@ impl Pool {
         })
     }
 
-    pub(crate) async fn checkpoint(&self) -> Result<(), StoreError> {
-        if let Self::Sqlite(pool) = self {
-            sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-                .execute(pool)
-                .await?;
+    pub(crate) async fn checkpoint_pending(&self) -> bool {
+        match self {
+            Self::Postgres(_) => false,
+            Self::Sqlite(pool) => {
+                let result: Result<(i64, i64, i64), sqlx::Error> =
+                    sqlx::query_as("PRAGMA wal_checkpoint(TRUNCATE)")
+                        .fetch_one(pool)
+                        .await;
+                !matches!(result, Ok((0, log, moved)) if log == moved)
+            }
         }
-        Ok(())
     }
 
     pub(crate) async fn close(&self) {
@@ -184,6 +190,7 @@ pub(crate) fn check_text(
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
 
     use super::*;
 
@@ -274,7 +281,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(mode, "wal");
-        pool.checkpoint().await.unwrap();
+        assert!(!pool.checkpoint_pending().await);
         pool.close().await;
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -347,5 +354,59 @@ mod tests {
     async fn read_transactions_postgres() {
         let postgres = lcp_test_support::postgres::start().await;
         read_transaction_has_one_snapshot(StoreOptions::new(postgres.url())).await;
+
+        let mut options = StoreOptions::new(postgres.url());
+        for (timeout, shown) in [
+            (Duration::from_secs(5), "5s"),
+            (Duration::from_millis(250), "250ms"),
+        ] {
+            options.lock_timeout = timeout;
+            let pool = Pool::connect(&options, false).await.unwrap();
+            let Pool::Postgres(postgres) = &pool else {
+                unreachable!()
+            };
+            let value: String = sqlx::query_scalar("SHOW lock_timeout")
+                .fetch_one(postgres)
+                .await
+                .unwrap();
+            assert_eq!(value, shown);
+            assert!(!pool.checkpoint_pending().await);
+            pool.close().await;
+        }
+    }
+
+    #[tokio::test]
+    async fn options_that_cannot_be_used() {
+        let dir = sqlite_dir();
+        let url = format!("sqlite://{}/store.sqlite", dir.display());
+        let zero_connections = StoreOptions {
+            max_connections: 0,
+            ..StoreOptions::new(url.clone())
+        };
+        let mut cases = vec![zero_connections];
+        for lock_timeout in [
+            Duration::ZERO,
+            Duration::from_micros(999),
+            Duration::from_millis(u64::from(u32::MAX)),
+        ] {
+            cases.push(StoreOptions {
+                lock_timeout,
+                ..StoreOptions::new(url.clone())
+            });
+            cases.push(StoreOptions {
+                lock_timeout,
+                ..StoreOptions::new("postgres://127.0.0.1:1/none")
+            });
+        }
+        for options in cases {
+            let started = std::time::Instant::now();
+            assert!(matches!(
+                Pool::connect(&options, true).await,
+                Err(StoreError::InvalidOptions)
+            ));
+            assert!(started.elapsed() < Duration::from_secs(1));
+        }
+        assert!(!dir.join("store.sqlite").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

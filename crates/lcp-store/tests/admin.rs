@@ -12,7 +12,8 @@
 mod common;
 
 use common::licensing::{
-    add_publication, basic_profiles, content_key, credential, loan_request, settings, user_key,
+    add_publication, basic_profiles, content_key, credential, loan_request, settings, two_profiles,
+    user_key,
 };
 use common::{TestDb, at, now, on_both_engines};
 use lcp_crypto::seal::{KeyEncryptionKey, KeyId};
@@ -426,6 +427,167 @@ async fn reseal_against_transitions(engine: Engine) {
     reopened.close().await;
 }
 
+async fn status_boundaries(engine: Engine) {
+    let db = TestDb::new(engine).await;
+    let store = db.open().await;
+    let t = now();
+    let publication = add_publication(&store, t).await;
+    let ready = issue(&store, loan_request(&publication, None, "user-1", t), t)
+        .await
+        .id;
+    let active = issue(&store, loan_request(&publication, None, "user-1", t), t)
+        .await
+        .id;
+    register(&store, &active, t).await;
+    let end = t + Duration::days(14);
+    let before_end = end - Duration::SECOND;
+    let cases = [
+        (before_end, Status::Ready, vec![&ready]),
+        (before_end, Status::Active, vec![&active]),
+        (before_end, Status::Expired, vec![]),
+        (end, Status::Ready, vec![]),
+        (end, Status::Active, vec![]),
+        (end, Status::Expired, vec![&ready, &active]),
+    ];
+    for (at_time, status, expected) in cases {
+        assert_eq!(
+            listed(&store, filter(None, None, Some(status)), at_time).await,
+            sorted(&expected),
+            "{status:?} at {at_time}"
+        );
+    }
+    store.close().await;
+}
+
+async fn reseal_two_profiles(engine: Engine) {
+    let db = TestDb::new(engine).await;
+    let store = db.open().await;
+    let t = now();
+    let publication = add_publication(&store, t).await;
+    let record = store
+        .issue_license(
+            loan_request(&publication, None, "user-1", t),
+            &user_key(),
+            &two_profiles(),
+            &settings(),
+            at(t),
+        )
+        .await
+        .unwrap()
+        .into_record();
+    assert_eq!(record.materials.len(), 2);
+    let render = |record: &LicenseRecord, profile: &str| {
+        render_license(record, profile, std::slice::from_ref(credential()))
+            .unwrap()
+            .bytes
+    };
+    let before: Vec<Vec<u8>> = record
+        .materials
+        .iter()
+        .map(|m| render(&record, &m.profile))
+        .collect();
+    store.close().await;
+
+    let keys = SealingKeys::new(k2(), vec![k1(&db)]).unwrap();
+    let rotated = Store::open(&db.options(), keys).await.unwrap();
+    assert_eq!(
+        rotated.reseal(1).await.unwrap(),
+        ResealReport {
+            publications: 1,
+            materials: 2,
+            remaining: 0,
+        }
+    );
+    rotated.close().await;
+
+    let only_new = SealingKeys::new(k2(), vec![]).unwrap();
+    let reopened = Store::open(&db.options(), only_new).await.unwrap();
+    let read = reopened.license(&record.id).await.unwrap().unwrap();
+    assert_eq!(read, record);
+    for (material, bytes) in read.materials.iter().zip(&before) {
+        assert_eq!(&render(&read, &material.profile), bytes);
+    }
+    reopened.close().await;
+}
+
+async fn reseal_beside_withdraw_and_issue(engine: Engine) {
+    let db = TestDb::new(engine).await;
+    let store = db.open().await;
+    let t = now();
+    let mut publications = Vec::new();
+    for _ in 0..4 {
+        let publication = add_publication(&store, t).await;
+        issue(&store, loan_request(&publication, None, "user-1", t), t).await;
+        publications.push(publication);
+    }
+    store.close().await;
+
+    let keys = SealingKeys::new(k2(), vec![k1(&db)]).unwrap();
+    let rotated = Store::open(&db.options(), keys).await.unwrap();
+    let resealing = {
+        let store = rotated.clone();
+        tokio::spawn(async move { store.reseal(MAX_PAGE).await })
+    };
+    let withdrawals: Vec<_> = publications[..2]
+        .iter()
+        .map(|p| {
+            let store = rotated.clone();
+            let id = p.id.clone();
+            tokio::spawn(async move { store.withdraw_publication(&id, at(t)).await })
+        })
+        .collect();
+    let issues: Vec<_> = publications
+        .iter()
+        .map(|p| {
+            let store = rotated.clone();
+            let request = loan_request(p, None, "user-2", t);
+            tokio::spawn(async move {
+                store
+                    .issue_license(request, &user_key(), &basic_profiles(), &settings(), at(t))
+                    .await
+            })
+        })
+        .collect();
+    let report = resealing.await.unwrap().unwrap();
+    assert_eq!(report.publications, 4);
+    for withdrawal in withdrawals {
+        assert!(withdrawal.await.unwrap().unwrap().withdrawn_at.is_some());
+    }
+    let mut issued = Vec::new();
+    for (index, task) in issues.into_iter().enumerate() {
+        match task.await.unwrap() {
+            Ok(record) => issued.push(record.into_record()),
+            Err(StoreError::PublicationWithdrawn) => assert!(index < 2),
+            Err(other) => panic!("{other:?}"),
+        }
+    }
+    assert!(issued.len() >= 2);
+    assert_eq!(rotated.reseal(MAX_PAGE).await.unwrap().remaining, 0);
+    rotated.close().await;
+
+    let only_new = SealingKeys::new(k2(), vec![]).unwrap();
+    let reopened = Store::open(&db.options(), only_new).await.unwrap();
+    for publication in &publications {
+        let key = reopened
+            .publication_content_key(&publication.id)
+            .await
+            .unwrap();
+        assert_eq!(key.expose_secret(), content_key().expose_secret());
+    }
+    for record in &issued {
+        assert_eq!(
+            reopened.license(&record.id).await.unwrap().as_ref(),
+            Some(record)
+        );
+    }
+    let all = reopened
+        .list_licenses(&LicenseFilter::default(), &page(None, MAX_PAGE), at(t))
+        .await
+        .unwrap();
+    assert_eq!(all.len(), 4 + issued.len());
+    reopened.close().await;
+}
+
 async fn ping(engine: Engine) {
     let db = TestDb::new(engine).await;
     let store = db.open().await;
@@ -475,6 +637,9 @@ on_both_engines!(
     lists_publications,
     reseal,
     reseal_against_transitions,
+    status_boundaries,
+    reseal_two_profiles,
+    reseal_beside_withdraw_and_issue,
     ping,
     debug_redacts,
 );

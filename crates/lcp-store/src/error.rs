@@ -18,7 +18,9 @@ pub enum StoreError {
     /// `postgresql://`) or SQLite (`sqlite:`).
     #[error("the database URL must start with postgres://, postgresql:// or sqlite:")]
     UnsupportedUrl,
-    /// The URL or another connection option could not be read.
+    /// The URL or another connection option could not be read, or is out of
+    /// its range: no connection, or a lock timeout under 1 millisecond or
+    /// over `i32::MAX` milliseconds.
     #[error("the database connection options are invalid")]
     InvalidOptions,
     /// The database's applied migrations are not exactly those of this build.
@@ -73,6 +75,10 @@ pub enum StoreError {
     /// No publication has this id or reference.
     #[error("the publication does not exist")]
     PublicationNotFound,
+    /// The publication link of an Issue request does not match the
+    /// publication row: its media type, length or hash differs.
+    #[error("the publication link does not match the stored publication")]
+    PublicationMismatch,
     /// The publication is withdrawn and issues no licence.
     #[error("the publication is withdrawn")]
     PublicationWithdrawn,
@@ -118,7 +124,8 @@ impl StoreError {
 pub enum DatabaseFailure {
     /// The connection failed or the pool is closed.
     Connection,
-    /// No connection became free in time.
+    /// No connection became free in time, or a lock was not obtained within
+    /// the lock timeout.
     Timeout,
     /// A unique or primary-key constraint was violated.
     UniqueViolation,
@@ -136,7 +143,7 @@ impl fmt::Display for DatabaseFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Connection => "connection failed",
-            Self::Timeout => "timed out waiting for a connection",
+            Self::Timeout => "timed out waiting for a connection or a lock",
             Self::UniqueViolation => "unique constraint violated",
             Self::Constraint => "constraint violated",
             Self::Decode => "value could not be decoded",
@@ -149,6 +156,13 @@ impl fmt::Display for DatabaseFailure {
 const SQLITE_CONSTRAINT_CODES: [&str; 11] = [
     "19", "275", "531", "787", "1043", "1299", "1555", "1811", "2067", "2579", "2835",
 ];
+
+const POSTGRES_LOCK_NOT_AVAILABLE: &str = "55P03";
+const SQLITE_LOCK_CODES: [&str; 5] = ["5", "6", "261", "262", "773"];
+
+fn is_lock_code(code: &str) -> bool {
+    code == POSTGRES_LOCK_NOT_AVAILABLE || SQLITE_LOCK_CODES.contains(&code)
+}
 
 fn is_constraint_code(code: &str) -> bool {
     let postgres_class_23 = code.len() == 5 && code.starts_with("23");
@@ -172,6 +186,8 @@ impl From<sqlx::Error> for StoreError {
                     || code.as_deref().is_some_and(is_constraint_code)
                 {
                     DatabaseFailure::Constraint
+                } else if code.as_deref().is_some_and(is_lock_code) {
+                    DatabaseFailure::Timeout
                 } else {
                     DatabaseFailure::Other
                 };
@@ -197,10 +213,16 @@ impl From<sqlx::Error> for StoreError {
 }
 
 impl From<sqlx::migrate::MigrateError> for StoreError {
-    fn from(_: sqlx::migrate::MigrateError) -> Self {
-        Self::Database {
-            kind: DatabaseFailure::Migration,
-            code: None,
+    fn from(error: sqlx::migrate::MigrateError) -> Self {
+        use sqlx::migrate::MigrateError;
+        match error {
+            MigrateError::VersionMissing(_)
+            | MigrateError::VersionMismatch(_)
+            | MigrateError::Dirty(_) => Self::SchemaNotCurrent,
+            _ => Self::Database {
+                kind: DatabaseFailure::Migration,
+                code: None,
+            },
         }
     }
 }
@@ -220,6 +242,38 @@ mod tests {
     }
 
     #[test]
+    fn lock_codes() {
+        for code in ["55P03", "5", "6", "261", "262", "773"] {
+            assert!(is_lock_code(code), "{code}");
+        }
+        for code in ["57014", "40P01", "517", "19", "55000"] {
+            assert!(!is_lock_code(code), "{code}");
+        }
+    }
+
+    #[test]
+    fn a_database_of_another_build_is_not_current() {
+        use sqlx::migrate::MigrateError;
+        for error in [
+            MigrateError::VersionMissing(2),
+            MigrateError::VersionMismatch(1),
+            MigrateError::Dirty(1),
+        ] {
+            assert!(matches!(
+                StoreError::from(error),
+                StoreError::SchemaNotCurrent
+            ));
+        }
+        assert!(matches!(
+            StoreError::from(MigrateError::VersionNotPresent(3)),
+            StoreError::Database {
+                kind: DatabaseFailure::Migration,
+                code: None
+            }
+        ));
+    }
+
+    #[test]
     fn display_of_a_database_failure() {
         let error = StoreError::Database {
             kind: DatabaseFailure::Constraint,
@@ -235,7 +289,7 @@ mod tests {
         };
         assert_eq!(
             error.to_string(),
-            "the database failed: timed out waiting for a connection"
+            "the database failed: timed out waiting for a connection or a lock"
         );
     }
 }

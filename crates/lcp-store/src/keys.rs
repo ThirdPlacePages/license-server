@@ -51,7 +51,6 @@ impl SealingKeys {
             .map(KeyEncryptionKey::id)
     }
 
-    #[allow(dead_code, reason = "sealing is used by the store modules")]
     pub(crate) fn seal(
         &self,
         plaintext: &[u8],
@@ -60,7 +59,6 @@ impl SealingKeys {
         Ok(self.current.seal(plaintext, associated_data)?)
     }
 
-    #[allow(dead_code, reason = "opening is used by the store modules")]
     pub(crate) fn open(
         &self,
         sealed: &SealedValue,

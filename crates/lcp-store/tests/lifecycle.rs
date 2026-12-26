@@ -37,9 +37,7 @@ const USER_ID: &str = "user-lifecycle";
 const REFERENCE: &str = "order-lifecycle-1";
 
 fn status_settings() -> StatusSettings {
-    StatusSettings {
-        base_url: "https://lcp.example.org".into(),
-    }
+    StatusSettings::new("https://lcp.example.org").unwrap()
 }
 
 fn cv(value: &str) -> ClientValue {
@@ -274,7 +272,7 @@ async fn debug_sweep(engine: Engine) {
     errors.push(store.revoke(&unknown, t).await.unwrap_err());
 
     let erased = store.erase_user(USER_ID, t).await.unwrap();
-    assert_eq!(erased.cleared, 1);
+    assert_eq!(erased.licences, 1);
     let purged = store.purge_device_data(Duration::ZERO, t).await.unwrap();
 
     let mut texts = vec![

@@ -12,8 +12,10 @@
 
 use std::sync::LazyLock;
 
-use lcp_crypto::profile::{BASIC_PROFILE_URI, BasicProfile, Profiles};
-use lcp_crypto::secret::{ContentKey, UserKey};
+use lcp_crypto::profile::{
+    BASIC_PROFILE_URI, BasicProfile, ProfileError, ProfileSpec, Profiles, UserKeyDerivation,
+};
+use lcp_crypto::secret::{ContentKey, LicenseKey, UserKey};
 use lcp_crypto::signing::SigningCredential;
 use lcp_license::issue::{IssueRequest, IssueSettings, UserField, UserRequest};
 use lcp_license::record::{LicenseKind, LicenseRecord, LoanTerms, PublicationLink, Rights};
@@ -56,6 +58,35 @@ pub fn content_key() -> ContentKey {
 pub fn basic_profiles() -> Profiles {
     let mut profiles = Profiles::new();
     profiles.register(Box::new(BasicProfile)).unwrap();
+    profiles
+}
+
+/// A second profile, experimental, whose licence key is the SHA-256 of the User Key.
+pub const SECOND_PROFILE: ProfileSpec = ProfileSpec {
+    uri: "https://provider.example/profiles/second",
+    legacy: false,
+    experimental: true,
+    ..ProfileSpec::BASIC
+};
+
+struct SecondProfile;
+
+impl UserKeyDerivation for SecondProfile {
+    fn spec(&self) -> &ProfileSpec {
+        &SECOND_PROFILE
+    }
+
+    fn derive(&self, user_key: &UserKey) -> Result<LicenseKey, ProfileError> {
+        Ok(LicenseKey::from_bytes(lcp_crypto::hash::sha256(
+            user_key.expose_secret(),
+        )))
+    }
+}
+
+/// The basic profile and [`SECOND_PROFILE`], registered in that order.
+pub fn two_profiles() -> Profiles {
+    let mut profiles = basic_profiles();
+    profiles.register(Box::new(SecondProfile)).unwrap();
     profiles
 }
 

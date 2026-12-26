@@ -58,8 +58,9 @@ const EVENTS: &str = "SELECT event_type, device_id, device_name, occurred_at FRO
     WHERE license_id = $1 ORDER BY id";
 const DEVICES: &str = "SELECT device_id, device_name, first_registered FROM devices \
     WHERE license_id = $1 ORDER BY first_registered, device_id";
-const DEVICE_COUNT: &str = "SELECT count(*) FROM devices WHERE license_id = $1";
-const DEVICE_KNOWN: &str = "SELECT count(*) FROM devices WHERE license_id = $1 AND device_id = $2";
+const REGISTRATIONS: &str = "SELECT count(*), \
+    COALESCE(SUM(CASE WHEN device_id = $2 THEN 1 ELSE 0 END), 0) \
+    FROM devices WHERE license_id = $1";
 const INSERT_DEVICE: &str = "INSERT INTO devices (license_id, device_id, device_name, \
     first_registered) VALUES ($1, $2, $3, $4)";
 const INSERT_EVENT: &str = "INSERT INTO events (license_id, event_type, device_id, device_name, \
@@ -153,11 +154,7 @@ async fn registrations(
     id: &LicenseId,
     device_id: &ClientValue,
 ) -> Result<Registrations, StoreError> {
-    let count: i64 = on_tx!(tx, |conn| sqlx::query_scalar(DEVICE_COUNT)
-        .bind(id.as_str())
-        .fetch_one(&mut *conn)
-        .await)?;
-    let known: i64 = on_tx!(tx, |conn| sqlx::query_scalar(DEVICE_KNOWN)
+    let (count, known): (i64, i64) = on_tx!(tx, |conn| sqlx::query_as(REGISTRATIONS)
         .bind(id.as_str())
         .bind(device_id.as_str())
         .fetch_one(&mut *conn)
@@ -214,7 +211,7 @@ impl Store {
     ) -> Result<LicenseState, StoreError> {
         let mut tx = self.pool.begin_write().await?;
         let Some(stored) = license::load_license(&mut tx, &self.keys, id, true).await? else {
-            tx.rollback().await?;
+            drop(tx);
             return Err(StoreError::LicenseNotFound);
         };
         let registrations = match device {
@@ -224,7 +221,7 @@ impl Store {
         let transition = match decide(&stored.record, registrations) {
             Ok(transition) => transition,
             Err(refusal) => {
-                tx.rollback().await?;
+                drop(tx);
                 return Err(StoreError::Refused(refusal));
             }
         };
@@ -275,7 +272,8 @@ impl Store {
     /// licence's lock.
     ///
     /// A new device adds a `devices` row and a `register` event; a known one
-    /// only moves `updated.status`. A refused transition writes nothing.
+    /// only moves `updated.status` and raises `version`, on every repeat. A
+    /// refused transition writes nothing.
     ///
     /// # Errors
     ///
