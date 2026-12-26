@@ -152,10 +152,8 @@ impl RenderFailure {
     fn into_admin(self) -> AdminError {
         match self {
             Self::Store(error) => admin_from_store(error),
-            Self::NoValidCredential => AdminError::Unavailable { what: "signing" },
-            Self::NoProfile | Self::Render => AdminError::Internal {
-                what: "licence rendering",
-            },
+            Self::NoValidCredential => AdminError::unavailable("signing"),
+            Self::NoProfile | Self::Render => AdminError::internal("licence rendering"),
         }
     }
 
@@ -205,7 +203,7 @@ impl Service {
             .iter()
             .any(|credential| credential.is_valid_at(at.as_datetime()));
         if !signable {
-            return Err(AdminError::Unavailable { what: "signing" });
+            return Err(AdminError::unavailable("signing"));
         }
         let IssueLicense {
             publication_id,
@@ -495,7 +493,10 @@ mod tests {
     fn render_failures_map_to_admin_and_reader_errors() {
         assert!(matches!(
             RenderFailure::NoValidCredential.into_admin(),
-            AdminError::Unavailable { what: "signing" }
+            AdminError::Unavailable {
+                what: "signing",
+                ..
+            }
         ));
         assert_eq!(RenderFailure::NoValidCredential.into_reader().status(), 503);
         assert!(matches!(
@@ -512,7 +513,10 @@ mod tests {
         assert_eq!(timeout().into_reader().status(), 503);
         assert!(matches!(
             timeout().into_admin(),
-            AdminError::Unavailable { what: "database" }
+            AdminError::Unavailable {
+                what: "database",
+                ..
+            }
         ));
         assert_eq!(
             RenderFailure::Store(StoreError::LicenseNotFound)

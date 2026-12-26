@@ -136,7 +136,7 @@ async fn receive(
     limit: u64,
     timeout: Duration,
 ) -> Result<IncomingPublication, AdminProblem> {
-    let files = || AdminProblem::from(AdminError::Unavailable { what: "files" });
+    let files = || AdminProblem::from(AdminError::unavailable("files"));
     let mut incoming = tokio::time::timeout(timeout, service.incoming())
         .await
         .map_err(|_| {

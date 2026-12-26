@@ -36,9 +36,12 @@ use crate::{Failure, output};
 const INPUT: &str = "the input file";
 const OUTPUT: &str = "the output file";
 const KEY_OUT: &str = "the --key-out file";
+/// The largest cover, certificate or revocation list read.
+const MAX_SIDE_FILE_BYTES: u64 = 16 << 20;
 
 /// Protects a publication into a new file, and writes its Content Key to
-/// another one only its owner can use. When it fails, neither file is left.
+/// another one only its owner can use. Both are synced before the summary is
+/// printed. When it fails, the summary included, neither file is left.
 pub(crate) fn encrypt(args: &Encrypt) -> Result<(), Failure> {
     let mut input = File::open(&args.input).map_err(read(INPUT))?;
     let format = format_of(&mut input)?.ok_or(Failure::Refused(
@@ -47,14 +50,22 @@ pub(crate) fn encrypt(args: &Encrypt) -> Result<(), Failure> {
     if format == PublicationFormat::Epub && args.cover.cover.is_some() {
         return Err(Failure::Usage("--cover: an EPUB takes no cover"));
     }
+    if format == PublicationFormat::Epub && args.title.is_some() {
+        return Err(Failure::Usage(
+            "--title: an EPUB takes its title from its package document",
+        ));
+    }
     let cover = read_cover(&args.cover)?;
     let key = ContentKey::generate()?;
 
     let output = create(&args.output, false).map_err(not_created(OUTPUT))?;
     let written = write_files(args, format, input, cover.as_ref(), &key, output)
-        .inspect_err(|_| remove(&args.output))?;
-    print_written(&written)?;
-    Ok(())
+        .inspect_err(|_| remove(&args.output, OUTPUT))?;
+    print_written(&written).map_err(|error| {
+        remove(&args.key_out, KEY_OUT);
+        remove(&args.output, OUTPUT);
+        Failure::from(error)
+    })
 }
 
 struct Written {
@@ -75,7 +86,7 @@ fn write_files(
     let key_file = create(&args.key_out, true).map_err(not_created(KEY_OUT))?;
     write_publication(args, format, input, cover, key, output)
         .and_then(|written| write_key(key_file, key).map(|()| written))
-        .inspect_err(|_| remove(&args.key_out))
+        .inspect_err(|_| remove(&args.key_out, KEY_OUT))
 }
 
 fn write_publication(
@@ -113,6 +124,10 @@ fn write_publication(
         what: OUTPUT,
         source: error.into_error(),
     })?;
+    output.sync_all().map_err(|source| Failure::Write {
+        what: OUTPUT,
+        source,
+    })?;
     output.rewind().map_err(read(OUTPUT))?;
     let mut hash = Sha256::new();
     let size = io::copy(&mut output, &mut hash).map_err(read(OUTPUT))?;
@@ -145,6 +160,7 @@ fn write_key(mut file: File, key: &ContentKey) -> Result<(), Failure> {
     let digits = Zeroizing::new(hex::encode(key.expose_secret()));
     file.write_all(digits.as_bytes())
         .and_then(|()| file.write_all(b"\n"))
+        .and_then(|()| file.sync_all())
         .map_err(|source| Failure::Write {
             what: KEY_OUT,
             source,
@@ -152,12 +168,9 @@ fn write_key(mut file: File, key: &ContentKey) -> Result<(), Failure> {
 }
 
 /// Removes a file this command made, and says when it could not.
-fn remove(path: &Path) {
+fn remove(path: &Path, what: &'static str) {
     if let Err(source) = fs::remove_file(path) {
-        output::error(&Failure::Write {
-            what: "an incomplete output, which is left behind,",
-            source,
-        });
+        output::error(&Failure::Remove { what, source });
     }
 }
 
@@ -201,8 +214,31 @@ pub(crate) fn read_cover(args: &CoverArgs) -> Result<Option<(pdf::CoverType, Vec
     let (Some(path), Some(kind)) = (&args.cover, args.cover_type) else {
         return Ok(None);
     };
-    let bytes = fs::read(path).map_err(read("the --cover file"))?;
+    let bytes = read_side_file(path, "the --cover file")?;
     Ok(Some((kind.into(), bytes)))
+}
+
+/// A regular file of at most [`MAX_SIDE_FILE_BYTES`]: opening a FIFO would
+/// block, and a device could be endless.
+fn read_side_file(path: &Path, what: &'static str) -> Result<Vec<u8>, Failure> {
+    if !fs::metadata(path).map_err(read(what))?.is_file() {
+        return Err(Failure::NotAFile { what });
+    }
+    let file = File::open(path).map_err(read(what))?;
+    if !file.metadata().map_err(read(what))?.is_file() {
+        return Err(Failure::NotAFile { what });
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_SIDE_FILE_BYTES.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(read(what))?;
+    if u64::try_from(bytes.len()).map_or(true, |length| length > MAX_SIDE_FILE_BYTES) {
+        return Err(Failure::TooLarge {
+            what,
+            limit: MAX_SIDE_FILE_BYTES,
+        });
+    }
+    Ok(bytes)
 }
 
 fn read(what: &'static str) -> impl FnOnce(io::Error) -> Failure {
@@ -449,7 +485,7 @@ fn print_package(inspection: &PdfInspection) -> io::Result<()> {
 fn read_files(paths: &[PathBuf], what: &'static str) -> Result<Vec<Vec<u8>>, Failure> {
     paths
         .iter()
-        .map(|path| fs::read(path).map_err(read(what)))
+        .map(|path| read_side_file(path, what))
         .collect()
 }
 

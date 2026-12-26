@@ -156,9 +156,7 @@ impl Service {
         let inner = Arc::clone(&self.inner);
         let file = tokio::task::spawn_blocking(move || inner.files.create_incoming())
             .await
-            .map_err(|_| AdminError::Internal {
-                what: "publication processing",
-            })?
+            .map_err(|_| AdminError::internal("publication processing"))?
             .map_err(files_unavailable)?;
         Ok(IncomingPublication { file, permit })
     }
@@ -212,9 +210,7 @@ impl Service {
             added
         })
         .await
-        .map_err(|_| AdminError::Internal {
-            what: "publication processing",
-        })?
+        .map_err(|_| AdminError::internal("publication processing"))?
     }
 
     async fn protect_and_store(
@@ -230,9 +226,7 @@ impl Service {
         let protected =
             tokio::task::spawn_blocking(move || protect(&inner, input, title, file_name, cover))
                 .await
-                .map_err(|_| AdminError::Internal {
-                    what: "publication processing",
-                })??;
+                .map_err(|_| AdminError::internal("publication processing"))??;
 
         let Protected {
             publication,
@@ -395,9 +389,7 @@ impl Service {
         Arc::clone(&self.inner.permits)
             .acquire_owned()
             .await
-            .map_err(|_| AdminError::Internal {
-                what: "publication processing",
-            })
+            .map_err(|_| AdminError::internal("publication processing"))
     }
 }
 
@@ -464,9 +456,8 @@ fn protect(
         });
     }
 
-    let content_key = ContentKey::generate().map_err(|_| AdminError::Internal {
-        what: "random generator",
-    })?;
+    let content_key =
+        ContentKey::generate().map_err(|_| AdminError::internal("random generator"))?;
     let mut output = inner.files.create_incoming().map_err(files_unavailable)?;
     let reader = BufReader::new(source);
     let publication = {
@@ -485,9 +476,7 @@ fn protect(
             }
             PublicationFormat::Epub => epub::protect(reader, &mut writer, &content_key, &limits),
             _ => {
-                return Err(AdminError::Internal {
-                    what: "publication format",
-                });
+                return Err(AdminError::internal("publication format"));
             }
         }
         .map_err(from_publication)?;
@@ -503,14 +492,13 @@ fn protect(
     let sha256 = hasher.finalize();
 
     let kind = kind_of(format)?;
-    let file_key = new_file_key(format.extension()).map_err(|_| AdminError::Internal {
-        what: "random generator",
-    })?;
+    let file_key =
+        new_file_key(format.extension()).map_err(|_| AdminError::internal("random generator"))?;
     output
         .commit(&inner.files, &file_key)
         .map_err(|error| match error {
             FileStoreError::Exists | FileStoreError::InvalidKey => {
-                AdminError::Internal { what: "file store" }
+                AdminError::internal("file store")
             }
             other => files_unavailable(other),
         })?;
@@ -528,33 +516,30 @@ fn kind_of(format: PublicationFormat) -> Result<PublicationKind, AdminError> {
     match format {
         PublicationFormat::Epub => Ok(PublicationKind::Epub),
         PublicationFormat::Pdf => Ok(PublicationKind::Pdf),
-        _ => Err(AdminError::Internal {
-            what: "publication format",
-        }),
+        _ => Err(AdminError::internal("publication format")),
     }
 }
 
 fn from_publication(error: PublicationError) -> AdminError {
     match error {
         PublicationError::InputTooLarge { limit } => AdminError::PublicationTooLarge { limit },
-        PublicationError::Crypto(_) => AdminError::Internal {
-            what: "publication encryption",
-        },
-        PublicationError::Io(_) => AdminError::Internal {
-            what: "publication processing",
-        },
+        PublicationError::Crypto(_) => AdminError::internal("publication encryption"),
+        PublicationError::Io(_) => AdminError::internal("publication processing"),
         other => AdminError::PublicationRejected {
             reason: other.to_string(),
         },
     }
 }
 
-fn files_unavailable(_: FileStoreError) -> AdminError {
-    unavailable_files()
+fn files_unavailable(error: FileStoreError) -> AdminError {
+    AdminError::Unavailable {
+        what: "files",
+        source: Some(error.into()),
+    }
 }
 
 fn unavailable_files() -> AdminError {
-    AdminError::Unavailable { what: "files" }
+    AdminError::unavailable("files")
 }
 
 fn is_lower_case_uuid(id: &str) -> bool {

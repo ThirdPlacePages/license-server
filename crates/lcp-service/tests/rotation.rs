@@ -212,7 +212,13 @@ async fn fails_when_nothing_covers(engine: Engine) {
 
     let error = service.service.license_document(id).await.unwrap_err();
     assert!(
-        matches!(error, AdminError::Unavailable { what: "signing" }),
+        matches!(
+            error,
+            AdminError::Unavailable {
+                what: "signing",
+                ..
+            }
+        ),
         "{error:?}"
     );
     let error = service.service.fresh_license(id).await.unwrap_err();
@@ -279,7 +285,13 @@ async fn issue_is_refused_before_writing_without_an_active_credential(engine: En
             .await
             .unwrap_err();
         assert!(
-            matches!(error, AdminError::Unavailable { what: "signing" }),
+            matches!(
+                error,
+                AdminError::Unavailable {
+                    what: "signing",
+                    ..
+                }
+            ),
             "{error:?}"
         );
     }

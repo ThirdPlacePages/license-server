@@ -8,15 +8,21 @@ use std::io::{self, Write};
 use lcp_protocol::timestamp::Timestamp;
 use time::OffsetDateTime;
 
-/// `value` with every control character, line and paragraph separator and
-/// bidirectional control escaped.
+/// `value` with every control character, line and paragraph separator,
+/// bidirectional control and directional mark escaped.
 pub(crate) fn text(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for character in value.chars() {
         if character.is_control()
             || matches!(
                 character,
-                '\u{2028}' | '\u{2029}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+                '\u{061C}'
+                    | '\u{200E}'
+                    | '\u{200F}'
+                    | '\u{2028}'
+                    | '\u{2029}'
+                    | '\u{202A}'..='\u{202E}'
+                    | '\u{2066}'..='\u{2069}'
             )
         {
             escaped.extend(character.escape_unicode());
@@ -70,6 +76,10 @@ mod tests {
         assert_eq!(
             text("\u{2028}\u{2029}\u{202a}\u{202e}\u{2066}\u{2069}"),
             r"\u{2028}\u{2029}\u{202a}\u{202e}\u{2066}\u{2069}"
+        );
+        assert_eq!(
+            text("a\u{200e}b\u{200f}c\u{61c}d"),
+            r"a\u{200e}b\u{200f}c\u{61c}d"
         );
         assert_eq!(text("Chapitre 3 é \\ \"x\""), "Chapitre 3 é \\ \"x\"");
     }

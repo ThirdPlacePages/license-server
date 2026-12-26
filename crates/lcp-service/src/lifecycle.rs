@@ -173,9 +173,7 @@ impl Service {
         let at = now()?;
         let status = self
             .status_view(&state, at)
-            .map_err(|_| AdminError::Internal {
-                what: "status document",
-            })?;
+            .map_err(|_| AdminError::internal("status document"))?;
         Ok(AdminStatus {
             status,
             devices: state.devices,
@@ -359,9 +357,7 @@ impl Service {
                 break;
             }
             if round.publications == 0 && round.materials == 0 {
-                return Err(AdminError::Internal {
-                    what: "rotation made no progress",
-                });
+                return Err(AdminError::internal("rotation made no progress"));
             }
             let left = rounds_left.unwrap_or_else(|| {
                 round
@@ -370,9 +366,7 @@ impl Service {
                     .saturating_add(1)
             });
             if left == 0 {
-                return Err(AdminError::Internal {
-                    what: "rotation did not converge",
-                });
+                return Err(AdminError::internal("rotation did not converge"));
             }
             rounds_left = Some(left.saturating_sub(1));
         }

@@ -288,6 +288,7 @@ async fn migrate_then_full_flow(engine: Engine) {
             ("renewal.period_days", "7"),
             ("user id", "user-1"),
             ("encrypted user fields", "email, name"),
+            ("clear user fields", "-"),
             ("devices", "0"),
             ("certificate sha256", &fingerprint),
         ],
@@ -308,12 +309,19 @@ async fn migrate_then_full_flow(engine: Engine) {
         let found = list(&filter);
         assert_eq!(found.len(), 1, "{filter:?}");
         assert!(found[0].starts_with(&format!("{loan} status=ready kind=loan")));
+        assert!(found[0].ends_with(r#" user="user-1" reference="order-1""#));
     }
     assert!(list(&["--status", "revoked"]).is_empty());
 
     let document_file = config.dir.join("document.lcpl");
     ok(config.run(&[&"license", &"document", &loan, &"--out", &document_file]));
     assert_eq!(fs::read(&document_file).unwrap(), loan_bytes);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&document_file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
     assert_eq!(ok(licence(&config, "document", &loan)).stdout, loan_bytes);
 
     interactions(&config, &publication, &dates, &loan).await;
@@ -425,7 +433,8 @@ async fn interactions(config: &TestConfig, publication: &str, dates: &Dates, loa
     let devices = entries(&output, "device");
     assert_eq!(devices.len(), 1);
     assert!(
-        devices[0].starts_with(r"id=device-1 name=Throwaway reader\u{202e} first registered="),
+        devices[0]
+            .starts_with(r#"id="device-1" name="Throwaway reader\u{202e}" first registered="#),
         "{}",
         devices[0]
     );
@@ -532,6 +541,7 @@ fn purchase_and_withdrawal(config: &TestConfig, publication: &str) {
             ("kind", "purchase"),
             ("rights.end", "-"),
             ("encrypted user fields", "name"),
+            ("clear user fields", "email"),
         ],
     );
     assert!(entries(&shown, "renewal.max_end").is_empty());
@@ -606,6 +616,8 @@ async fn refuses_unmigrated_database(engine: Engine) {
     };
     refused("`lcp db migrate`");
     if engine == Engine::Sqlite {
+        refused("cannot be opened; when it does not exist, `lcp db migrate` creates it: ");
+        refused("(code 14)");
         let file = config.dir.join("lcp.sqlite");
         assert!(!file.exists());
         fs::write(&file, "").unwrap();
@@ -646,6 +658,7 @@ async fn user_erase(engine: Engine) {
         &[
             ("user id", "-"),
             ("encrypted user fields", "-"),
+            ("clear user fields", "-"),
             ("devices", "0"),
         ],
     );
@@ -787,6 +800,40 @@ async fn late_signature_is_warned(engine: Engine) {
         "{warning}"
     );
     assert!(!warning.contains(&loan));
+}
+
+/// A failed call prints the store's failure as its cause, which holds neither
+/// the licence id nor the user id of the request.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_call_prints_its_cause() {
+    let config = migrated(Engine::Sqlite).await;
+    let publication = add_epub(&config, "book-1");
+    let purchase = licence_id(
+        &ok(create(
+            &config,
+            &publication,
+            "purchase",
+            &config.user_key,
+            &[&"--user-id", &"user-to-keep-private"],
+        )),
+        "created",
+    );
+    common::set_mode(&config.dir.join("lcp.sqlite"), 0o444);
+    for args in [
+        [&"license" as &dyn AsRef<OsStr>, &"revoke", &purchase],
+        [&"user", &"erase", &"user-to-keep-private"],
+    ] {
+        let output = config.run(&args);
+        let error = stderr(&output);
+        assert_eq!(output.status.code(), Some(1), "{error}");
+        assert!(
+            error.starts_with("lcp: an internal failure of the database: the database failed: "),
+            "{error}"
+        );
+        assert!(!error.contains(&purchase) && !error.contains("user-to-keep-private"));
+    }
+    common::set_mode(&config.dir.join("lcp.sqlite"), 0o644);
 }
 
 #[tokio::test(flavor = "multi_thread")]

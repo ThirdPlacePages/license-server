@@ -11,7 +11,7 @@ use axum::Router;
 use axum::routing::get;
 use clap::{Parser, Subcommand};
 use lcp_crypto::profile::Profiles;
-use lcp_service::config::{self, Config, ConfigError, ConfigWarning, OpenError};
+use lcp_service::config::{self, Config, ConfigError, OpenError};
 use lcp_service::service::{Readiness, Service};
 use lcp_service::settings::{ApiSettings, LogFormat, LogLevel, LogSettings};
 use time::OffsetDateTime;
@@ -418,7 +418,7 @@ pub fn log_start(config: &Config, readiness: &Readiness) {
         );
     }
     for warning in &config.warnings {
-        tracing::warn!("{}", warning_text(*warning));
+        tracing::warn!("{warning}");
     }
     tracing::info!(
         kek_id = config.keys.current_kek.as_str(),
@@ -439,15 +439,5 @@ pub fn log_start(config: &Config, readiness: &Readiness) {
             days_left = credential.days_left,
             "signing credential"
         );
-    }
-}
-
-fn warning_text(warning: ConfigWarning) -> &'static str {
-    match warning {
-        ConfigWarning::InsecureBaseUrl => {
-            "service.public_base_url is an http URL: the Status Document should be served over https"
-        }
-        ConfigWarning::AdminNotLoopback => "server.admin_address is not a loopback address",
-        _ => "a setting should be looked at",
     }
 }

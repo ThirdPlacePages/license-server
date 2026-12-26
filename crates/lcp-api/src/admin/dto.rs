@@ -564,12 +564,8 @@ mod tests {
                 "publication-rejected",
                 422,
             ),
-            (
-                AdminError::Unavailable { what: "database" },
-                "unavailable",
-                503,
-            ),
-            (AdminError::Internal { what: "database" }, "internal", 500),
+            (AdminError::unavailable("database"), "unavailable", 503),
+            (AdminError::internal("database"), "internal", 500),
         ];
         for (error, slug, status) in cases {
             let body = body(AdminProblem::from(error));
@@ -578,6 +574,16 @@ mod tests {
             assert!(body["title"].is_string());
             assert!(body["detail"].is_string());
         }
+    }
+
+    #[test]
+    fn a_cause_stays_out_of_the_body() {
+        let error = AdminError::Internal {
+            what: "database",
+            source: Some(lcp_store::error::StoreError::ConcurrentUpdate.into()),
+        };
+        let body = body(AdminProblem::from(error));
+        assert_eq!(body["detail"], "an internal failure of the database");
     }
 
     #[test]

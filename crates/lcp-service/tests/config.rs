@@ -884,6 +884,11 @@ fn warns_on_http_base_and_open_admin() {
             ConfigWarning::AdminNotLoopback
         ]
     );
+    assert_eq!(
+        config.warnings[1].to_string(),
+        "server.admin_address is not a loopback address"
+    );
+    assert!(config.warnings[0].to_string().contains("https"));
     for loopback in ["[::1]:8081", "[::ffff:127.0.0.1]:8081", "127.9.9.9:8081"] {
         let config = dir
             .load_with(

@@ -46,31 +46,32 @@ lcp purge
 - No argument takes a secret: other users can read the arguments of a process. A secret is read from a file whose path is given.
 - The User Key file of `--user-key-file` must be a regular file that neither group nor others can read, write or execute (`0600` or `0400`).
 - `encrypt` creates the Content Key file of `--key-out` with mode `0600`. The Content Key never goes to the terminal or into an error.
-- `--user-name` and `--user-email` are personal data and are visible in the process list while the command runs. A platform that issues licences in bulk should use the admin API.
+- `--user-name` and `--user-email` are personal data, and `--user-id` and the user id of `user erase` identify a person. Like every argument, they are visible in the process list while the command runs and are kept in the shell's history. A platform that issues licences in bulk should use the admin API; an operator can keep a command out of the history, in bash and zsh by starting it with a space where `HISTCONTROL=ignorespace` or `setopt HIST_IGNORE_SPACE` is set.
+- `license create` and `license document` create the `--out` file with mode `0600`.
 - `token new` prints an admin token, which is the purpose of the command, once.
 
 On systems other than Unix, file modes are neither set nor checked.
 
 ## Output and exit codes
 
-Results go to standard output, mostly as `label: value` lines. Control characters and bidirectional controls in anything read from a file are written escaped, as `\u{1b}`.
+Results go to standard output, mostly as `label: value` lines. Control characters, bidirectional controls and the directional marks U+200E, U+200F and U+061C in anything read from a file are written escaped, as `\u{1b}`. In the `key=value` lines of `publication list`, `license list` and `license status`, free text (a user id, a reference, a title, a device id and name) is written in double quotes, with `"` and `\` escaped by `\`; a value that is not set is `-`.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Success; for `verify`, the licence is valid. |
 | 1 | The operation failed, or the licence did not verify. |
-| 2 | Usage error: an unknown or missing argument, `--cover` on an EPUB given to `encrypt`, a date that is not RFC 3339, loan options that do not fit `--kind`. |
+| 2 | Usage error: an unknown or missing argument, `--cover` or `--title` on an EPUB given to `encrypt`, a date that is not RFC 3339, loan options that do not fit `--kind`. |
 
-A failure is one line on standard error, `lcp: <message>`; it names the argument or setting at fault and holds no secret. Errors in the arguments are explained with the usage.
+A failure is one line on standard error, `lcp: <message>`, followed by its causes, each after `: `; it names the argument or setting at fault and holds no secret. The cause of a failure of the database is its kind and its SQLSTATE or SQLite result code, never a licence id, a user value or the database's own message. A file a failed command made but could not remove is named as left behind. Errors in the arguments are explained with the usage.
 
 ## encrypt
 
 Protects an EPUB or a PDF offline ([record 0013](../decisions/0013-publication-protection.md)), with the [default publication limits](../operations/configuration.md#publication_limits). The format comes from the first bytes of the input.
 
-- Reads `<INPUT>` and, for a PDF, the image of `--cover`, of the format `--cover-type` names. An EPUB takes no cover.
-- Writes the protected publication to `<OUTPUT>`, and the Content Key, 64 lower-case hex digits and a newline, to the `--key-out` file. Neither file may exist; on a failure neither is left.
+- Reads `<INPUT>` and, for a PDF, the image of `--cover`, of the format `--cover-type` names. An EPUB takes no cover. The `--cover` file, like the `--root`, `--intermediate` and `--crl` files of `verify`, must be a regular file of at most 16 MiB.
+- Writes the protected publication to `<OUTPUT>`, and the Content Key, 64 lower-case hex digits and a newline, to the `--key-out` file. Neither file may exist. Both are synced to disk before the summary is printed; on a failure, writing the summary included, neither is left, so the same command can be run again.
 - Prints the format, the pages of a PDF, the number of encrypted resources, of clear ones and of those clear only because no manifest lists them, and the size and SHA-256 of the output.
-- `--title` is the title of a PDF, else the PDF's own, else the file name. An EPUB keeps its own.
+- `--title` is the title of a PDF, else the PDF's own, else the file name. An EPUB keeps its own, and `--title` on an EPUB is a usage error.
 
 The Content Key file is the only copy of the key. Nothing is stored in a database: `publication add` does that.
 
@@ -93,7 +94,7 @@ Verifies a License Document from any server and prints the result of each check,
 
 - `--root`, at least one, and `--intermediate` are certificates, PEM or DER; `--crl` are revocation lists. Without a list, revocation is not checked.
 - `--at` is the time the rights and the lists are judged at, else now.
-- `--user-key-file` holds the User Key as 64 hex digits or in Base64 ([record 0012](../decisions/0012-cryptography-and-keys-at-rest.md)), and adds the key check.
+- `--user-key-file` holds the User Key as 64 hex digits or as 32 bytes in Base64 ([record 0012](../decisions/0012-cryptography-and-keys-at-rest.md)), and adds the key check.
 
 ## key check
 
@@ -107,7 +108,7 @@ Prints a new admin token and its SHA-256 ([record 0015](../decisions/0015-api-ac
 
 ## Commands with a database
 
-Each of these reads the configuration, starts the service as the server does, with the same keys, credentials, storage directory and database, makes one [`lcp-service`](lcp-service.md) call, the one the admin API makes where it has the same operation, and prints what it returns. Run `lcp db migrate` first: every other command refuses a database that is not at the current schema, and says so.
+Each of these reads the configuration, starts the service as the server does, with the same keys, credentials, storage directory and database, makes one [`lcp-service`](lcp-service.md) call, the one the admin API makes where it has the same operation, and prints what it returns. Run `lcp db migrate` first: every other command refuses a database that is not at the current schema, and says so. A SQLite file that cannot be opened is reported with SQLite's result code, as it may be missing, unreadable or in a missing directory.
 
 | Command | `Service` method | Prints |
 | --- | --- | --- |
@@ -121,12 +122,12 @@ Each of these reads the configuration, starts the service as the server does, wi
 | `license show` | `license`, `license_by_reference` | the licence |
 | `license list` | `list_licenses` | one `licence:` line each |
 | `license document` | `license_document` | the License Document |
-| `license status` | `license_status` | the Status Document, then one `device:` line each, by first registration |
+| `license status` | `license_status` | the Status Document on the first line, as compact JSON, then one `device:` line each, by first registration |
 | `license renew`, `return`, `revoke`, `cancel` | `admin_renew`, `admin_return`, `revoke`, `cancel` | the licence |
 | `user erase` | `erase_user` | the licences, devices and events it changed or deleted ([record 0023](../decisions/0023-purge-and-erasure.md)) |
 | `purge` | `purge` | the licences, devices and events it changed or deleted |
 
-A publication is shown as `id`, `reference`, `kind`, `title`, `media type`, `size`, `sha256`, `created` and `withdrawn`. A licence is shown as `id`, `publication`, `reference`, `kind`, `status` (`expired` once its end has passed), `issued`, `updated`, `status updated`, `rights.print`, `rights.copy`, `rights.start`, `rights.end`, for a loan `renewal.max_end` and `renewal.period_days`, then `user id`, `encrypted user fields`, `devices` (their number), `certificate sha256` and `version`. A value that is not set is `-`. A full page of a list ends with `next after: <ID>`, the `--after` of the next one.
+A publication is shown as `id`, `reference`, `kind`, `title`, `media type`, `size`, `sha256`, `created` and `withdrawn`. A licence is shown as `id`, `publication`, `reference`, `kind`, `status` (`expired` once its end has passed), `issued`, `updated`, `status updated`, `rights.print`, `rights.copy`, `rights.start`, `rights.end`, for a loan `renewal.max_end` and `renewal.period_days`, then `user id`, `encrypted user fields`, `clear user fields` (the user fields stored in clear; a field in neither list was not given or was erased), `devices` (their number), `certificate sha256` and `version`. A value that is not set is `-`. A full page of a list ends with `next after: <ID>`, the `--after` of the next one.
 
 A refusal of the service, such as an unknown ID or a transition the licence does not allow, exits with 1.
 
@@ -143,7 +144,7 @@ A refusal of the service, such as an unknown ID or a transition the licence does
 
 ### Rotating a key-encryption key
 
-Configure the new key as `keys.current_kek`, keep the old one in `[[keys.kek]]`, restart every server with those settings, then run `lcp kek rotate`. It prints a `removable kek:` line for each configured key that is no longer current and seals nothing; only such a key may be removed from the settings ([record 0012](../decisions/0012-cryptography-and-keys-at-rest.md)).
+Configure the new key as `keys.current_kek`, keep the old one in `[[keys.kek]]`, restart every server with those settings, then run `lcp kek rotate`. It prints a `removable kek:` line for each configured key that is no longer current and seals nothing; only such a key may be removed from the settings ([record 0012](../decisions/0012-cryptography-and-keys-at-rest.md)). That holds for the live database only: a backup taken before the rotation still holds values sealed under the old key, so keep the key for as long as such a backup may be restored.
 
 ### Scheduling the purge
 

@@ -33,7 +33,7 @@ use lcp_protocol::status::EventType;
 use lcp_protocol::timestamp::Timestamp;
 use lcp_publication::limits::Limits;
 use lcp_test_support::certs::{self, ChainOptions, CrlOptions, TestChain};
-use lcp_test_support::epub::EpubBuilder;
+use lcp_test_support::epub::{EpubBuilder, Method};
 use lcp_test_support::pdf::sample_pdf;
 use lcp_test_support::png::png_1x1;
 use lcp_test_support::raw_zip::{RawEntry, RawZip};
@@ -237,7 +237,134 @@ fn encrypt_refuses_existing_output_and_hostile_input() {
     assert_exit(&output, 2);
     let output = encrypt(&input, &protected, &key_file, &[&"--cover", &cover]);
     assert_exit(&output, 2);
+    let output = encrypt(&input, &protected, &key_file, &[&"--title", &"Mine"]);
+    assert_exit(&output, 2);
+    assert_eq!(
+        stderr(&output),
+        "lcp: --title: an EPUB takes its title from its package document\n"
+    );
     assert!(!protected.exists() && !key_file.exists());
+}
+
+#[test]
+fn encrypt_refuses_a_cover_that_is_no_regular_file_or_too_large() {
+    let dir = TempDir::new();
+    let input = dir.write("in.pdf", sample_pdf(1, None));
+    let (protected, key_file) = (dir.join("out.lcpdf"), dir.join("content.key"));
+    let large = dir.write("large.png", vec![0; (16 << 20) + 1]);
+    for (cover, message) in [
+        (
+            dir.path().to_path_buf(),
+            "lcp: the --cover file is not a regular file\n",
+        ),
+        (
+            large,
+            "lcp: the --cover file is larger than 16777216 bytes\n",
+        ),
+    ] {
+        let output = encrypt(
+            &input,
+            &protected,
+            &key_file,
+            &[&"--cover", &cover, &"--cover-type", &"png"],
+        );
+        assert_exit(&output, 1);
+        assert_eq!(stderr(&output), message);
+        assert!(!protected.exists() && !key_file.exists());
+    }
+}
+
+/// A summary that cannot be written leaves neither file, so that the same
+/// command can be run again.
+#[test]
+fn encrypt_with_a_closed_standard_output_leaves_no_file() {
+    use std::process::Stdio;
+
+    let dir = TempDir::new();
+    let input = dir.write("in.epub", EpubBuilder::epub3().build());
+    let (protected, key_file) = (dir.join("out.epub"), dir.join("content.key"));
+    let mut command = lcp();
+    command
+        .args(
+            [
+                &"encrypt" as &dyn AsRef<OsStr>,
+                &input,
+                &protected,
+                &"--key-out",
+                &key_file,
+            ]
+            .map(AsRef::as_ref),
+        )
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    assert_exit(&output, 1);
+    assert!(stderr(&output).starts_with("lcp: cannot write to standard output: "));
+    assert!(!protected.exists() && !key_file.exists());
+
+    let output = encrypt(&input, &protected, &key_file, &[]);
+    assert_exit(&output, 0);
+}
+
+/// Hostile archives are refused, and a name a terminal would act on is shown
+/// escaped.
+#[test]
+fn inspect_hostile_zip() {
+    let dir = TempDir::new();
+    let mimetype = || RawEntry::stored("mimetype", "application/epub+zip");
+    let cases = [
+        (
+            "traversal.epub",
+            vec![mimetype(), RawEntry::stored("../escape.txt", "x")],
+            "hostile input in entry 1: an unsafe entry name",
+        ),
+        (
+            "absolute.epub",
+            vec![mimetype(), RawEntry::stored("/etc/passwd", "x")],
+            "hostile input in entry 1: an unsafe entry name",
+        ),
+        (
+            "duplicate.epub",
+            vec![
+                mimetype(),
+                RawEntry::stored("a.txt", "x"),
+                RawEntry::stored("A.txt", "y"),
+            ],
+            "hostile input in entry 2: two entry names that are the same once normalised",
+        ),
+        (
+            "lying-size.epub",
+            vec![
+                mimetype(),
+                RawEntry {
+                    uncompressed_size: Some(u32::MAX),
+                    ..RawEntry::stored("big.txt", "x")
+                },
+            ],
+            "cannot read entry 1: not a readable ZIP archive or Deflate stream",
+        ),
+    ];
+    for (name, entries, message) in cases {
+        let zip = RawZip {
+            entries,
+            ..RawZip::default()
+        };
+        let output = run(&[&"inspect", &dir.write(name, zip.build())]);
+        assert_exit(&output, 1);
+        assert_eq!(stderr(&output), format!("lcp: {message}\n"), "{name}");
+    }
+
+    let named = EpubBuilder::epub3().entry("OEBPS/a\u{1b}[31m\u{202e}.txt", "x", Method::Stored);
+    let output = run(&[&"inspect", &dir.write("named.epub", named.build())]);
+    assert_exit(&output, 0);
+    assert_line(
+        &output,
+        r"entry: OEBPS/a\u{1b}[31m\u{202e}.txt: stored, 1 bytes, 1 compressed, clear",
+    );
+    assert!(!output.stdout.contains(&0x1b));
+    assert!(!stdout(&output).contains('\u{202e}'));
 }
 
 struct Licence {
@@ -455,7 +582,10 @@ fn verify_valid_tampered_and_revoked() {
     let key_file = write_secret(&dir, "short.key", short);
     let output = verify(&file, &root, &[&"--user-key-file", &key_file]);
     assert_exit(&output, 1);
-    assert!(stderr(&output).starts_with("lcp: --user-key-file"));
+    assert_eq!(
+        stderr(&output),
+        "lcp: --user-key-file: not a User Key of 64 hex digits or of 32 bytes in Base64\n"
+    );
     assert_holds_no(&output, short);
 
     #[cfg(unix)]
@@ -507,6 +637,12 @@ fn verify_valid_tampered_and_revoked() {
     let output = verify(&file, &file, &[]);
     assert_exit(&output, 1);
     assert!(stderr(&output).starts_with("lcp: root certificate 0 "));
+    let output = verify(&file, dir.path(), &[]);
+    assert_exit(&output, 1);
+    assert_eq!(
+        stderr(&output),
+        "lcp: a --root file is not a regular file\n"
+    );
     let output = run(&[&"verify", &file]);
     assert_exit(&output, 2);
 

@@ -12,6 +12,7 @@ use lcp_license::issue::IssueError;
 use lcp_license::lifecycle::{Interaction, Refusal};
 use lcp_protocol::problem::{LsdProblem, ProblemDetails};
 use lcp_store::error::{DatabaseFailure, StoreError};
+use lcp_store::files::FileStoreError;
 
 /// Why an operator's call failed.
 #[derive(Debug, thiserror::Error)]
@@ -58,13 +59,45 @@ pub enum AdminError {
     Unavailable {
         /// What: `database`, `files` or `signing`.
         what: &'static str,
+        /// The failure of the store, when one caused it.
+        #[source]
+        source: Option<Cause>,
     },
     /// The service failed (HTTP 500).
     #[error("an internal failure of the {what}")]
     Internal {
         /// What failed.
         what: &'static str,
+        /// The failure of the store, when one caused it.
+        #[source]
+        source: Option<Cause>,
     },
+}
+
+impl AdminError {
+    /// [`AdminError::Unavailable`] with no cause.
+    pub fn unavailable(what: &'static str) -> Self {
+        Self::Unavailable { what, source: None }
+    }
+
+    /// [`AdminError::Internal`] with no cause.
+    pub fn internal(what: &'static str) -> Self {
+        Self::Internal { what, source: None }
+    }
+}
+
+/// The failure of the store behind an [`AdminError::Unavailable`] or
+/// [`AdminError::Internal`]. Its messages are fixed text, as those of
+/// `lcp-store` are: none holds a licence id, a user value, a key or a path.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum Cause {
+    /// The database.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    /// The publication files.
+    #[error(transparent)]
+    Files(#[from] FileStoreError),
 }
 
 /// What an [`AdminError::NotFound`] names.
@@ -228,11 +261,17 @@ pub(crate) fn admin_from_store(error: StoreError) -> AdminError {
             reason: "out of range",
         },
         StoreError::Issue(error) => admin_from_issue(error),
-        StoreError::Database {
+        error @ StoreError::Database {
             kind: DatabaseFailure::Connection | DatabaseFailure::Timeout,
             ..
-        } => AdminError::Unavailable { what: "database" },
-        _ => AdminError::Internal { what: "database" },
+        } => AdminError::Unavailable {
+            what: "database",
+            source: Some(error.into()),
+        },
+        error => AdminError::Internal {
+            what: "database",
+            source: Some(error.into()),
+        },
     }
 }
 
@@ -258,9 +297,7 @@ fn admin_from_issue(error: IssueError) -> AdminError {
         IssueError::RenewPeriodNotWholeSeconds => {
             invalid("renewal.period_days", "must be a whole number of seconds")
         }
-        _ => AdminError::Internal {
-            what: "licence issue",
-        },
+        _ => AdminError::internal("licence issue"),
     }
 }
 
@@ -351,12 +388,21 @@ mod tests {
                 kind: DatabaseFailure::Timeout,
                 code: None
             }),
-            AdminError::Unavailable { what: "database" }
+            AdminError::Unavailable {
+                what: "database",
+                ..
+            }
         ));
         assert!(matches!(
             admin_from_store(StoreError::SchemaNotCurrent),
             AdminError::Internal { .. }
         ));
+        let error = admin_from_store(StoreError::SchemaNotCurrent);
+        assert_eq!(error.to_string(), "an internal failure of the database");
+        assert_eq!(
+            std::error::Error::source(&error).map(ToString::to_string),
+            Some(StoreError::SchemaNotCurrent.to_string())
+        );
     }
 
     #[test]

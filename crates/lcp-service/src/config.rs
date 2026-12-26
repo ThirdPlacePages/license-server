@@ -186,6 +186,17 @@ pub enum ConfigWarning {
     AdminNotLoopback,
 }
 
+impl fmt::Display for ConfigWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InsecureBaseUrl => {
+                "service.public_base_url is an http URL: the Status Document should be served over https"
+            }
+            Self::AdminNotLoopback => "server.admin_address is not a loopback address",
+        })
+    }
+}
+
 /// Why the settings or a file they name were refused.
 ///
 /// No variant holds a value of a setting, a path or the content of a file.

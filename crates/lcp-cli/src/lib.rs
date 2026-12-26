@@ -57,12 +57,16 @@ pub(crate) enum Failure {
         #[source]
         source: io::Error,
     },
-    #[error("{option}")]
-    Key {
-        option: &'static str,
+    #[error("{what} is incomplete and cannot be removed: it is left behind")]
+    Remove {
+        what: &'static str,
         #[source]
-        source: CryptoError,
+        source: io::Error,
     },
+    #[error("{what} is not a regular file")]
+    NotAFile { what: &'static str },
+    #[error("{what} is larger than {limit} bytes")]
+    TooLarge { what: &'static str, limit: u64 },
     #[error("{0} is not valid Unicode")]
     Variable(String),
     #[error(transparent)]
@@ -139,5 +143,22 @@ fn fail(failure: &Failure) -> ExitCode {
     match failure {
         Failure::Usage(_) => ExitCode::from(USAGE_EXIT_CODE),
         _ => ExitCode::FAILURE,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_removal_names_the_file_left_behind() {
+        let failure = Failure::Remove {
+            what: "the --key-out file",
+            source: io::Error::other("denied"),
+        };
+        assert_eq!(
+            failure.to_string(),
+            "the --key-out file is incomplete and cannot be removed: it is left behind"
+        );
     }
 }

@@ -53,20 +53,22 @@ enum AdminFailure {
     Open(OpenError),
     #[error("the database is not at the current schema: run `lcp db migrate`")]
     NotMigrated,
-    #[error("the SQLite database file cannot be opened: `lcp db migrate` creates it")]
-    NoDatabaseFile,
+    #[error(
+        "the SQLite database file cannot be opened; when it does not exist, `lcp db migrate` creates it"
+    )]
+    NoDatabaseFile(#[source] OpenError),
     #[error("the database cannot be migrated")]
     Migrate(#[source] StoreError),
 }
 
 impl From<OpenError> for AdminFailure {
     fn from(error: OpenError) -> Self {
-        match error {
+        match &error {
             OpenError::Start(StartError::Store(StoreError::SchemaNotCurrent)) => Self::NotMigrated,
             OpenError::Start(StartError::Store(StoreError::Database {
                 code: Some(code), ..
-            })) if code == SQLITE_CANNOT_OPEN => Self::NoDatabaseFile,
-            other => Self::Open(other),
+            })) if code == SQLITE_CANNOT_OPEN => Self::NoDatabaseFile(error),
+            _ => Self::Open(error),
         }
     }
 }
@@ -151,7 +153,13 @@ async fn execute(
                 })
                 .await
         }
-        _ => Err(Failure::Refused("this command does not use the database").into()),
+        Command::Encrypt(_)
+        | Command::Inspect { .. }
+        | Command::Verify(_)
+        | Command::Key(_)
+        | Command::Token(_) => {
+            Err(Failure::Refused("this command does not use the database").into())
+        }
     }
 }
 
@@ -301,8 +309,8 @@ async fn license(session: Session, command: LicenseCommand) -> Result<(), AdminF
                                 record.publication_id,
                                 record.issued,
                                 or_dash(record.rights.end),
-                                or_dash(record.user.id.as_deref()),
-                                or_dash(record.reference.as_deref()),
+                                quoted(record.user.id.as_deref()),
+                                quoted(record.reference.as_deref()),
                             ),
                         )?;
                     }
@@ -331,8 +339,8 @@ async fn license(session: Session, command: LicenseCommand) -> Result<(), AdminF
                             "device",
                             format_args!(
                                 "id={} name={} first registered={}",
-                                device.id.as_str(),
-                                device.name.as_str(),
+                                quoted(Some(device.id.as_str())),
+                                quoted(Some(device.name.as_str())),
                                 device.first_registered
                             ),
                         )?;
@@ -468,9 +476,14 @@ impl DocumentOut {
     fn create(path: Option<PathBuf>) -> Result<Self, Failure> {
         let file = path
             .map(|path| {
-                OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
+                let mut options = OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                options
                     .open(&path)
                     .map(|file| (file, path))
                     .map_err(|source| Failure::Create { what: OUT, source })
@@ -500,10 +513,7 @@ impl DocumentOut {
         if let Some((file, path)) = self.file {
             drop(file);
             if let Err(source) = fs::remove_file(path) {
-                output::error(&Failure::Write {
-                    what: "an incomplete --out file, which is left behind,",
-                    source,
-                });
+                output::error(&Failure::Remove { what: OUT, source });
             }
         }
     }
@@ -583,6 +593,26 @@ fn or_dash(value: Option<impl ToString>) -> String {
     value.map_or_else(|| "-".to_owned(), |value| value.to_string())
 }
 
+/// Free text in a `key=value` line: in double quotes, with `"` and `\\`
+/// escaped, so that a space or an `=` in it is not read as another pair.
+fn quoted(value: Option<&str>) -> String {
+    value.map_or_else(
+        || "-".to_owned(),
+        |value| {
+            let mut quoted = String::with_capacity(value.len() + 2);
+            quoted.push('"');
+            for character in value.chars() {
+                if matches!(character, '"' | '\\') {
+                    quoted.push('\\');
+                }
+                quoted.push(character);
+            }
+            quoted.push('"');
+            quoted
+        },
+    )
+}
+
 fn kind_name(kind: LicenseKind) -> &'static str {
     match kind {
         LicenseKind::Purchase => "purchase",
@@ -611,8 +641,8 @@ fn print_publication_line(record: &PublicationRecord) -> io::Result<()> {
             record.kind.as_str(),
             record.created_at,
             or_dash(record.withdrawn_at),
-            or_dash(record.reference.as_deref()),
-            or_dash(record.title.as_deref()),
+            quoted(record.reference.as_deref()),
+            quoted(record.title.as_deref()),
         ),
     )
 }
@@ -648,13 +678,21 @@ fn print_license(view: &LicenseView) -> io::Result<()> {
         output::line("renewal.period_days", terms.renew_period.whole_days())?;
     }
     output::line("user id", or_dash(record.user.id.as_deref()))?;
-    let encrypted: Vec<&str> = [("email", &record.user.email), ("name", &record.user.name)]
-        .into_iter()
-        .filter(|(_, state)| matches!(state, Some(FieldState::Encrypted)))
-        .map(|(field, _)| field)
-        .collect();
-    let encrypted = (!encrypted.is_empty()).then(|| encrypted.join(", "));
-    output::line("encrypted user fields", or_dash(encrypted))?;
+    let fields = [("email", &record.user.email), ("name", &record.user.name)];
+    let named = |encrypted: bool| {
+        let names: Vec<&str> = fields
+            .iter()
+            .filter(|(_, state)| match state {
+                Some(FieldState::Encrypted) => encrypted,
+                Some(FieldState::Clear(_)) => !encrypted,
+                None => false,
+            })
+            .map(|(field, _)| *field)
+            .collect();
+        (!names.is_empty()).then(|| names.join(", "))
+    };
+    output::line("encrypted user fields", or_dash(named(true)))?;
+    output::line("clear user fields", or_dash(named(false)))?;
     output::line("devices", view.state.devices.len())?;
     output::line(
         "certificate sha256",

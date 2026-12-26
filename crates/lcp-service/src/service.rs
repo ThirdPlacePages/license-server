@@ -293,6 +293,5 @@ impl Service {
 
 /// Now, as the service records it.
 pub(crate) fn now() -> Result<Timestamp, AdminError> {
-    Timestamp::from_datetime(OffsetDateTime::now_utc())
-        .map_err(|_| AdminError::Internal { what: "clock" })
+    Timestamp::from_datetime(OffsetDateTime::now_utc()).map_err(|_| AdminError::internal("clock"))
 }

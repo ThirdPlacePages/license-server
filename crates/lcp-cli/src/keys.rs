@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use lcp_crypto::secret::UserKey;
 use lcp_crypto::signing::SigningCredential;
 use lcp_service::auth;
-use lcp_service::config::{self, Config, ConfigWarning};
+use lcp_service::config::{self, Config};
 use time::OffsetDateTime;
 
 use crate::{Failure, output};
@@ -44,17 +44,18 @@ fn environment() -> Result<Vec<(String, String)>, Failure> {
 /// (record 0012), in a file only its owner can use.
 pub(crate) fn read_user_key(path: &Path) -> Result<UserKey, Failure> {
     let contents = config::read_secret_file(path, "--user-key-file")?;
-    let text = std::str::from_utf8(contents.trim_ascii())
-        .map_err(|_| Failure::Refused("--user-key-file: not a User Key in hex or Base64"))?;
+    let refused = Failure::Refused(
+        "--user-key-file: not a User Key of 64 hex digits or of 32 bytes in Base64",
+    );
+    let Ok(text) = std::str::from_utf8(contents.trim_ascii()) else {
+        return Err(refused);
+    };
     let key = if text.len() == HEX_KEY_LENGTH {
         UserKey::from_hex(text)
     } else {
         UserKey::from_base64(text)
     };
-    key.map_err(|source| Failure::Key {
-        option: "--user-key-file",
-        source,
-    })
+    key.map_err(|_| refused)
 }
 
 /// Loads the keys and credentials as the server does at its start, and shows
@@ -84,7 +85,7 @@ pub(crate) fn check(argument: Option<PathBuf>) -> Result<(), Failure> {
         print_credential(state, credential, now)?;
     }
     for warning in &config.warnings {
-        output::line("warning", describe(*warning))?;
+        output::line("warning", warning)?;
     }
     Ok(())
 }
@@ -104,19 +105,6 @@ fn print_credential(
         output::line("  days left", (credential.not_after() - now).whole_days())?;
     }
     output::line("  key bits", credential.key_bits())
-}
-
-fn describe(warning: ConfigWarning) -> String {
-    match warning {
-        ConfigWarning::InsecureBaseUrl => {
-            "service.public_base_url is an http URL: serve the Status Document over https"
-                .to_owned()
-        }
-        ConfigWarning::AdminNotLoopback => {
-            "server.admin_address is not a loopback address".to_owned()
-        }
-        other => format!("{other:?}"),
-    }
 }
 
 /// Prints a new admin token once, and the hash that goes into the settings

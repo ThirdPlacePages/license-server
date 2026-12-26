@@ -718,7 +718,7 @@ async fn list_licenses(
         Err(error) => return admin_problem(error),
     };
     let Ok(at) = Timestamp::from_datetime(OffsetDateTime::now_utc()) else {
-        return admin_problem(AdminError::Internal { what: "clock" });
+        return admin_problem(AdminError::internal("clock"));
     };
     let full = u32::try_from(summaries.len()).is_ok_and(|length| length == limit);
     let next = full
@@ -796,9 +796,7 @@ async fn license_status(
         Err(error) => return admin_problem(error),
     };
     let Ok(status_document) = serde_json::from_slice(&status.status.bytes) else {
-        return admin_problem(AdminError::Internal {
-            what: "status document",
-        });
+        return admin_problem(AdminError::internal("status document"));
     };
     let devices = status
         .devices
