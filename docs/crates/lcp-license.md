@@ -140,7 +140,40 @@ A `Refusal` gives its HTTP status and its Problem Details body:
 
 ## Transitions
 
-Filled when built.
+`transition` has one function per action of [record 0014](../decisions/0014-status-lifecycle.md#transitions-od-44-to-od-51). Each takes the record and the current time, decides on the status at that time (`status_at`), leaves the record as it was and returns a `Transition`, or the `Refusal`. The caller reads the record, and for a registration the `Registrations`, while it holds the licence's lock, and writes what the transition says ([records 0015](../decisions/0015-api-access-and-privacy.md) and [0021](../decisions/0021-lifecycle-details.md)).
+
+| Function | Inputs beside the record and the time |
+|---|---|
+| `register` | the device's `id` and `name`, `Registrations` (how many devices are registered, whether this one is), `Policy` (the cap) |
+| `renew` | `RenewRequest`: the `end` asked for, the `Client`, and `beyond_maximum` for the provider |
+| `return_license` | the `Client` |
+| `revoke`, `cancel` | none |
+
+| Status | `register` | `renew` | `return_license` | `revoke` | `cancel` |
+|---|---|---|---|---|---|
+| `ready` | `active` | loan: new end, stays `ready` | loan: `cancelled` | `cancelled` | `cancelled` |
+| `active` | stays `active` | loan: new end | loan: `returned` | `revoked` | 409 |
+| `expired` | `registration` | `renew` | `return/expired` | 409 | 409 |
+| `returned`, `cancelled` | `registration` | `renew` | `return/already` | 409 | 409 |
+| `revoked` | `registration` | `renew` | `return` | success, no change | 409 |
+
+A purchase is refused `renew` and `return_license` with `renew` and `return`, whatever its status. A registration of a new device when `max_devices` are registered is refused with `registration`; a known device still registers.
+
+| Accepted action | `status_updated`, `version` | `updated` | `rights.end` | `ended_at` | Event | New device |
+|---|---|---|---|---|---|---|
+| Register, new device | move | | | | `register`, with `id` and `name` | yes |
+| Register, known device | move | | | | none | no |
+| Renew | move | moves | the new end | | `renew`, with what the client sent | no |
+| Return | move | moves | now | now | `return`, with what the client sent | no |
+| Revoke, cancel | move | moves | now, on a purchase too | now | `revoke` or `cancel`, with no client | no |
+
+`version` rises by one. A timestamp that moves becomes the later of now and one second after its previous value (for `updated`, after `issued` while it is absent), so that it grows also within one second or under a clock set back. The end, `ended_at` and the event's time are now. `rights.start` never changes.
+
+`changed` is false only for the revocation of a `revoked` licence: there is nothing to write.
+
+**Renewal.** Without `end`, the new end is the current end plus the loan's period; with `end`, it must be after both now and the current end (`renew/date`). Either is capped at the maximum end, and a loan already at it is refused with `renew`. With `beyond_maximum` there is no cap and no such refusal, the maximum is raised to a new end past it, and a period that leaves the year 9999 is refused with `renew`. A loan without an end, which `issue` never makes, is refused with `server`.
+
+**Tests.** Every cell of the table for a loan in each stage, from record 0014; the fields each action changes; the device cap; the renewal rules up to and past the maximum; purchases; several changes within one second and under a clock set back; and `Debug` without ids or device values.
 
 ## Interaction values
 
