@@ -10,7 +10,7 @@ Tasks `crypto-publication` and `licensing` are merged into `main` (ce385d1, e21a
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
 | 01 | lifecycle-model | - | - | planned | writes record 0021 |
-| 02 | test-postgres | - | - | planned | new test dependencies; runs Docker |
+| 02 | test-postgres | - | f4104ac | landed | 3 container tests and builders green with and without the feature. New test dependencies. |
 | 03 | store-foundation | 01, 02 | - | planned | the task's only migration; new dependency `sqlx`; runs Docker |
 | 04 | lifecycle-transitions | 01 | - | planned | |
 | 05 | interaction-values | 01 | - | planned | makes `lcp_protocol::timestamp::parse_rfc3339` public |
