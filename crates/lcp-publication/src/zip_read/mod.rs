@@ -7,7 +7,9 @@
 //! and checking sizes and CRC-32 against the central directory.
 
 use std::collections::HashMap;
+use std::hash::{BuildHasher, Hasher as _, RandomState};
 use std::io::{self, Read, Seek, SeekFrom};
+use std::iter;
 use std::sync::{Arc, Mutex};
 
 use crc32fast::Hasher;
@@ -39,6 +41,7 @@ const LOCATOR_LENGTH: usize = 20;
 const ZIP64_END_LENGTH: usize = 56;
 /// APPNOTE §4.3.14: the signature and size fields the record size leaves out.
 const ZIP64_END_OVERHEAD: u64 = 12;
+const ZIP64_END_MIN_RECORD_SIZE: u64 = 44;
 /// APPNOTE §4.3.12: a central directory header without its variable fields.
 const CENTRAL_LENGTH: usize = 46;
 /// The longest central directory header: three variable fields of 65 535.
@@ -63,9 +66,9 @@ const EXTRA_UNIX: u16 = 0x000d;
 const EXTRA_UNICODE_PATH: u16 = 0x7075;
 const EXTRA_UNICODE_COMMENT: u16 = 0x6375;
 
-/// APPNOTE §4.4.2.2: the hosts (UNIX, OS X) whose external attributes hold a
-/// Unix mode in their high two bytes.
-const HOSTS_WITH_UNIX_MODE: [u16; 2] = [3, 19];
+const UNIX_FIXED_LENGTH: usize = 12;
+const MAX_SEGMENT_BYTES: usize = 255;
+const EMPTY_DEFLATE_LENGTH: u64 = 2;
 const FILE_TYPE_MASK: u32 = 0o170_000;
 const FILE_TYPE_REGULAR: u32 = 0o100_000;
 const FILE_TYPE_DIRECTORY: u32 = 0o040_000;
@@ -110,13 +113,95 @@ pub(crate) fn caseless_key(name: &str) -> String {
         .collect()
 }
 
+struct NameIndex {
+    sorted: Vec<usize>,
+    hashed: HashMap<u64, Vec<usize>>,
+    state: RandomState,
+}
+
+impl NameIndex {
+    fn new(scanned: &[Scanned]) -> Result<Self, PublicationError> {
+        let name = |index: usize| scanned.get(index).map(|entry| entry.name.as_str());
+        let mut names = Self {
+            sorted: (0..scanned.len()).collect(),
+            hashed: HashMap::new(),
+            state: RandomState::new(),
+        };
+        names.sorted.sort_unstable_by_key(|&index| name(index));
+        for (index, entry) in scanned.iter().enumerate() {
+            let key = caseless_key(&entry.name);
+            let hash = names.hash(&key);
+            if names.lookup(hash, &key, name).is_some() {
+                return Err(hostile(Hostile::DuplicateEntryName, Some(index)));
+            }
+            names.hashed.entry(hash).or_default().push(index);
+        }
+        for (index, entry) in scanned.iter().enumerate() {
+            let key = caseless_key(&entry.name);
+            let under_a_file = names.prefix_hashes(&key).any(|(prefix, hash)| {
+                prefix.len() < key.len() && names.lookup(hash, prefix, name).is_some()
+            });
+            if under_a_file {
+                return Err(hostile(Hostile::DuplicateEntryName, Some(index)));
+            }
+        }
+        Ok(names)
+    }
+
+    fn find<'a>(&self, wanted: &str, name: impl Fn(usize) -> Option<&'a str>) -> Option<usize> {
+        let at = self
+            .sorted
+            .binary_search_by(|&index| name(index).cmp(&Some(wanted)))
+            .ok()?;
+        self.sorted.get(at).copied()
+    }
+
+    fn find_caseless<'a>(
+        &self,
+        wanted: &str,
+        name: impl Fn(usize) -> Option<&'a str>,
+    ) -> Option<usize> {
+        let key = caseless_key(wanted);
+        self.lookup(self.hash(&key), &key, name)
+    }
+
+    fn lookup<'a>(
+        &self,
+        hash: u64,
+        key: &str,
+        name: impl Fn(usize) -> Option<&'a str>,
+    ) -> Option<usize> {
+        self.hashed
+            .get(&hash)?
+            .iter()
+            .copied()
+            .find(|&index| name(index).is_some_and(|name| caseless_key(name) == key))
+    }
+
+    fn hash(&self, key: &str) -> u64 {
+        self.prefix_hashes(key).last().map_or(0, |(_, hash)| hash)
+    }
+
+    fn prefix_hashes<'a>(&self, key: &'a str) -> impl Iterator<Item = (&'a str, u64)> {
+        let mut hasher = self.state.build_hasher();
+        let mut start = 0;
+        key.match_indices('/')
+            .map(|(at, _)| at)
+            .chain(iter::once(key.len()))
+            .map(move |end| {
+                hasher.write(key.as_bytes().get(start..end).unwrap_or_default());
+                start = end;
+                (key.get(..end).unwrap_or(key), hasher.finish())
+            })
+    }
+}
+
 /// A ZIP archive that passed every hostile-input check, whose entries are read
 /// within [`Limits`].
 pub(crate) struct SafeArchive<R: Read + Seek> {
     archive: ZipArchive<Tracked<R>>,
     entries: Vec<EntryInfo>,
-    by_name: HashMap<String, usize>,
-    by_key: HashMap<String, usize>,
+    names: NameIndex,
     limits: Limits,
     total_inflated: u64,
     slot: ErrorSlot,
@@ -156,16 +241,7 @@ impl<R: Read + Seek> SafeArchive<R> {
 
         check_coverage(&mut input, &scanned, directory.offset, &slot)?;
 
-        let mut by_name = HashMap::new();
-        let mut by_key = HashMap::new();
-        for (index, entry) in scanned.iter().enumerate() {
-            if by_name.insert(entry.name.clone(), index).is_some()
-                || by_key.insert(caseless_key(&entry.name), index).is_some()
-            {
-                return Err(hostile(Hostile::DuplicateEntryName, Some(index)));
-            }
-        }
-
+        let names = NameIndex::new(&scanned)?;
         let archive = open_with_zip(input, &mut scanned, &slot)?;
         let entries = scanned
             .into_iter()
@@ -185,8 +261,7 @@ impl<R: Read + Seek> SafeArchive<R> {
         Ok(Self {
             archive,
             entries,
-            by_name,
-            by_key,
+            names,
             limits: *limits,
             total_inflated: 0,
             slot,
@@ -200,15 +275,19 @@ impl<R: Read + Seek> SafeArchive<R> {
 
     /// The entry named exactly `name`.
     pub fn find(&self, name: &str) -> Option<&EntryInfo> {
-        self.by_name.get(name).and_then(|&i| self.entries.get(i))
+        let index = self.names.find(name, |i| self.name_of(i))?;
+        self.entries.get(index)
     }
 
     /// The entry whose name equals `name` after canonical normalisation and
     /// full case folding ([`caseless_key`]).
     pub fn find_caseless(&self, name: &str) -> Option<&EntryInfo> {
-        self.by_key
-            .get(&caseless_key(name))
-            .and_then(|&i| self.entries.get(i))
+        let index = self.names.find_caseless(name, |i| self.name_of(i))?;
+        self.entries.get(index)
+    }
+
+    fn name_of(&self, index: usize) -> Option<&str> {
+        self.entries.get(index).map(|entry| entry.name.as_str())
     }
 
     /// A reader of the inflated bytes of entry `index`, within the limits.
@@ -221,6 +300,7 @@ impl<R: Read + Seek> SafeArchive<R> {
             slot,
             ..
         } = self;
+        slot.clear();
         let entry = entries.get(index).ok_or_else(no_such_entry)?;
         let raw = archive
             .by_index_raw(index)
@@ -355,7 +435,11 @@ impl<R: Read + Seek> EntryReader<'_, R> {
     }
 
     fn finish(&self) -> Result<(), Failure> {
-        if self.read != self.declared_size {
+        let bytes_left = match &self.source {
+            Source::Stored(_) => false,
+            Source::Deflated(decoder) => decoder.total_in() != self.compressed_size,
+        };
+        if bytes_left || self.read != self.declared_size {
             return Err(Failure::Hostile(Hostile::SizeMismatch));
         }
         if self.hasher.clone().finalize() != self.crc32 {
@@ -412,6 +496,10 @@ impl ErrorSlot {
 
     fn take_io(&self) -> Option<io::Error> {
         self.0.lock().ok().and_then(|mut slot| slot.take())
+    }
+
+    fn clear(&self) {
+        drop(self.take_io());
     }
 
     fn taken(&self) -> Option<PublicationError> {
@@ -578,6 +666,9 @@ fn read_end_records<R: Read + Seek>(
             let field32 = |offset| u32_at(&zip64, offset).ok_or_else(|| not_zip(None));
             let field64 = |offset| u64_at(&zip64, offset).ok_or_else(|| not_zip(None));
             let record_size = field64(4)?;
+            if record_size < ZIP64_END_MIN_RECORD_SIZE {
+                return Err(not_zip(None));
+            }
             if zip64_offset
                 .checked_add(ZIP64_END_OVERHEAD)
                 .and_then(|end| end.checked_add(record_size))
@@ -636,7 +727,6 @@ fn read_end_records<R: Read + Seek>(
 /// The values of a central directory header, with the ZIP64 extended
 /// information (APPNOTE §4.5.3) in place of saturated fields.
 struct Central {
-    version_made_by: u16,
     version_needed: u16,
     flags: u16,
     method: u16,
@@ -680,12 +770,8 @@ fn read_central<R: Read + Seek>(
         .saturating_add(u64::from(name_length))
         .saturating_add(u64::from(extra_length))
         .saturating_add(u64::from(comment_length));
-    if end > at.saturating_add(MAX_CENTRAL_LENGTH) {
-        return Err(malformed());
-    }
 
     let mut central = Central {
-        version_made_by: f16(4)?,
         version_needed: f16(6)?,
         flags: f16(8)?,
         method: f16(10)?,
@@ -805,11 +891,13 @@ fn check_entry<R: Read + Seek>(
     {
         return Err(hostile(Hostile::VersionNeeded, Some(index)));
     }
-    let host = central.version_made_by >> 8;
     let file_type = (central.external_attributes >> 16) & FILE_TYPE_MASK;
-    let unix_link = HOSTS_WITH_UNIX_MODE.contains(&host)
-        && ![0, FILE_TYPE_REGULAR, FILE_TYPE_DIRECTORY].contains(&file_type);
-    if unix_link || has(EXTRA_UNIX) {
+    let special_file = ![0, FILE_TYPE_REGULAR, FILE_TYPE_DIRECTORY].contains(&file_type);
+    let link_data = central_ids
+        .iter()
+        .chain(&local_ids)
+        .any(|&(id, data)| id == EXTRA_UNIX && data.len() > UNIX_FIXED_LENGTH);
+    if special_file || link_data {
         return Err(hostile(Hostile::LinkEntry, Some(index)));
     }
     if central.size > limits.max_entry_bytes {
@@ -823,6 +911,10 @@ fn check_entry<R: Read + Seek>(
     }
     if method == EntryMethod::Stored && central.compressed_size != central.size {
         return Err(hostile(Hostile::SizeMismatch, Some(index)));
+    }
+    if name.ends_with('/') && (central.size != 0 || central.compressed_size > EMPTY_DEFLATE_LENGTH)
+    {
+        return Err(hostile(Hostile::DataOutsideEntries, Some(index)));
     }
 
     let scanned = Scanned {
@@ -945,6 +1037,7 @@ fn open_with_zip<R: Read + Seek>(
     if archive.has_duplicate_names() {
         return Err(hostile(Hostile::DuplicateEntryName, None));
     }
+    slot.clear();
     if archive.validate_header_consistency().is_err() {
         return Err(slot
             .taken()
@@ -953,6 +1046,7 @@ fn open_with_zip<R: Read + Seek>(
     if archive.len() != scanned.len() {
         return Err(hostile(Hostile::InconsistentHeaders, None));
     }
+    slot.clear();
     for (index, ours) in scanned.iter_mut().enumerate() {
         let entry = archive
             .by_index_raw(index)
@@ -975,8 +1069,9 @@ fn open_with_zip<R: Read + Seek>(
 }
 
 /// APPNOTE §4.4.17 and OCF §3.4: a relative path with forward slashes, no
-/// drive letter, backslash or NUL, and no `.`, `..` or empty segment except
-/// the trailing `/` of a directory.
+/// drive letter, backslash or NUL, no `.`, `..` or empty segment except the
+/// trailing `/` of a directory, and no segment longer than
+/// [`MAX_SEGMENT_BYTES`].
 fn safe_name(name: &str) -> bool {
     if name.is_empty() || name.starts_with('/') || name.contains(['\\', '\0']) {
         return false;
@@ -995,7 +1090,7 @@ fn safe_name(name: &str) -> bool {
         .all(|(i, segment)| match *segment {
             "." | ".." => false,
             "" => i == last,
-            _ => true,
+            _ => segment.len() <= MAX_SEGMENT_BYTES,
         })
 }
 

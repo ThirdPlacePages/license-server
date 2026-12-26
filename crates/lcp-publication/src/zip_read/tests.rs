@@ -143,6 +143,48 @@ fn refuses_unsafe_names() {
 }
 
 #[test]
+fn limits_segment_length() {
+    let longest = "a".repeat(255);
+    let accepted = zip_of(vec![
+        RawEntry::stored(&longest, b"x"),
+        RawEntry::stored(format!("{}/{longest}", "b".repeat(255)), b"x"),
+        RawEntry::stored(format!("{}a", "\u{e9}".repeat(127)), b"x"),
+    ]);
+    assert!(open(accepted).is_ok());
+
+    for name in [
+        "a".repeat(256),
+        format!("d/{}", "a".repeat(256)),
+        format!("{}/x", "a".repeat(256)),
+        format!("{}/", "a".repeat(256)),
+        "\u{e9}".repeat(128),
+    ] {
+        let bytes = zip_of(vec![RawEntry::stored(name, b"")]);
+        assert_refused(open(bytes), h(Hostile::EntryName, Some(0)));
+    }
+}
+
+#[test]
+fn finds_names_exactly_and_caselessly() {
+    let archive = open(zip_of(vec![
+        RawEntry::stored("b/C.xhtml", b"1"),
+        RawEntry::stored("a", b"2"),
+        RawEntry::stored("\u{e9}", b"3"),
+    ]))
+    .unwrap();
+    for (index, name) in ["b/C.xhtml", "a", "\u{e9}"].into_iter().enumerate() {
+        assert_eq!(archive.find(name).unwrap().index, index);
+        assert_eq!(archive.find_caseless(name).unwrap().index, index);
+    }
+    assert!(archive.find("b/c.xhtml").is_none());
+    assert_eq!(archive.find_caseless("B/c.XHTML").unwrap().index, 0);
+    assert!(archive.find("e\u{301}").is_none());
+    assert_eq!(archive.find_caseless("e\u{301}").unwrap().index, 2);
+    assert!(archive.find_caseless("b").is_none());
+    assert!(archive.find_caseless("b/").is_none());
+}
+
+#[test]
 fn refuses_non_utf8_names() {
     for flags in [0, 1 << 11] {
         let mut entry = RawEntry::stored([0xff, 0x41], b"x");
@@ -205,6 +247,60 @@ fn refuses_duplicates() {
         ]);
         assert_refused(open(bytes), h(Hostile::DuplicateEntryName, Some(1)));
     }
+}
+
+#[test]
+fn refuses_a_name_that_is_a_file_and_a_directory() {
+    let stored = |names: &[&str]| {
+        zip_of(
+            names
+                .iter()
+                .map(|name| RawEntry::stored(name, b""))
+                .collect(),
+        )
+    };
+    for (names, at) in [
+        (&["a", "a/"][..], 1),
+        (&["a/", "a"], 0),
+        (&["a", "a/b"], 1),
+        (&["a/b", "a"], 0),
+        (&["A", "a/b"], 1),
+        (&["x/\u{e9}", "x/e\u{301}/y"], 1),
+        (&["a/b", "a!", "a/b/c/d"], 2),
+    ] {
+        assert_refused(
+            open(stored(names)),
+            h(Hostile::DuplicateEntryName, Some(at)),
+        );
+    }
+    assert!(
+        open(stored(&[
+            "a/", "a/b", "a.b", "ab/", "b/a", "c/d/e", "c/d/f"
+        ]))
+        .is_ok()
+    );
+}
+
+#[test]
+fn refuses_directories_holding_data() {
+    let mut disguised = RawEntry::deflated("d/", b"hidden");
+    disguised.uncompressed_size = Some(0);
+    for entry in [
+        RawEntry::stored("d/", b"12345"),
+        RawEntry::deflated("d/", b"hidden"),
+        disguised,
+    ] {
+        assert_refused(
+            open(zip_of(vec![entry])),
+            h(Hostile::DataOutsideEntries, Some(0)),
+        );
+    }
+
+    let mut empty = RawEntry::deflated("d/", b"");
+    assert_eq!(empty.data, [3, 0]);
+    empty.flags |= FLAG_DESCRIPTOR;
+    empty.data_descriptor = descriptor(0, 2, 0, true);
+    assert!(open(zip_of(vec![empty])).unwrap().entries()[0].is_dir);
 }
 
 #[test]
@@ -395,13 +491,35 @@ fn refuses_links() {
     link.external_attributes = unix_mode(0o120_777);
     assert_refused(open(zip_of(vec![link])), h(Hostile::LinkEntry, Some(0)));
 
-    let unix_field = extra(EXTRA_UNIX, &[0; 12]);
-    let mut central = RawEntry::stored("a.txt", b"x");
-    central.central_extra = unix_field.clone();
-    assert_refused(open(zip_of(vec![central])), h(Hostile::LinkEntry, Some(0)));
-    let mut local = RawEntry::stored("a.txt", b"x");
-    local.local_extra = unix_field;
-    assert_refused(open(zip_of(vec![local])), h(Hostile::LinkEntry, Some(0)));
+    for (version_made_by, external_attributes) in [
+        (0x0014, unix_mode(0o120_777) | 0x8020),
+        (0x0a3f, unix_mode(0o120_777)),
+        (0x0014, unix_mode(0o010_644)),
+        (0x031e, unix_mode(0o020_644)),
+        (0x031e, unix_mode(0o060_644)),
+        (0x031e, unix_mode(0o140_755)),
+    ] {
+        let mut special = RawEntry::stored("link", b"target");
+        special.version_made_by = version_made_by;
+        special.external_attributes = external_attributes;
+        assert_refused(open(zip_of(vec![special])), h(Hostile::LinkEntry, Some(0)));
+    }
+
+    for (length, refused) in [(12, false), (13, true)] {
+        let unix_field = extra(EXTRA_UNIX, &vec![0; length]);
+        let mut central = RawEntry::stored("a.txt", b"x");
+        central.central_extra = unix_field.clone();
+        let mut local = RawEntry::stored("a.txt", b"x");
+        local.local_extra = unix_field;
+        for entry in [central, local] {
+            let result = open(zip_of(vec![entry]));
+            if refused {
+                assert_refused(result, h(Hostile::LinkEntry, Some(0)));
+            } else {
+                assert!(result.is_ok());
+            }
+        }
+    }
 
     let mut file = RawEntry::stored("a.txt", b"x");
     file.version_made_by = 0x031E;
@@ -660,20 +778,250 @@ fn refuses_false_sizes() {
     assert_refused(open(zip_of(vec![long])), h(Hostile::SizeMismatch, Some(0)));
 }
 
-#[test]
-fn refuses_non_zip() {
+fn noise(length: usize) -> Vec<u8> {
     let mut state = 0x2545_f491_4f6c_dd1d_u64;
-    let random: Vec<u8> = (0..100)
+    (0..length)
         .map(|_| {
             state ^= state << 13;
             state ^= state >> 7;
             state ^= state << 17;
             state.to_le_bytes()[0]
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn refuses_bytes_after_the_deflate_stream() {
+    for plain in [
+        Vec::new(),
+        b"x".to_vec(),
+        b"hidden ".repeat(20),
+        vec![0; 100_000],
+        noise(100_000),
+    ] {
+        let exact = RawEntry::deflated("a.txt", &plain);
+        let mut archive = open(zip_of(vec![exact.clone()])).unwrap();
+        assert_eq!(read_entry(&mut archive, 0).unwrap(), plain);
+        for left in (1..=9).chain([40_000]) {
+            let mut entry = exact.clone();
+            entry.data.extend(noise(left));
+            let mut archive = open(zip_of(vec![entry])).unwrap();
+            assert_refused(
+                read_entry(&mut archive, 0),
+                h(Hostile::SizeMismatch, Some(0)),
+            );
+            assert_refused(archive.read_document(0), h(Hostile::SizeMismatch, Some(0)));
+        }
+    }
+}
+
+#[test]
+fn drops_a_stale_caller_error() {
+    let mut corrupt = RawEntry::deflated("a.txt", b"some text");
+    corrupt.data = vec![0xff; corrupt.data.len()];
+    let mut archive = open(zip_of(vec![corrupt])).unwrap();
+    archive.slot.put(io::Error::other("stale"));
+    assert_refused(
+        read_entry(&mut archive, 0),
+        PublicationError::Unreadable {
+            kind: Unreadable::NotZip,
+            entry: Some(0),
+        },
+    );
+}
+
+const ZIP64_PLAIN: &[u8] = b"an entry behind ZIP64 fields, an entry behind ZIP64 fields";
+
+struct Zip64 {
+    entries: u64,
+    end_record_entries: u16,
+    record_size: u64,
+    record_disk: u32,
+    locator_disk: u32,
+    gap: &'static [u8],
+    central_extra: bool,
+}
+
+impl Default for Zip64 {
+    fn default() -> Self {
+        Self {
+            entries: 1,
+            end_record_entries: u16::MAX,
+            record_size: 44,
+            record_disk: 0,
+            locator_disk: 0,
+            gap: b"",
+            central_extra: true,
+        }
+    }
+}
+
+impl Zip64 {
+    fn build(&self) -> Vec<u8> {
+        let size = u64::try_from(ZIP64_PLAIN.len()).unwrap();
+        let mut entry = RawEntry::deflated("a.txt", ZIP64_PLAIN);
+        let compressed = u64::try_from(entry.data.len()).unwrap();
+        entry.version_needed = 45;
+        entry.flags |= FLAG_DESCRIPTOR;
+        entry.data_descriptor = [
+            &DESCRIPTOR_SIGNATURE.to_le_bytes()[..],
+            &crc32fast::hash(ZIP64_PLAIN).to_le_bytes(),
+            &compressed.to_le_bytes(),
+            &size.to_le_bytes(),
+        ]
+        .concat();
+        entry.local_extra = extra(EXTRA_ZIP64, &[0; 16]);
+        if self.central_extra {
+            let fields = [size, compressed, 0].map(u64::to_le_bytes).concat();
+            entry.central_extra = extra(EXTRA_ZIP64, &fields);
+        }
+        entry.compressed_size = Some(u32::MAX);
+        entry.uncompressed_size = Some(u32::MAX);
+        let (mut bytes, layout) = RawZip {
+            entries: vec![entry],
+            ..RawZip::default()
+        }
+        .build_with_layout();
+        let header_start = layout.central_directory.start + 42;
+        bytes[header_start..header_start + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        bytes.truncate(layout.end_record.start);
+
+        let record_at = u64::try_from(bytes.len()).unwrap();
+        let mut record = [
+            &ZIP64_END_SIGNATURE.to_le_bytes()[..],
+            &self.record_size.to_le_bytes(),
+            &45u16.to_le_bytes(),
+            &45u16.to_le_bytes(),
+            &self.record_disk.to_le_bytes(),
+            &0u32.to_le_bytes(),
+            &self.entries.to_le_bytes(),
+            &self.entries.to_le_bytes(),
+            &u64::try_from(layout.central_directory.len())
+                .unwrap()
+                .to_le_bytes(),
+            &u64::try_from(layout.central_directory.start)
+                .unwrap()
+                .to_le_bytes(),
+        ]
+        .concat();
+        record.truncate(12 + usize::try_from(self.record_size).unwrap());
+        bytes.extend(record);
+        bytes.extend_from_slice(self.gap);
+        bytes.extend(ZIP64_LOCATOR_SIGNATURE.to_le_bytes());
+        bytes.extend(self.locator_disk.to_le_bytes());
+        bytes.extend(record_at.to_le_bytes());
+        bytes.extend(1u32.to_le_bytes());
+        bytes.extend(END_SIGNATURE.to_le_bytes());
+        bytes.extend([0; 4]);
+        bytes.extend(self.end_record_entries.to_le_bytes());
+        bytes.extend(self.end_record_entries.to_le_bytes());
+        bytes.extend([0xff; 8]);
+        bytes.extend([0; 2]);
+        bytes
+    }
+}
+
+#[test]
+fn opens_zip64() {
+    let mut archive = open(Zip64::default().build()).unwrap();
+    assert_eq!(archive.entries().len(), 1);
+    assert_eq!(
+        archive.entries()[0].size,
+        u64::try_from(ZIP64_PLAIN.len()).unwrap()
+    );
+    assert_eq!(read_entry(&mut archive, 0).unwrap(), ZIP64_PLAIN);
+}
+
+#[test]
+fn refuses_forged_zip64() {
+    let too_many = || PublicationError::LimitExceeded {
+        kind: LimitKind::Entries,
+    };
+    let not_zip_at = |entry| PublicationError::Unreadable {
+        kind: Unreadable::NotZip,
+        entry,
+    };
+    for (zip, expected) in [
+        (
+            Zip64 {
+                entries: 20_000,
+                ..Zip64::default()
+            },
+            too_many(),
+        ),
+        (
+            Zip64 {
+                entries: u64::MAX,
+                ..Zip64::default()
+            },
+            too_many(),
+        ),
+        (
+            Zip64 {
+                entries: 2,
+                ..Zip64::default()
+            },
+            h(Hostile::InconsistentHeaders, None),
+        ),
+        (
+            Zip64 {
+                end_record_entries: 2,
+                ..Zip64::default()
+            },
+            h(Hostile::InconsistentHeaders, None),
+        ),
+        (
+            Zip64 {
+                gap: b"junk",
+                ..Zip64::default()
+            },
+            h(Hostile::DataOutsideEntries, None),
+        ),
+        (
+            Zip64 {
+                record_disk: 1,
+                ..Zip64::default()
+            },
+            h(Hostile::SplitArchive, None),
+        ),
+        (
+            Zip64 {
+                locator_disk: 1,
+                ..Zip64::default()
+            },
+            h(Hostile::SplitArchive, None),
+        ),
+        (
+            Zip64 {
+                record_size: 43,
+                ..Zip64::default()
+            },
+            not_zip_at(None),
+        ),
+        (
+            Zip64 {
+                record_size: 20,
+                ..Zip64::default()
+            },
+            not_zip_at(None),
+        ),
+        (
+            Zip64 {
+                central_extra: false,
+                ..Zip64::default()
+            },
+            not_zip_at(Some(0)),
+        ),
+    ] {
+        assert_refused(open(zip.build()), expected);
+    }
+}
+
+#[test]
+fn refuses_non_zip() {
     for bytes in [
         Vec::new(),
-        random,
+        noise(100),
         sample_pdf(1, None),
         b"PK\x03\x04".to_vec(),
     ] {
@@ -818,6 +1166,7 @@ fn three_entries_open() {
 enum Case {
     Mutated(usize, Vec<(usize, u8)>),
     Truncated(usize),
+    Zip64(Vec<(usize, u8)>),
     Random(Vec<u8>),
 }
 
@@ -829,6 +1178,7 @@ fn case() -> impl Strategy<Value = Case> {
         )
             .prop_map(|(region, writes)| Case::Mutated(region, writes)),
         (0usize..64).prop_map(Case::Truncated),
+        prop::collection::vec((any::<usize>(), any::<u8>()), 1..=8).prop_map(Case::Zip64),
         prop::collection::vec(any::<u8>(), 0..4096).prop_map(Case::Random),
     ]
 }
@@ -851,6 +1201,14 @@ proptest! {
             Case::Truncated(k) => {
                 let (_, bytes) = sample();
                 bytes[..bytes.len() * k / 64].to_vec()
+            }
+            Case::Zip64(writes) => {
+                let mut bytes = Zip64::default().build();
+                let length = bytes.len();
+                for (at, byte) in writes {
+                    bytes[at % length] = byte;
+                }
+                bytes
             }
             Case::Random(bytes) => bytes,
         };

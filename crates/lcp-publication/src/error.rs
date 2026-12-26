@@ -156,7 +156,8 @@ impl fmt::Display for LimitKind {
 #[non_exhaustive]
 pub enum Hostile {
     /// An entry name that could escape the container: an absolute path, a
-    /// drive letter, a `.`, `..` or empty segment, a backslash or a NUL.
+    /// drive letter, a `.`, `..` or empty segment, a backslash or a NUL; or
+    /// one with a segment over 255 bytes.
     EntryName,
     /// An entry name that is not UTF-8.
     EntryNameNotUtf8,
@@ -164,14 +165,15 @@ pub enum Hostile {
     /// and others do not.
     AlternateEntryName,
     /// Two entry names that are equal, or equal after canonical normalisation
-    /// and full case folding.
+    /// and full case folding, or a name that is both a file and a directory.
     DuplicateEntryName,
     /// Local and central headers that disagree, or entries that overlap.
     InconsistentHeaders,
     /// Data before, between or after the entries that another reader could
-    /// read as a second archive.
+    /// read as a second archive, or data in a directory entry.
     DataOutsideEntries,
-    /// A symbolic or hard link.
+    /// A symbolic or hard link, or another special file such as a FIFO or a
+    /// device.
     LinkEntry,
     /// An entry with ZIP encryption.
     ZipEncryption,

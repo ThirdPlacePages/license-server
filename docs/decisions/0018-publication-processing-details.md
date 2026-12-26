@@ -94,6 +94,8 @@ Delegated decision, 2026-12-26.
 
 An entry name is the UTF-8 of the stored name bytes. An Info-ZIP Unicode Path (`0x7075`) or Unicode Comment (`0x6375`) extra field is rejected, since some readers apply it and others do not.
 
+Delegated decision of the unsupervised run, 2026-12-26: an entry name with a segment, a file or directory name, longer than 255 bytes is rejected (`EntryName`), the file name limit of OCF §3.4 (EPUB 3.3 §4.2.3).
+
 ## Consequences
 
 - Protecting a PDF takes memory the size of the PDF.
