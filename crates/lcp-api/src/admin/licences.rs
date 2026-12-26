@@ -31,8 +31,10 @@ use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use crate::admin::PREFIX;
 use crate::admin::dto::{
-    AdminId, AdminJson, AdminProblem, AdminQuery, DEFAULT_PAGE, ProblemJson, admin_problem,
+    AdminId, AdminJson, AdminProblem, AdminQuery, DEFAULT_PAGE, NoBody, NoQuery, OptionalJson,
+    ProblemJson, admin_problem,
 };
 use crate::problem::NO_STORE;
 
@@ -120,7 +122,8 @@ pub(crate) struct IssueLicenseJson {
     #[serde(default)]
     renewal: Option<RenewalJson>,
     /// The operator's reference: a repeated Issue with it, the same
-    /// publication and the same `user.id` gives the same licence.
+    /// publication and the same `user.id` gives the same licence, and every
+    /// other member of the repeated request is ignored.
     #[serde(default)]
     reference: Option<String>,
 }
@@ -131,6 +134,32 @@ pub(crate) struct IssueLicenseJson {
 pub(crate) enum KindJson {
     Purchase,
     Loan,
+}
+
+/// The status of a licence now, one of the six of LSD §2.3; `expired` is
+/// derived from the end of its rights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum StatusJson {
+    Ready,
+    Active,
+    Revoked,
+    Returned,
+    Cancelled,
+    Expired,
+}
+
+impl From<Status> for StatusJson {
+    fn from(status: Status) -> Self {
+        match status {
+            Status::Ready => Self::Ready,
+            Status::Active => Self::Active,
+            Status::Revoked => Self::Revoked,
+            Status::Returned => Self::Returned,
+            Status::Cancelled => Self::Cancelled,
+            Status::Expired => Self::Expired,
+        }
+    }
 }
 
 /// A user field that the licence may carry in clear.
@@ -229,9 +258,8 @@ pub(crate) struct LicenseJson {
     reference: Option<String>,
     /// `purchase` or `loan`.
     kind: KindJson,
-    /// Its status now, one of the six of LSD §2.3, `expired` derived.
-    #[schema(example = "ready")]
-    status: &'static str,
+    /// Its status now.
+    status: StatusJson,
     /// When it was issued, in RFC 3339.
     issued: String,
     /// When it last changed, in RFC 3339.
@@ -297,7 +325,7 @@ impl LicenseJson {
             publication_id: record.publication_id.clone(),
             reference: record.reference.clone(),
             kind,
-            status: status.as_str(),
+            status: status.into(),
             issued: record.issued.to_string(),
             updated: record.updated.map(|at| at.to_string()),
             status_updated: status_updated.to_string(),
@@ -352,8 +380,8 @@ pub(crate) struct LicenseListQuery {
     user: Option<String>,
     /// The licences of this publication.
     publication: Option<String>,
-    /// The licences with this status now: `ready`, `active`, `revoked`,
-    /// `returned`, `cancelled` or `expired`.
+    /// The licences with this status now.
+    #[param(value_type = Option<StatusJson>)]
     status: Option<String>,
     /// The id the page starts after.
     after: Option<String>,
@@ -574,10 +602,10 @@ fn license_answer(result: Result<LicenseView, AdminError>) -> Response {
         (status = 201, description = "The licence was issued: its License Document (LCP §3), signed now.",
             body = Object, content_type = "application/vnd.readium.lcp.license.v1.0+json",
             headers(("Location" = String, description = "The path of the licence."))),
-        (status = 200, description = "A repeat of `reference` with the same publication and user: the existing licence's License Document (LCP §3).",
+        (status = 200, description = "A repeat of `reference` with the same publication and `user.id`: the existing licence's License Document (LCP §3). Every other member of the request is ignored.",
             body = Object, content_type = "application/vnd.readium.lcp.license.v1.0+json",
             headers(("Location" = String, description = "The path of the licence."))),
-        (status = 400, description = "A malformed body, or a value refused.", body = ProblemJson, content_type = PROBLEM),
+        (status = 400, description = "A malformed body, a value refused, or a query parameter, which the route does not take.", body = ProblemJson, content_type = PROBLEM),
         (status = 401, description = "No valid bearer token.", body = ProblemJson, content_type = PROBLEM),
         (status = 404, description = "No publication has the id.", body = ProblemJson, content_type = PROBLEM),
         (status = 409, description = "The publication is withdrawn, or the reference belongs to another licence.", body = ProblemJson, content_type = PROBLEM),
@@ -589,6 +617,7 @@ fn license_answer(result: Result<LicenseView, AdminError>) -> Response {
 )]
 async fn issue_license(
     State(service): State<Service>,
+    _: NoQuery,
     AdminJson(body): AdminJson<IssueLicenseJson>,
 ) -> Response {
     let request = match body.into_request() {
@@ -606,7 +635,7 @@ async fn issue_license(
     };
     let mut response = license_document_response(status, &issued.document);
     if let Ok(location) =
-        HeaderValue::from_str(&format!("/admin/v1/licenses/{}", issued.record.id.as_str()))
+        HeaderValue::from_str(&format!("{PREFIX}/licenses/{}", issued.record.id.as_str()))
     {
         response.headers_mut().insert(header::LOCATION, location);
     }
@@ -621,6 +650,7 @@ async fn issue_license(
     params(("id" = String, Path, description = "The licence id.")),
     responses(
         (status = 200, description = "The licence.", body = LicenseJson),
+        (status = 400, description = "A query parameter, which the route does not take.", body = ProblemJson, content_type = PROBLEM),
         (status = 401, description = "No valid bearer token.", body = ProblemJson, content_type = PROBLEM),
         (status = 404, description = "No licence has this id.", body = ProblemJson, content_type = PROBLEM),
         (status = 500, description = "The server failed.", body = ProblemJson, content_type = PROBLEM),
@@ -628,7 +658,7 @@ async fn issue_license(
     ),
     security(("bearer" = []))
 )]
-async fn get_license(State(service): State<Service>, AdminId(id): AdminId) -> Response {
+async fn get_license(State(service): State<Service>, AdminId(id): AdminId, _: NoQuery) -> Response {
     license_answer(service.license(&id).await)
 }
 
@@ -720,6 +750,7 @@ async fn list_licenses(
     responses(
         (status = 200, description = "The License Document (LCP §3), signed now.",
             body = Object, content_type = "application/vnd.readium.lcp.license.v1.0+json"),
+        (status = 400, description = "A query parameter, which the route does not take.", body = ProblemJson, content_type = PROBLEM),
         (status = 401, description = "No valid bearer token.", body = ProblemJson, content_type = PROBLEM),
         (status = 404, description = "No licence has this id.", body = ProblemJson, content_type = PROBLEM),
         (status = 500, description = "The server failed.", body = ProblemJson, content_type = PROBLEM),
@@ -727,7 +758,11 @@ async fn list_licenses(
     ),
     security(("bearer" = []))
 )]
-async fn license_document(State(service): State<Service>, AdminId(id): AdminId) -> Response {
+async fn license_document(
+    State(service): State<Service>,
+    AdminId(id): AdminId,
+    _: NoQuery,
+) -> Response {
     match service.license_document(&id).await {
         Ok(rendered) => license_document_response(StatusCode::OK, &rendered),
         Err(error) => admin_problem(error),
@@ -743,6 +778,7 @@ async fn license_document(State(service): State<Service>, AdminId(id): AdminId) 
     params(("id" = String, Path, description = "The licence id.")),
     responses(
         (status = 200, description = "The Status Document and the devices.", body = AdminStatusJson),
+        (status = 400, description = "A query parameter, which the route does not take.", body = ProblemJson, content_type = PROBLEM),
         (status = 401, description = "No valid bearer token.", body = ProblemJson, content_type = PROBLEM),
         (status = 404, description = "No licence has this id.", body = ProblemJson, content_type = PROBLEM),
         (status = 500, description = "The server failed.", body = ProblemJson, content_type = PROBLEM),
@@ -750,7 +786,11 @@ async fn license_document(State(service): State<Service>, AdminId(id): AdminId) 
     ),
     security(("bearer" = []))
 )]
-async fn license_status(State(service): State<Service>, AdminId(id): AdminId) -> Response {
+async fn license_status(
+    State(service): State<Service>,
+    AdminId(id): AdminId,
+    _: NoQuery,
+) -> Response {
     let status = match service.license_status(&id).await {
         Ok(status) => status,
         Err(error) => return admin_problem(error),
@@ -786,10 +826,10 @@ async fn license_status(State(service): State<Service>, AdminId(id): AdminId) ->
     tag = "licences",
     params(("id" = String, Path, description = "The licence id.")),
     request_body(content = Option<RenewJson>, content_type = "application/json",
-        description = "Optional: without a body, or with `null`, the loan's period is added."),
+        description = "Optional: with an empty body, or `null`, the loan's period is added. A non-empty body is read as JSON when it has no `Content-Type`, and refused when its `Content-Type` is neither `application/json` nor a `+json` type."),
     responses(
         (status = 200, description = "The licence, renewed.", body = LicenseJson),
-        (status = 400, description = "A malformed body, or an `end` refused.", body = ProblemJson, content_type = PROBLEM),
+        (status = 400, description = "A malformed body, a body that is not JSON, an `end` refused, or a query parameter, which the route does not take.", body = ProblemJson, content_type = PROBLEM),
         (status = 401, description = "No valid bearer token.", body = ProblemJson, content_type = PROBLEM),
         (status = 404, description = "No licence has this id.", body = ProblemJson, content_type = PROBLEM),
         (status = 409, description = "The licence refuses a renewal; the detail names the LSD failure type.", body = ProblemJson, content_type = PROBLEM),
@@ -802,9 +842,10 @@ async fn license_status(State(service): State<Service>, AdminId(id): AdminId) ->
 async fn renew_license(
     State(service): State<Service>,
     AdminId(id): AdminId,
-    body: Option<AdminJson<Option<RenewJson>>>,
+    _: NoQuery,
+    OptionalJson(body): OptionalJson<RenewJson>,
 ) -> Response {
-    let body = body.and_then(|AdminJson(body)| body).unwrap_or_default();
+    let body = body.unwrap_or_default();
     let end = match optional_timestamp(body.end.as_deref(), "end") {
         Ok(end) => end,
         Err(problem) => return problem.into_response(),
@@ -824,15 +865,22 @@ async fn renew_license(
     params(("id" = String, Path, description = "The licence id.")),
     responses(
         (status = 200, description = "The licence, returned.", body = LicenseJson),
+        (status = 400, description = "A query parameter or a body, which the route does not take.", body = ProblemJson, content_type = PROBLEM),
         (status = 401, description = "No valid bearer token.", body = ProblemJson, content_type = PROBLEM),
         (status = 404, description = "No licence has this id.", body = ProblemJson, content_type = PROBLEM),
         (status = 409, description = "The licence refuses a return; the detail names the LSD failure type.", body = ProblemJson, content_type = PROBLEM),
+        (status = 413, description = "The body is larger than 64 KiB.", body = ProblemJson, content_type = PROBLEM),
         (status = 500, description = "The server failed.", body = ProblemJson, content_type = PROBLEM),
         (status = 503, description = "The database is not available.", body = ProblemJson, content_type = PROBLEM),
     ),
     security(("bearer" = []))
 )]
-async fn return_license(State(service): State<Service>, AdminId(id): AdminId) -> Response {
+async fn return_license(
+    State(service): State<Service>,
+    AdminId(id): AdminId,
+    _: NoQuery,
+    _: NoBody,
+) -> Response {
     license_answer(service.admin_return(&id).await)
 }
 
@@ -845,15 +893,22 @@ async fn return_license(State(service): State<Service>, AdminId(id): AdminId) ->
     params(("id" = String, Path, description = "The licence id.")),
     responses(
         (status = 200, description = "The licence, revoked.", body = LicenseJson),
+        (status = 400, description = "A query parameter or a body, which the route does not take.", body = ProblemJson, content_type = PROBLEM),
         (status = 401, description = "No valid bearer token.", body = ProblemJson, content_type = PROBLEM),
         (status = 404, description = "No licence has this id.", body = ProblemJson, content_type = PROBLEM),
         (status = 409, description = "The licence is expired, returned or cancelled.", body = ProblemJson, content_type = PROBLEM),
+        (status = 413, description = "The body is larger than 64 KiB.", body = ProblemJson, content_type = PROBLEM),
         (status = 500, description = "The server failed.", body = ProblemJson, content_type = PROBLEM),
         (status = 503, description = "The database is not available.", body = ProblemJson, content_type = PROBLEM),
     ),
     security(("bearer" = []))
 )]
-async fn revoke_license(State(service): State<Service>, AdminId(id): AdminId) -> Response {
+async fn revoke_license(
+    State(service): State<Service>,
+    AdminId(id): AdminId,
+    _: NoQuery,
+    _: NoBody,
+) -> Response {
     license_answer(service.revoke(&id).await)
 }
 
@@ -865,15 +920,22 @@ async fn revoke_license(State(service): State<Service>, AdminId(id): AdminId) ->
     params(("id" = String, Path, description = "The licence id.")),
     responses(
         (status = 200, description = "The licence, cancelled.", body = LicenseJson),
+        (status = 400, description = "A query parameter or a body, which the route does not take.", body = ProblemJson, content_type = PROBLEM),
         (status = 401, description = "No valid bearer token.", body = ProblemJson, content_type = PROBLEM),
         (status = 404, description = "No licence has this id.", body = ProblemJson, content_type = PROBLEM),
         (status = 409, description = "The licence is not ready.", body = ProblemJson, content_type = PROBLEM),
+        (status = 413, description = "The body is larger than 64 KiB.", body = ProblemJson, content_type = PROBLEM),
         (status = 500, description = "The server failed.", body = ProblemJson, content_type = PROBLEM),
         (status = 503, description = "The database is not available.", body = ProblemJson, content_type = PROBLEM),
     ),
     security(("bearer" = []))
 )]
-async fn cancel_license(State(service): State<Service>, AdminId(id): AdminId) -> Response {
+async fn cancel_license(
+    State(service): State<Service>,
+    AdminId(id): AdminId,
+    _: NoQuery,
+    _: NoBody,
+) -> Response {
     license_answer(service.cancel(&id).await)
 }
 
@@ -887,14 +949,20 @@ async fn cancel_license(State(service): State<Service>, AdminId(id): AdminId) ->
     params(("id" = String, Path, description = "The user's `user.id`.")),
     responses(
         (status = 200, description = "What was erased.", body = ErasureJson),
-        (status = 400, description = "The id is empty, too long or holds a control character.", body = ProblemJson, content_type = PROBLEM),
+        (status = 400, description = "The id is empty, too long or holds a control character; or a query parameter or a body, which the route does not take.", body = ProblemJson, content_type = PROBLEM),
         (status = 401, description = "No valid bearer token.", body = ProblemJson, content_type = PROBLEM),
+        (status = 413, description = "The body is larger than 64 KiB.", body = ProblemJson, content_type = PROBLEM),
         (status = 500, description = "The server failed.", body = ProblemJson, content_type = PROBLEM),
         (status = 503, description = "The database is not available.", body = ProblemJson, content_type = PROBLEM),
     ),
     security(("bearer" = []))
 )]
-async fn erase_user(State(service): State<Service>, AdminId(id): AdminId) -> Response {
+async fn erase_user(
+    State(service): State<Service>,
+    AdminId(id): AdminId,
+    _: NoQuery,
+    _: NoBody,
+) -> Response {
     match service.erase_user(&id).await {
         Ok(report) => answer(
             StatusCode::OK,
@@ -976,7 +1044,12 @@ mod tests {
             "cancelled",
             "expired",
         ] {
-            assert_eq!(status_filter(status).unwrap().as_str(), status);
+            let parsed = status_filter(status).unwrap();
+            assert_eq!(parsed.as_str(), status);
+            assert_eq!(
+                serde_json::to_value(StatusJson::from(parsed)).unwrap(),
+                status
+            );
         }
         assert!(status_filter("Ready").is_err());
     }

@@ -18,7 +18,6 @@ use lcp_protocol::status::STATUS_MEDIA_TYPE;
 use lcp_service::lifecycle::StatusView;
 use lcp_service::publications::PublicationDelivery;
 use lcp_service::service::Service;
-use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
 use crate::middleware::MAX_READER_BODY_BYTES;
@@ -147,7 +146,9 @@ async fn publication(State(service): State<Service>, path: Segment, request: Req
             Ok(location) => {
                 let mut response = Response::new(Body::empty());
                 *response.status_mut() = StatusCode::FOUND;
-                response.headers_mut().insert(header::LOCATION, location);
+                let headers = response.headers_mut();
+                headers.insert(header::LOCATION, location);
+                headers.insert(header::CACHE_CONTROL, NO_STORE);
                 response
             }
             Err(_) => server(500),
@@ -160,19 +161,33 @@ async fn publication(State(service): State<Service>, path: Segment, request: Req
 }
 
 /// The stored file, with `HEAD`, `Range` and conditional requests answered
-/// by `ServeFile`, and the record's media type. A stored file that is missing
-/// is a failure of the server.
+/// by `ServeFile`, and the record's media type. A stored file that is missing,
+/// or cannot be read, is a failure of the server; a range that cannot be
+/// satisfied and a failed precondition are `about:blank` problems, the first
+/// with its `Content-Range`.
 async fn serve_file(
     path: std::path::PathBuf,
     media_type: &'static str,
     request: Request,
 ) -> Response {
-    let response = match ServeFile::new(path).oneshot(request).await {
+    let response = match ServeFile::new(path).try_call(request).await {
         Ok(response) => response,
         Err(_) => return server(500),
     };
-    if response.status() == StatusCode::NOT_FOUND {
-        return server(500);
+    match response.status() {
+        StatusCode::NOT_FOUND => return server(500),
+        StatusCode::RANGE_NOT_SATISFIABLE => {
+            let mut problem = about_blank(416);
+            if let Some(range) = response.headers().get(header::CONTENT_RANGE) {
+                problem
+                    .headers_mut()
+                    .insert(header::CONTENT_RANGE, range.clone());
+            }
+            return problem;
+        }
+        status if status.is_client_error() => return about_blank(status.as_u16()),
+        status if status.is_server_error() => return server(500),
+        _ => {}
     }
     let mut response = response.map(Body::new);
     if response.status().is_success() {

@@ -94,7 +94,7 @@ Read by the HTTP API only, which requires the table. The `lcp` command does not 
 | `admin_address` | IP address and port | `127.0.0.1:8081` | `LCP_SERVER_ADMIN_ADDRESS` | Where the admin API listens. It may not overlap the reader address: not the same address and port, nor the same port other than 0 where either address is unspecified (`0.0.0.0` or `::`). |
 | `admin_token_sha256` | list of strings | required | `LCP_SERVER_ADMIN_TOKEN_SHA256` | The SHA-256 of each admin token, 64 hex digits. Never the token itself. |
 | `trusted_proxies` | list of IP addresses | empty | `LCP_SERVER_TRUSTED_PROXIES` | The proxies whose forwarding header is believed. |
-| `request_timeout_seconds` | integer, 1 to 3600 | 30 | `LCP_SERVER_REQUEST_TIMEOUT_SECONDS` | How long a reader request may take. |
+| `request_timeout_seconds` | integer, 1 to 3600 | 30 | `LCP_SERVER_REQUEST_TIMEOUT_SECONDS` | How long a reader request may take; how long an upload may send nothing and wait for a permit to process a publication; how long the shutdown waits for the requests in flight. |
 
 ### `[server.rate_limit]`
 

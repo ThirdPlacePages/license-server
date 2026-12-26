@@ -1,5 +1,6 @@
 //! Tests over real sockets: two listeners, what each serves, a 405 with
-//! `Allow`, a chunked body refused, and the shutdown (record 0026).
+//! `Allow`, a chunked body refused, and the shutdown and its bound (record
+//! 0026).
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -88,4 +89,41 @@ async fn two_listeners_serve_their_routes() {
     stop.send(()).unwrap();
     running.await.unwrap().unwrap();
     assert!(TcpStream::connect(reader).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_waits_at_most_the_request_timeout() {
+    let mut api = TestApi::with_options(
+        Engine::Sqlite,
+        common::Options {
+            server_lines: "request_timeout_seconds = 1".to_owned(),
+            ..common::Options::default()
+        },
+    )
+    .await;
+    let settings = api.config.api.as_mut().unwrap();
+    settings.reader_address = "127.0.0.1:0".parse().unwrap();
+    settings.admin_address = "127.0.0.1:0".parse().unwrap();
+    let server = Server::bind(&api.config, basic_profiles()).await.unwrap();
+    let reader = server.reader_address();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn(server.run(async {
+        let _ = stopped.await;
+    }));
+
+    let mut stalled = TcpStream::connect(reader).await.unwrap();
+    stalled
+        .write_all(b"GET /health HTTP/1.1\r\nHost: test\r\n")
+        .await
+        .unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let started = std::time::Instant::now();
+    stop.send(()).unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), running)
+        .await
+        .expect("the shutdown is bounded")
+        .unwrap()
+        .unwrap();
+    assert!(started.elapsed() >= std::time::Duration::from_millis(900));
+    drop(stalled);
 }

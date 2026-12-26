@@ -78,6 +78,29 @@ async fn publication_download(engine: Engine) {
     assert_eq!(header(&headers, "content-type"), "application/epub+zip");
     assert_eq!(body.len(), 10);
 
+    let length = publication["length"].as_u64().unwrap();
+    let unsatisfiable = axum::http::Request::builder()
+        .uri(path)
+        .header("range", format!("bytes={}-", length + 10))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let answer = call(&router, unsatisfiable).await;
+    assert_problem(&answer, 416, "about:blank");
+    assert_eq!(json(&answer.2)["title"], "Range Not Satisfiable");
+    assert_eq!(
+        header(&answer.1, "content-range"),
+        format!("bytes */{length}")
+    );
+
+    let precondition = axum::http::Request::builder()
+        .uri(path)
+        .header("if-unmodified-since", "Mon, 01 Jan 1990 00:00:00 GMT")
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let answer = call(&router, precondition).await;
+    assert_problem(&answer, 412, "about:blank");
+    assert_eq!(json(&answer.2)["title"], "Precondition Failed");
+
     let answer = call(
         &router,
         request("GET", &format!("/publications/{UNKNOWN_ID}")),
@@ -104,6 +127,7 @@ async fn publication_redirect(engine: Engine) {
     let path = href.strip_prefix(common::BASE).unwrap();
     let (status, headers, _) = call(&router, request("GET", path)).await;
     assert_eq!(status, StatusCode::FOUND);
+    assert_eq!(header(&headers, "cache-control"), "no-store");
     let location = header(&headers, "location");
     assert!(
         location.starts_with("https://storage.example.org/lcp/"),

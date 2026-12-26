@@ -456,3 +456,129 @@ async fn malformed_admin_input(engine: Engine) {
     assert!(!String::from_utf8_lossy(&answer.2).contains("script"));
     assert!(api.incoming_names().is_empty());
 }
+
+/// `len` bytes that deflate cannot shrink.
+fn noise(len: usize) -> Vec<u8> {
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    (0..len)
+        .map(|_| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 56) as u8
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn upload_over_the_json_limit() {
+    let api = TestApi::new(Engine::Sqlite).await;
+    let epub = EpubBuilder::epub3()
+        .item(
+            "OEBPS/cover.png",
+            "cover.png",
+            "image/png",
+            None,
+            noise(200 * 1024),
+        )
+        .build();
+    assert!(epub.len() > 3 * 65_536, "{}", epub.len());
+    let (status, _, body) = upload(&api, "", epub.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{body:?}");
+    let streamed = api
+        .admin_call(
+            "POST",
+            "/admin/v1/publications",
+            Some(TOKEN),
+            chunked(epub, false),
+        )
+        .await;
+    assert_eq!(streamed.0, StatusCode::CREATED, "{:?}", streamed.2);
+    assert!(api.incoming_names().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stalled_upload_is_dropped() {
+    let api = TestApi::with_options(
+        Engine::Sqlite,
+        Options {
+            service: "max_concurrent_publications = 1".to_owned(),
+            server_lines: "request_timeout_seconds = 1".to_owned(),
+            ..Options::default()
+        },
+    )
+    .await;
+    let path = "/admin/v1/publications";
+    let (mut sender, body) = Channel::<Bytes, std::io::Error>::new(1);
+    sender
+        .send_data(Bytes::from_static(b"PK\x03\x04"))
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    let answer = api
+        .admin_call("POST", path, Some(TOKEN), Body::new(body))
+        .await;
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    let problem = assert_admin_problem(&answer, 400, "validation");
+    assert_eq!(problem["errors"][0]["field"], "body");
+    assert!(api.incoming_names().is_empty());
+    drop(sender);
+
+    let (status, _, body) =
+        upload(&api, "?reference=after-stall", EpubBuilder::epub3().build()).await;
+    assert_eq!(status, StatusCode::CREATED, "{body:?}");
+
+    let (_held, stalled) = Channel::<Bytes, std::io::Error>::new(1);
+    let started = std::time::Instant::now();
+    let answer = api
+        .admin_call(
+            "POST",
+            "/admin/v1/publications?reference=after-stall",
+            Some(TOKEN),
+            Body::new(stalled),
+        )
+        .await;
+    assert!(started.elapsed() < std::time::Duration::from_millis(900));
+    assert_admin_problem(&answer, 409, "conflict");
+    assert!(api.incoming_names().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn id_routes_take_no_query_or_body() {
+    let api = TestApi::new(Engine::Sqlite).await;
+    let (_, _, body) = upload(&api, "", EpubBuilder::epub3().build()).await;
+    let id = json(&body)["id"].as_str().unwrap().to_owned();
+    for (method, path) in [
+        ("GET", format!("/admin/v1/publications/{id}?x=%3Cscript%3E")),
+        (
+            "POST",
+            format!("/admin/v1/publications/{id}/withdraw?force=1"),
+        ),
+    ] {
+        let answer = api
+            .admin_call(method, &path, Some(TOKEN), Body::empty())
+            .await;
+        let problem = assert_admin_problem(&answer, 400, "validation");
+        assert_eq!(problem["detail"], "malformed query");
+        assert!(!String::from_utf8_lossy(&answer.2).contains("script"));
+    }
+    let withdraw = format!("/admin/v1/publications/{id}/withdraw");
+    let answer = api
+        .admin_call("POST", &withdraw, Some(TOKEN), Body::from("{}"))
+        .await;
+    let problem = assert_admin_problem(&answer, 400, "validation");
+    assert_eq!(problem["errors"][0]["field"], "body");
+    let (_, _, body) = api
+        .admin_call(
+            "GET",
+            &format!("/admin/v1/publications/{id}"),
+            Some(TOKEN),
+            Body::empty(),
+        )
+        .await;
+    assert!(json(&body)["withdrawn_at"].is_null());
+    let (status, _, _) = api
+        .admin_call("POST", &format!("{withdraw}?"), Some(TOKEN), Body::empty())
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}

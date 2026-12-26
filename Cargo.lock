@@ -2159,6 +2159,7 @@ dependencies = [
  "tracing-subscriber",
  "utoipa",
  "utoipa-axum",
+ "zeroize",
 ]
 
 [[package]]

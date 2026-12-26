@@ -3,11 +3,11 @@
 
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, MatchedPath, Request, State};
-use axum::http::{HeaderMap, HeaderValue, header};
+use axum::http::{HeaderMap, HeaderValue, Method, header};
 use axum::middleware::Next;
 use axum::response::Response;
 use governor::clock::Clock;
@@ -30,12 +30,17 @@ const PRUNE_THRESHOLD: usize = 100_000;
 /// The least time between two prunes.
 const PRUNE_INTERVAL: Duration = Duration::from_secs(60);
 
+/// Every how many requests the size of the limiter is looked at between
+/// prunes.
+const SIZE_CHECK_EVERY: u64 = 1024;
+
 const FORWARDED_FOR: &str = "x-forwarded-for";
 
 /// Logs the method, the route template, the status and the duration of each
-/// request; nothing of its path, query, headers or body.
+/// request; nothing of its path, query, headers or body. A method that is not
+/// one of RFC 9110 or `PATCH` is logged as `other`.
 pub(crate) async fn log_requests(request: Request, next: Next) -> Response {
-    let method = request.method().clone();
+    let method = method_name(request.method());
     let route = request
         .extensions()
         .get::<MatchedPath>()
@@ -44,13 +49,33 @@ pub(crate) async fn log_requests(request: Request, next: Next) -> Response {
     let response = next.run(request).await;
     let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     tracing::info!(
-        method = method.as_str(),
+        method,
         route = route.as_str(),
         status = response.status().as_u16(),
         duration_ms,
         "request"
     );
     response
+}
+
+/// The methods logged by name.
+static KNOWN_METHODS: [Method; 9] = [
+    Method::GET,
+    Method::HEAD,
+    Method::POST,
+    Method::PUT,
+    Method::DELETE,
+    Method::CONNECT,
+    Method::OPTIONS,
+    Method::TRACE,
+    Method::PATCH,
+];
+
+fn method_name(method: &Method) -> &'static str {
+    KNOWN_METHODS
+        .iter()
+        .find(|known| *known == method)
+        .map_or("other", Method::as_str)
 }
 
 /// Answers a panic with the LSD `server` problem at 500; the panic's payload
@@ -109,6 +134,9 @@ pub(crate) struct RateLimiterState {
     trusted_proxies: Vec<IpAddr>,
     started: Instant,
     next_prune_ms: AtomicU64,
+    requests: AtomicU64,
+    kept: AtomicUsize,
+    pruning: AtomicBool,
 }
 
 impl RateLimiterState {
@@ -119,31 +147,51 @@ impl RateLimiterState {
             trusted_proxies: trusted_proxies.iter().copied().map(unmap).collect(),
             started: Instant::now(),
             next_prune_ms: AtomicU64::new(0),
+            requests: AtomicU64::new(0),
+            kept: AtomicUsize::new(0),
+            pruning: AtomicBool::new(false),
         })
     }
 
-    /// Prunes the buckets that are full again when the limiter holds more
-    /// than `threshold` keys and the last prune is at least `interval` old.
-    /// Of concurrent callers, one prunes. Whether it pruned.
+    /// Prunes the buckets that are full again: once `interval` has passed
+    /// since the last look, when the limiter holds more than `threshold`
+    /// keys; and, whatever the interval, when a look every
+    /// [`SIZE_CHECK_EVERY`] requests finds more than twice the larger of
+    /// `threshold` and the keys the last prune kept. The size is looked at
+    /// only then. Of concurrent callers, one prunes. Whether it pruned.
     fn prune(&self, threshold: usize, interval: Duration) -> bool {
-        if self.limiter.len() <= threshold {
-            return false;
-        }
         let now = millis(self.started.elapsed());
         let next = self.next_prune_ms.load(Ordering::Acquire);
-        if now < next {
+        let due = now >= next
+            && self
+                .next_prune_ms
+                .compare_exchange(
+                    next,
+                    now.saturating_add(millis(interval)),
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                )
+                .is_ok();
+        let sampled = self
+            .requests
+            .fetch_add(1, Ordering::Relaxed)
+            .is_multiple_of(SIZE_CHECK_EVERY);
+        if !due && !sampled {
             return false;
         }
-        let after = now.saturating_add(millis(interval));
-        if self
-            .next_prune_ms
-            .compare_exchange(next, after, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
+        let len = self.limiter.len();
+        let floor = threshold.max(self.kept.load(Ordering::Acquire));
+        let far_over = len > floor.saturating_mul(2);
+        if !(far_over || due && len > threshold) {
+            return false;
+        }
+        if self.pruning.swap(true, Ordering::AcqRel) {
             return false;
         }
         self.limiter.retain_recent();
         self.limiter.shrink_to_fit();
+        self.kept.store(self.limiter.len(), Ordering::Release);
+        self.pruning.store(false, Ordering::Release);
         true
     }
 }
@@ -240,7 +288,12 @@ fn unmap(address: IpAddr) -> IpAddr {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::indexing_slicing
+    )]
 
     use std::num::NonZeroU32;
 
@@ -372,23 +425,125 @@ mod tests {
         assert_ne!(rate_key(ip("2001:db8::1")), rate_key(ip("2001:db8:0:1::1")));
     }
 
-    #[test]
-    fn prunes_at_most_once_per_interval() {
+    fn limiter_with(keys: &[IpAddr]) -> Arc<RateLimiterState> {
         let rate = RateLimit {
             per_minute: NonZeroU32::new(60).unwrap(),
             burst: NonZeroU32::new(1).unwrap(),
         };
         let state = RateLimiterState::new(rate, &[]);
-        for last in 1..=5u8 {
-            let _ = state.limiter.check_key(&IpAddr::from([192, 0, 2, last]));
+        for key in keys {
+            let _ = state.limiter.check_key(key);
         }
-        assert!(!state.prune(10, Duration::from_secs(3600)));
-        assert!(state.prune(2, Duration::from_secs(3600)));
-        for last in 1..=5u8 {
-            let _ = state.limiter.check_key(&IpAddr::from([198, 51, 100, last]));
+        state
+    }
+
+    fn addresses(prefix: [u8; 3], count: u8) -> Vec<IpAddr> {
+        (1..=count)
+            .map(|last| IpAddr::from([prefix[0], prefix[1], prefix[2], last]))
+            .collect()
+    }
+
+    #[test]
+    fn prunes_at_most_once_per_interval() {
+        let hour = Duration::from_secs(3600);
+        let state = limiter_with(&addresses([192, 0, 2], 5));
+        assert!(!state.prune(10, hour));
+        assert!(!state.prune(2, hour));
+        let state = limiter_with(&addresses([192, 0, 2], 5));
+        assert!(state.prune(2, hour));
+        for key in addresses([198, 51, 100], 3) {
+            let _ = state.limiter.check_key(&key);
         }
         assert!(state.limiter.len() > 2);
-        assert!(!state.prune(2, Duration::from_secs(3600)));
+        let pruned = (0..2 * SIZE_CHECK_EVERY)
+            .filter(|_| state.prune(2, hour))
+            .count();
+        assert_eq!(pruned, 0);
+    }
+
+    #[test]
+    fn prunes_far_over_the_threshold_whatever_the_interval() {
+        let hour = Duration::from_secs(3600);
+        let state = limiter_with(&addresses([192, 0, 2], 5));
+        assert!(state.prune(2, hour));
+        assert_eq!(state.kept.load(Ordering::Acquire), 5);
+        for key in addresses([198, 51, 100], 6) {
+            let _ = state.limiter.check_key(&key);
+        }
+        let pruned = (0..SIZE_CHECK_EVERY)
+            .filter(|_| state.prune(2, hour))
+            .count();
+        assert_eq!(pruned, 1);
+    }
+
+    #[test]
+    fn unknown_methods_are_other() {
+        assert_eq!(method_name(&Method::GET), "GET");
+        assert_eq!(method_name(&Method::PATCH), "PATCH");
+        let custom = Method::from_bytes(b"SECRET-ID-1234").unwrap();
+        assert_eq!(method_name(&custom), "other");
+    }
+
+    async fn answer(router: axum::Router) -> (u16, serde_json::Value) {
+        use http_body_util::BodyExt as _;
+        use tower::ServiceExt as _;
+
+        let request = axum::http::Request::builder()
+            .uri("/")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = router.oneshot(request).await.unwrap();
+        let status = response.status().as_u16();
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "application/problem+json"
+        );
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+
+    const SERVER: &str = "http://readium.org/license-status-document/error/server";
+
+    #[tokio::test]
+    async fn a_slow_answer_is_503_server() {
+        let router = axum::Router::new()
+            .route(
+                "/",
+                axum::routing::get(|| async {
+                    tokio::time::sleep(Duration::from_secs(30)).await;
+                    "late"
+                }),
+            )
+            .layer(axum::middleware::from_fn_with_state(
+                Duration::from_millis(50),
+                request_timeout,
+            ));
+        let started = Instant::now();
+        let (status, body) = answer(router).await;
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert_eq!(status, 503);
+        assert_eq!(body["type"], SERVER);
+        assert_eq!(body["status"], 503);
+    }
+
+    #[tokio::test]
+    async fn a_panic_is_500_server_without_its_message() {
+        let router = axum::Router::new()
+            .route(
+                "/",
+                axum::routing::get(|| async {
+                    if Instant::now().elapsed() < Duration::from_secs(3600) {
+                        panic!("secret-panic-message");
+                    }
+                    "unreachable"
+                }),
+            )
+            .layer(catch_panic());
+        let (status, body) = answer(router).await;
+        assert_eq!(status, 500);
+        assert_eq!(body["type"], SERVER);
+        assert!(!body.to_string().contains("secret-panic-message"));
     }
 
     proptest! {

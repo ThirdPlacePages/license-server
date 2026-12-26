@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use axum::Router;
 use axum::routing::get;
@@ -243,6 +244,7 @@ pub struct Server {
     service: Service,
     reader_router: Router,
     admin_router: Router,
+    grace: Duration,
 }
 
 impl Server {
@@ -275,6 +277,7 @@ impl Server {
             admin_address,
             reader_router: reader_router(service.clone(), api),
             admin_router: admin_router(service.clone(), api),
+            grace: api.request_timeout,
             service,
         })
     }
@@ -295,7 +298,8 @@ impl Server {
     }
 
     /// Serves both listeners until `shutdown` completes, then lets the
-    /// requests in flight finish and closes the service.
+    /// requests in flight finish for at most the request timeout, stops
+    /// waiting for the connections still open and closes the service.
     ///
     /// # Errors
     ///
@@ -321,11 +325,23 @@ impl Server {
             self.admin_router
                 .into_make_service_with_connect_info::<SocketAddr>(),
         )
-        .with_graceful_shutdown(wait(stopped))
+        .with_graceful_shutdown(wait(stopped.clone()))
         .into_future();
-        let (reader, admin) = tokio::join!(reader, admin);
+        let grace = self.grace;
+        let deadline = async move {
+            wait(stopped).await;
+            tokio::time::sleep(grace).await;
+        };
+        let served = tokio::select! {
+            served = async { tokio::join!(reader, admin) } => Some(served),
+            () = deadline => None,
+        };
         watcher.abort();
         self.service.close().await;
+        let Some((reader, admin)) = served else {
+            tracing::warn!("connections still open after the request timeout");
+            return Ok(());
+        };
         reader.map_err(|source| ServeError::Serve {
             setting: "server.reader_address",
             source,

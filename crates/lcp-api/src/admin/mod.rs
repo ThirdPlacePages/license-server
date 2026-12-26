@@ -3,9 +3,10 @@
 //! without a valid bearer token before anything else.
 
 use std::sync::Arc;
+use std::time::Duration;
 
+use axum::Extension;
 use axum::Router;
-use axum::extract::DefaultBodyLimit;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use lcp_service::service::Service;
@@ -25,6 +26,11 @@ mod publications;
 /// The prefix of the admin API.
 const PREFIX: &str = "/admin/v1";
 
+/// How long an upload may go without a frame of its body, and wait for a
+/// permit to process a publication: `server.request_timeout_seconds`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct UploadTimeout(pub(crate) Duration);
+
 /// The routes of the admin listener, with their middleware.
 pub(crate) fn router(service: Service, settings: &ApiSettings) -> Router {
     let tokens = Arc::new(settings.admin_tokens.clone());
@@ -32,7 +38,7 @@ pub(crate) fn router(service: Service, settings: &ApiSettings) -> Router {
     let api = api
         .fallback(api_not_found)
         .method_not_allowed_fallback(method_not_allowed)
-        .layer(DefaultBodyLimit::max(dto::MAX_JSON_BODY_BYTES))
+        .layer(Extension(UploadTimeout(settings.request_timeout)))
         .layer(axum::middleware::from_fn_with_state(
             tokens,
             auth::require_token,

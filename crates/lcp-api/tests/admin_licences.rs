@@ -681,3 +681,142 @@ async fn transitions_and_codes(engine: Engine) {
         .await;
     assert_admin_problem(&answer, 401, "unauthorized");
 }
+
+/// Sends `body` with `content_type`, if any, and the token.
+async fn send(
+    api: &TestApi,
+    method: &str,
+    path: &str,
+    content_type: Option<&str>,
+    body: &str,
+) -> Answer {
+    let mut builder = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("authorization", format!("Bearer {TOKEN}"));
+    if let Some(content_type) = content_type {
+        builder = builder.header("content-type", content_type);
+    }
+    call(
+        &api.admin(),
+        builder.body(Body::from(body.to_owned())).unwrap(),
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn renew_bodies() {
+    let api = TestApi::new(Engine::Sqlite).await;
+    let publication = upload(&api).await;
+    let id = issued_id(&api, &loan(&publication, "user-1")).await;
+    let renew = format!("/admin/v1/licenses/{id}/renew");
+    let end = |answer: &Answer| {
+        assert_eq!(answer.0, StatusCode::OK, "{:?}", answer.2);
+        json(&answer.2)["rights"]["end"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+
+    let target = days(20);
+    let body = json!({"end": target}).to_string();
+    assert_eq!(end(&send(&api, "POST", &renew, None, &body).await), target);
+    let target = days(21);
+    let body = json!({"end": target}).to_string();
+    assert_eq!(
+        end(&send(
+            &api,
+            "POST",
+            &renew,
+            Some("application/json; charset=utf-8"),
+            &body
+        )
+        .await),
+        target
+    );
+
+    let before = OffsetDateTime::parse(&target, &Rfc3339).unwrap();
+    for content_type in [None, Some("text/plain")] {
+        let after = end(&send(&api, "POST", &renew, content_type, "").await);
+        let after = OffsetDateTime::parse(&after, &Rfc3339).unwrap();
+        assert!(after > before, "{content_type:?}");
+    }
+
+    let unchanged = json(
+        &admin(&api, "GET", &format!("/admin/v1/licenses/{id}"), None)
+            .await
+            .2,
+    );
+    let body = json!({"end": days(30)}).to_string();
+    for content_type in ["text/plain", "application/x-www-form-urlencoded"] {
+        let answer = send(&api, "POST", &renew, Some(content_type), &body).await;
+        let problem = assert_admin_problem(&answer, 400, "validation");
+        assert_eq!(problem["detail"], "the body is not JSON");
+    }
+    let answer = send(&api, "POST", &renew, None, "{\"end\":").await;
+    let problem = assert_admin_problem(&answer, 400, "validation");
+    assert_eq!(problem["detail"], "malformed JSON body");
+    let answer = send(&api, "POST", &renew, None, &"x".repeat(70_000)).await;
+    assert_admin_problem(&answer, 413, "body-too-large");
+    let after = json(
+        &admin(&api, "GET", &format!("/admin/v1/licenses/{id}"), None)
+            .await
+            .2,
+    );
+    assert_eq!(after["version"], unchanged["version"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn routes_without_query_or_body_refuse_them() {
+    let api = TestApi::new(Engine::Sqlite).await;
+    let publication = upload(&api).await;
+    let id = issued_id(&api, &loan(&publication, "user-1")).await;
+    let licence = format!("/admin/v1/licenses/{id}");
+    let before = json(&admin(&api, "GET", &licence, None).await.2);
+
+    for (method, path) in [
+        ("GET", licence.clone()),
+        ("GET", format!("{licence}/document")),
+        ("GET", format!("{licence}/status")),
+        ("POST", format!("{licence}/renew")),
+        ("POST", format!("{licence}/return")),
+        ("POST", format!("{licence}/revoke")),
+        ("POST", format!("{licence}/cancel")),
+        ("POST", "/admin/v1/users/user-1/erase".to_owned()),
+    ] {
+        let answer = admin(&api, method, &format!("{path}?reason=%3Cscript%3E"), None).await;
+        let problem = assert_admin_problem(&answer, 400, "validation");
+        assert_eq!(problem["detail"], "malformed query", "{method} {path}");
+        assert!(!String::from_utf8_lossy(&answer.2).contains("script"));
+    }
+    let answer = send(
+        &api,
+        "POST",
+        "/admin/v1/licenses?dry_run=1",
+        Some("application/json"),
+        &loan(&publication, "user-2").to_string(),
+    )
+    .await;
+    assert_admin_problem(&answer, 400, "validation");
+
+    for action in ["return", "revoke", "cancel"] {
+        let path = format!("{licence}/{action}");
+        for content_type in [None, Some("application/json")] {
+            let answer = send(&api, "POST", &path, content_type, "{\"reason\":\"x\"}").await;
+            let problem = assert_admin_problem(&answer, 400, "validation");
+            assert_eq!(problem["errors"][0]["field"], "body", "{action}");
+        }
+        let answer = send(&api, "POST", &path, None, &"x".repeat(70_000)).await;
+        assert_admin_problem(&answer, 413, "body-too-large");
+    }
+    let answer = send(&api, "POST", "/admin/v1/users/user-1/erase", None, "{}").await;
+    let problem = assert_admin_problem(&answer, 400, "validation");
+    assert_eq!(problem["errors"][0]["field"], "body");
+
+    let after = json(&admin(&api, "GET", &licence, None).await.2);
+    assert_eq!(after["version"], before["version"]);
+    assert_eq!(after["status"], "ready");
+    assert_eq!(after["user"]["id"], "user-1");
+    let answer = send(&api, "POST", &format!("{licence}/cancel"), None, "").await;
+    assert_eq!(answer.0, StatusCode::OK, "{:?}", answer.2);
+}

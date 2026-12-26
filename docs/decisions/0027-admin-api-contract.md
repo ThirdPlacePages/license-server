@@ -27,7 +27,7 @@ Every refusal is `application/problem+json` (RFC 9457 §3.1) with `Cache-Control
 
 | Type | Status | When | From `AdminError` |
 | --- | --- | --- | --- |
-| `validation` | 400 | A malformed query or JSON body (detail "malformed query" or "malformed JSON body", nothing of the parser's message), a value refused | `Invalid { field, reason }` |
+| `validation` | 400 | A malformed query or JSON body (detail "malformed query" or "malformed JSON body", nothing of the parser's message), a value refused, a query parameter or a body sent to a route that takes none, an upload that sends nothing for `server.request_timeout_seconds` | `Invalid { field, reason }` |
 | `unauthorized` | 401 | No valid bearer token | |
 | `not-found` | 404 | The id names nothing; an id that cannot be stored is not found either | `NotFound` |
 | `conflict` | 409 | A repeated publication `reference`, a withdrawn publication, a licence `reference` repeated with another publication or user, a transition the licence's status forbids | `Conflict` |
@@ -35,7 +35,7 @@ Every refusal is `application/problem+json` (RFC 9457 §3.1) with `Cache-Control
 | `publication-too-large` | 413 | A publication over `publication_limits.max_input_bytes`, declared or counted | `PublicationTooLarge` |
 | `publication-rejected` | 422 | Not an EPUB or a PDF, hostile, over another limit, or unreadable | `PublicationRejected` |
 | `internal` | 500 | The server failed | `Internal` |
-| `unavailable` | 503 | The database, the files or signing is not available | `Unavailable` |
+| `unavailable` | 503 | The database, the files or signing is not available; no permit to process a publication within `server.request_timeout_seconds` | `Unavailable` |
 
 An admin transition that the licence's status forbids, or that an LSD rule refuses (a return of a returned licence, for example), is `409 conflict` whose detail names the LSD failure type, such as `http://readium.org/license-status-document/error/return/already`. An `end` that the renewal rule refuses is `400 validation` on `end`.
 
@@ -51,7 +51,8 @@ An admin transition that the licence's status forbids, or that an LSD rule refus
 - A publication is `{id, reference, kind, title, media_type, size, sha256, created_at, withdrawn_at, encryption?}`: `kind` is `epub` or `pdf`, `size` and `sha256` (lower-case hex) are those of the protected file, times are RFC 3339 in UTC. `encryption`, only in the answer to an upload, is `{encrypted_resources, clear_resources, unlisted_clear_resources, number_of_pages}`.
 - The format is detected from the first bytes (`%PDF-`, or `PK\x03\x04` for an EPUB), whatever the `Content-Type` or the file name. Anything else is `422`.
 - A `Content-Length` over the limit is refused before the body is read; a body without one is counted as it arrives and refused once it passes the limit. The partial file is removed.
-- A repeated publication `reference` is `409`. An upload is not idempotent like Issue: a client that lost the answer looks the publication up with `?reference=`.
+- An upload holds one of `service.max_concurrent_publications` permits while its body is written. It waits for one at most `server.request_timeout_seconds`, else `503`; a body that sends no frame for that long is refused `400` on `body`. Either way the permit and the partial file are released.
+- A repeated publication `reference` is `409`: looked up before the body is read, and checked again when the publication is stored. An upload is not idempotent like Issue: a client that lost the answer looks the publication up with `?reference=`.
 - The cover of a PDF is given only by `lcp publication add --cover`: the architecture's "query or headers" cannot carry an image, and a second body format is not worth it in this version.
 
 ### Licences
@@ -69,15 +70,17 @@ An admin transition that the licence's status forbids, or that an LSD rule refus
 | `POST /admin/v1/licenses/{id}/cancel` | | `200`, a licence |
 | `POST /admin/v1/users/{id}/erase` | | `200`, `{licences, devices, events, wal_pending}` |
 
+- A repeated `reference` with the same `publication_id` and `user.id` answers the existing licence ([record 0015](0015-api-access-and-privacy.md)): every other member of the repeated request is ignored, so a changed `rights` or `user.name` changes nothing. With another publication or user it is `409`.
 - A licence request is `{publication_id, kind, user_key, text_hint, hint_url, user, rights?, renewal?, reference?}`. `kind` is `purchase` or `loan`. `user_key` is 32 bytes as 64 hex digits or Base64 ([record 0012](0012-cryptography-and-keys-at-rest.md)). `user` is `{id?, name?, email?, clear?}`, where `clear` lists `name` or `email` to leave in clear; both are encrypted by default ([record 0015](0015-api-access-and-privacy.md)). `rights` is `{print?, copy?, start?, end?}`. `renewal` is `{max_end, period_days}`, required for a loan and refused for a purchase. Unknown members are refused.
 - A licence is `{id, publication_id, reference?, kind, status, issued, updated?, status_updated, ended_at?, rights, renewal?, user: {id?, name?, email?, encrypted}, devices?, certificate_sha256?, version}`; `name` and `email` appear only when in clear. List items leave out `devices` and `certificate_sha256`.
+- The body of `renew` is read as JSON with `Content-Type: application/json`, a `+json` type, or none; an empty body or `null` renews by the period; a non-empty body with another `Content-Type` is `400`.
 - `revoke` takes no reason: LSD events carry none and nothing stores one.
 - Erasure removes a user's data as [record 0023](0023-purge-and-erasure.md) says and answers the counts; `wal_pending` says whether the deleted values may remain in the SQLite WAL file until a checkpoint.
 
 ### Paging and bodies
 
 - A page is `{items, next}`. `limit` is 1 to 500, 100 when absent; `next` is the last id when the page is full, to pass as `after`. With `reference`, the page holds the one item that has it, or none, and `after` and `limit` are refused.
-- Queries refuse unknown and repeated parameters. A JSON body is at most 64 KiB; an upload has only the publication limit.
+- Queries refuse unknown and repeated parameters, and a route that takes no query refuses any parameter. `withdraw`, `return`, `revoke`, `cancel` and `erase` take no body and refuse a non-empty one. A JSON body is at most 64 KiB; an upload has only the publication limit. The Issue body holds a User Key, so the bytes of a JSON body are copied into a buffer that is zeroised once parsed.
 - Answers carry `Cache-Control: no-store`.
 
 ### The PDF limit

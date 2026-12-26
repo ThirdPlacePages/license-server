@@ -2,18 +2,20 @@
 //! publication answers and queries, and the extractors that answer a refused
 //! query or JSON body with a problem that quotes nothing of the input.
 
-use axum::Json;
+use axum::body::Bytes;
 use axum::extract::rejection::PathRejection;
-use axum::extract::{FromRequest, FromRequestParts, OptionalFromRequest, Path, Query, Request};
+use axum::extract::{FromRequest, FromRequestParts, Path, Query, Request};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use http_body_util::BodyExt;
 use lcp_protocol::problem::PROBLEM_MEDIA_TYPE;
 use lcp_service::error::{AdminError, ConflictReason};
 use lcp_store::publication::PublicationRecord;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::problem::NO_STORE;
 
@@ -230,17 +232,154 @@ where
     }
 }
 
-/// A JSON body of at most 64 KiB: a larger one is `body-too-large`, any other
-/// refusal a `validation` problem with the fixed detail "malformed JSON body".
+/// The query of a route that takes none: any parameter is refused as a
+/// `validation` problem with the fixed detail "malformed query".
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct NoQuery;
+
+impl<S> FromRequestParts<S> for NoQuery
+where
+    S: Send + Sync,
+{
+    type Rejection = AdminProblem;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        match parts.uri.query() {
+            None | Some("") => Ok(Self),
+            Some(_) => Err(AdminProblem::with_detail(
+                ProblemKind::Validation,
+                "malformed query",
+            )),
+        }
+    }
+}
+
+/// The body of a route that takes none: a non-empty one is a `validation`
+/// problem on `body`, one over 64 KiB `body-too-large`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct NoBody;
+
+impl<S> FromRequest<S> for NoBody
+where
+    S: Send + Sync,
+{
+    type Rejection = AdminProblem;
+
+    async fn from_request(request: Request, _state: &S) -> Result<Self, Self::Rejection> {
+        let bytes = read_body(request).await?;
+        if bytes.is_empty() {
+            Ok(Self)
+        } else {
+            Err(AdminProblem::invalid("body", "must be empty"))
+        }
+    }
+}
+
+/// The whole body, copied into a buffer that is zeroised when dropped;
+/// each frame is zeroised too when nothing else holds it. A body declared or
+/// counted over 64 KiB is `body-too-large`, one that cannot be read a
+/// `validation` problem on `body`.
+async fn read_body(request: Request) -> Result<Zeroizing<Vec<u8>>, AdminProblem> {
+    let too_large = || AdminProblem::new(ProblemKind::BodyTooLarge);
+    let declared = request
+        .headers()
+        .get_all(header::CONTENT_LENGTH)
+        .iter()
+        .filter_map(|value| value.to_str().ok()?.trim().parse::<u64>().ok())
+        .max();
+    if declared.is_some_and(|length| length > MAX_JSON_BODY_BYTES as u64) {
+        return Err(too_large());
+    }
+    let mut body = request.into_body();
+    let mut bytes = Zeroizing::new(Vec::new());
+    while let Some(frame) = body.frame().await {
+        let frame = frame.map_err(|_| AdminProblem::invalid("body", "could not be read"))?;
+        let Ok(data) = frame.into_data() else {
+            continue;
+        };
+        if bytes.len().saturating_add(data.len()) > MAX_JSON_BODY_BYTES {
+            clear(data);
+            return Err(too_large());
+        }
+        bytes.extend_from_slice(&data);
+        clear(data);
+    }
+    Ok(bytes)
+}
+
+/// Zeroises `data` when nothing else holds its bytes.
+fn clear(data: Bytes) {
+    if let Ok(mut unique) = data.try_into_mut() {
+        unique.as_mut().zeroize();
+    }
+}
+
+/// Whether a request's `Content-Type`, if it has one, names JSON.
+fn content_type_is_json(request: &Request) -> Option<bool> {
+    request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .map(|value| value.to_str().is_ok_and(is_json))
+}
+
+/// An optional JSON body of at most 64 KiB, read whatever its
+/// `Content-Type` says unless that names another type: an empty body, or
+/// `null`, is `None`; a non-empty body whose `Content-Type` is neither
+/// `application/json` nor a `+json` type is a `validation` problem with the
+/// fixed detail "the body is not JSON"; one that does not parse is
+/// "malformed JSON body".
+#[derive(Debug, Clone)]
+pub(crate) struct OptionalJson<T>(pub(crate) Option<T>);
+
+impl<T, S> FromRequest<S> for OptionalJson<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = AdminProblem;
+
+    async fn from_request(request: Request, _state: &S) -> Result<Self, Self::Rejection> {
+        let declared_json = content_type_is_json(&request);
+        let bytes = read_body(request).await?;
+        if bytes.is_empty() {
+            return Ok(Self(None));
+        }
+        if declared_json == Some(false) {
+            return Err(AdminProblem::with_detail(
+                ProblemKind::Validation,
+                "the body is not JSON",
+            ));
+        }
+        serde_json::from_slice::<Option<T>>(&bytes)
+            .map(Self)
+            .map_err(|_| malformed_json())
+    }
+}
+
+/// Whether a `Content-Type` value names JSON: `application/json` or a
+/// `+json` type of `application`, in any case, with any parameters.
+fn is_json(value: &str) -> bool {
+    let essence = value
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    essence == "application/json"
+        || essence
+            .strip_prefix("application/")
+            .is_some_and(|subtype| subtype.ends_with("+json"))
+}
+
+/// A JSON body of at most 64 KiB, with `Content-Type: application/json` or
+/// a `+json` type: a larger one is `body-too-large`, any other refusal a
+/// `validation` problem with the fixed detail "malformed JSON body". The
+/// bytes read are zeroised once parsed, as a body may hold a User Key.
 #[derive(Debug, Clone)]
 pub(crate) struct AdminJson<T>(pub(crate) T);
 
-fn json_problem(status: StatusCode) -> AdminProblem {
-    if status == StatusCode::PAYLOAD_TOO_LARGE {
-        AdminProblem::new(ProblemKind::BodyTooLarge)
-    } else {
-        AdminProblem::with_detail(ProblemKind::Validation, "malformed JSON body")
-    }
+fn malformed_json() -> AdminProblem {
+    AdminProblem::with_detail(ProblemKind::Validation, "malformed JSON body")
 }
 
 impl<T, S> FromRequest<S> for AdminJson<T>
@@ -250,26 +389,15 @@ where
 {
     type Rejection = AdminProblem;
 
-    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
-        <Json<T> as FromRequest<S>>::from_request(request, state)
-            .await
-            .map(|Json(value)| Self(value))
-            .map_err(|rejection| json_problem(rejection.status()))
-    }
-}
-
-impl<T, S> OptionalFromRequest<S> for AdminJson<T>
-where
-    T: DeserializeOwned,
-    S: Send + Sync,
-{
-    type Rejection = AdminProblem;
-
-    async fn from_request(request: Request, state: &S) -> Result<Option<Self>, Self::Rejection> {
-        <Json<T> as OptionalFromRequest<S>>::from_request(request, state)
-            .await
-            .map(|value| value.map(|Json(value)| Self(value)))
-            .map_err(|rejection| json_problem(rejection.status()))
+    async fn from_request(request: Request, _state: &S) -> Result<Self, Self::Rejection> {
+        let declared_json = content_type_is_json(&request);
+        let bytes = read_body(request).await?;
+        if declared_json != Some(true) {
+            return Err(malformed_json());
+        }
+        serde_json::from_slice(&bytes)
+            .map(Self)
+            .map_err(|_| malformed_json())
     }
 }
 
@@ -530,14 +658,66 @@ mod tests {
         )
         .await;
         assert!(ok.is_ok());
+    }
 
-        let none = <AdminJson<Sample> as OptionalFromRequest<()>>::from_request(
-            json_request(Vec::new(), None),
+    async fn optional(body: &[u8], content_type: Option<&str>) -> Result<bool, AdminProblem> {
+        <OptionalJson<Sample> as FromRequest<()>>::from_request(
+            json_request(body.to_vec(), content_type),
             &(),
         )
         .await
-        .unwrap();
-        assert!(none.is_none());
+        .map(|OptionalJson(value)| value.is_some())
+    }
+
+    #[tokio::test]
+    async fn optional_json_reads_the_body_whatever_its_type_says() {
+        let sample = br#"{"name":"a"}"#;
+        assert!(!optional(b"", None).await.unwrap());
+        assert!(!optional(b"", Some("text/plain")).await.unwrap());
+        assert!(!optional(b"null", None).await.unwrap());
+        assert!(optional(sample, None).await.unwrap());
+        assert!(optional(sample, Some("application/json")).await.unwrap());
+        assert!(
+            optional(sample, Some("Application/JSON; charset=utf-8"))
+                .await
+                .unwrap()
+        );
+        assert!(
+            optional(sample, Some("application/merge-patch+json"))
+                .await
+                .unwrap()
+        );
+        for content_type in [
+            Some("text/plain"),
+            Some("application/x-www-form-urlencoded"),
+        ] {
+            let body = body(optional(sample, content_type).await.unwrap_err());
+            assert_eq!(body["detail"], "the body is not JSON");
+        }
+        let body = body(optional(b"{\"name\":", None).await.unwrap_err());
+        assert_eq!(body["detail"], "malformed JSON body");
+    }
+
+    #[tokio::test]
+    async fn no_query_and_no_body_refuse_anything_sent() {
+        let empty =
+            <NoBody as FromRequest<()>>::from_request(json_request(Vec::new(), None), &()).await;
+        assert!(empty.is_ok());
+        let refused =
+            <NoBody as FromRequest<()>>::from_request(json_request(b"{}".to_vec(), None), &())
+                .await
+                .unwrap_err();
+        assert_eq!(body(refused)["errors"][0]["field"], "body");
+        for (uri, accepted) in [("/", true), ("/?", true), ("/?a=1", false), ("/?x", false)] {
+            let (mut parts, ()) = axum::http::Request::builder()
+                .uri(uri)
+                .body(())
+                .unwrap()
+                .into_parts();
+            let result =
+                <NoQuery as FromRequestParts<()>>::from_request_parts(&mut parts, &()).await;
+            assert_eq!(result.is_ok(), accepted, "{uri}");
+        }
     }
 
     #[tokio::test]

@@ -1,12 +1,14 @@
 //! The publication operations of the admin API (record 0027): upload, get,
 //! list and withdraw.
 
-use axum::Json;
+use std::time::Duration;
+
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
 use http_body_util::BodyExt;
-use lcp_service::error::AdminError;
+use lcp_service::error::{AdminError, ConflictReason};
 use lcp_service::publications::{AddPublication, IncomingPublication, PublicationSource};
 use lcp_service::service::Service;
 use tokio::io::AsyncWriteExt;
@@ -14,9 +16,11 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use crate::admin::dto::{
-    AddPublicationQuery, AdminId, AdminProblem, AdminQuery, DEFAULT_PAGE, EncryptionJson,
-    ProblemJson, PublicationJson, PublicationListQuery, PublicationPage, admin_problem,
+    AddPublicationQuery, AdminId, AdminProblem, AdminQuery, DEFAULT_PAGE, EncryptionJson, NoBody,
+    NoQuery, ProblemJson, ProblemKind, PublicationJson, PublicationListQuery, PublicationPage,
+    admin_problem,
 };
+use crate::admin::{PREFIX, UploadTimeout};
 use crate::problem::NO_STORE;
 
 const PROBLEM: &str = "application/problem+json";
@@ -44,18 +48,19 @@ pub(crate) fn routes() -> OpenApiRouter<Service> {
     responses(
         (status = 201, description = "The publication was protected and stored.", body = PublicationJson,
             headers(("Location" = String, description = "The path of the publication."))),
-        (status = 400, description = "A malformed query, or a value refused.", body = ProblemJson, content_type = PROBLEM),
+        (status = 400, description = "A malformed query, a value refused, or a body that sent nothing for the request timeout.", body = ProblemJson, content_type = PROBLEM),
         (status = 401, description = "No valid bearer token.", body = ProblemJson, content_type = PROBLEM),
-        (status = 409, description = "Another publication has the reference.", body = ProblemJson, content_type = PROBLEM),
+        (status = 409, description = "Another publication has the reference; looked up before the body is read, and again once it is stored.", body = ProblemJson, content_type = PROBLEM),
         (status = 413, description = "The publication is larger than the limit.", body = ProblemJson, content_type = PROBLEM),
         (status = 422, description = "Not an EPUB or a PDF, hostile, over another limit or unreadable.", body = ProblemJson, content_type = PROBLEM),
         (status = 500, description = "The server failed.", body = ProblemJson, content_type = PROBLEM),
-        (status = 503, description = "The database or the files are not available.", body = ProblemJson, content_type = PROBLEM),
+        (status = 503, description = "The database or the files are not available, or no permit to process a publication was obtained within the request timeout.", body = ProblemJson, content_type = PROBLEM),
     ),
     security(("bearer" = []))
 )]
 async fn add_publication(
     State(service): State<Service>,
+    Extension(UploadTimeout(timeout)): Extension<UploadTimeout>,
     AdminQuery(query): AdminQuery<AddPublicationQuery>,
     request: Request,
 ) -> Response {
@@ -63,7 +68,18 @@ async fn add_publication(
     if declared_length(&request).is_some_and(|length| length > limit) {
         return admin_problem(AdminError::PublicationTooLarge { limit });
     }
-    let incoming = match receive(&service, request, limit).await {
+    if let Some(reference) = &query.reference {
+        match service.publication_by_reference(reference).await {
+            Ok(_) => {
+                return admin_problem(AdminError::Conflict {
+                    reason: ConflictReason::PublicationReferenceTaken,
+                });
+            }
+            Err(AdminError::NotFound { .. }) => {}
+            Err(error) => return admin_problem(error),
+        }
+    }
+    let incoming = match receive(&service, request, limit, timeout).await {
         Ok(incoming) => incoming,
         Err(problem) => return problem.into_response(),
     };
@@ -92,7 +108,7 @@ async fn add_publication(
     );
     let mut response = answer(StatusCode::CREATED, &json);
     if let Ok(location) =
-        HeaderValue::from_str(&format!("/admin/v1/publications/{}", added.record.id))
+        HeaderValue::from_str(&format!("{PREFIX}/publications/{}", added.record.id))
     {
         response.headers_mut().insert(header::LOCATION, location);
     }
@@ -111,14 +127,25 @@ fn declared_length(request: &Request) -> Option<u64> {
 }
 
 /// Writes the body, frame by frame, to an incoming file, refusing it as soon
-/// as it passes `limit` bytes; the file is removed on any refusal.
+/// as it passes `limit` bytes or sends no frame for `timeout`; the file and
+/// the permit are released on any refusal. A permit not obtained within
+/// `timeout` is `unavailable`.
 async fn receive(
     service: &Service,
     request: Request,
     limit: u64,
+    timeout: Duration,
 ) -> Result<IncomingPublication, AdminProblem> {
     let files = || AdminProblem::from(AdminError::Unavailable { what: "files" });
-    let mut incoming = service.incoming().await.map_err(AdminProblem::from)?;
+    let mut incoming = tokio::time::timeout(timeout, service.incoming())
+        .await
+        .map_err(|_| {
+            AdminProblem::with_detail(
+                ProblemKind::Unavailable,
+                "no publication can be processed now: try again later",
+            )
+        })?
+        .map_err(AdminProblem::from)?;
     let handle = incoming
         .file()
         .map_err(AdminProblem::from)?
@@ -127,7 +154,15 @@ async fn receive(
     let mut file = tokio::fs::File::from_std(handle);
     let mut body = request.into_body();
     let mut written: u64 = 0;
-    while let Some(frame) = body.frame().await {
+    loop {
+        let frame = tokio::time::timeout(timeout, body.frame())
+            .await
+            .map_err(|_| {
+                AdminProblem::invalid("body", "nothing received within the request timeout")
+            })?;
+        let Some(frame) = frame else {
+            break;
+        };
         let frame = frame.map_err(|_| AdminProblem::invalid("body", "could not be read"))?;
         let Ok(data) = frame.into_data() else {
             continue;
@@ -153,6 +188,7 @@ async fn receive(
     params(("id" = String, Path, description = "The publication id.")),
     responses(
         (status = 200, description = "The publication.", body = PublicationJson),
+        (status = 400, description = "A query parameter, which the route does not take.", body = ProblemJson, content_type = PROBLEM),
         (status = 401, description = "No valid bearer token.", body = ProblemJson, content_type = PROBLEM),
         (status = 404, description = "No publication has this id.", body = ProblemJson, content_type = PROBLEM),
         (status = 500, description = "The server failed.", body = ProblemJson, content_type = PROBLEM),
@@ -160,7 +196,11 @@ async fn receive(
     ),
     security(("bearer" = []))
 )]
-async fn get_publication(State(service): State<Service>, AdminId(id): AdminId) -> Response {
+async fn get_publication(
+    State(service): State<Service>,
+    AdminId(id): AdminId,
+    _: NoQuery,
+) -> Response {
     match service.publication(&id).await {
         Ok(record) => answer(StatusCode::OK, &PublicationJson::new(&record, None)),
         Err(error) => id_problem(error),
@@ -224,14 +264,21 @@ async fn list_publications(
     params(("id" = String, Path, description = "The publication id.")),
     responses(
         (status = 200, description = "The publication, withdrawn.", body = PublicationJson),
+        (status = 400, description = "A query parameter or a body, which the route does not take.", body = ProblemJson, content_type = PROBLEM),
         (status = 401, description = "No valid bearer token.", body = ProblemJson, content_type = PROBLEM),
         (status = 404, description = "No publication has this id.", body = ProblemJson, content_type = PROBLEM),
+        (status = 413, description = "The body is larger than 64 KiB.", body = ProblemJson, content_type = PROBLEM),
         (status = 500, description = "The server failed.", body = ProblemJson, content_type = PROBLEM),
         (status = 503, description = "The database is not available.", body = ProblemJson, content_type = PROBLEM),
     ),
     security(("bearer" = []))
 )]
-async fn withdraw_publication(State(service): State<Service>, AdminId(id): AdminId) -> Response {
+async fn withdraw_publication(
+    State(service): State<Service>,
+    AdminId(id): AdminId,
+    _: NoQuery,
+    _: NoBody,
+) -> Response {
     match service.withdraw_publication(&id).await {
         Ok(record) => answer(StatusCode::OK, &PublicationJson::new(&record, None)),
         Err(error) => id_problem(error),

@@ -10,7 +10,11 @@ pub(crate) const NO_STORE: HeaderValue = HeaderValue::from_static("no-store");
 
 /// `details` with `status`, as `application/problem+json`, never stored.
 pub(crate) fn problem(status: u16, details: &ProblemDetails) -> Response {
-    let mut response = Response::new(Body::from(details.to_json_bytes()));
+    problem_bytes(status, details.to_json_bytes())
+}
+
+fn problem_bytes(status: u16, bytes: Vec<u8>) -> Response {
+    let mut response = Response::new(Body::from(bytes));
     *response.status_mut() =
         StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let headers = response.headers_mut();
@@ -25,10 +29,16 @@ pub(crate) fn problem(status: u16, details: &ProblemDetails) -> Response {
 /// An `about:blank` problem with `status`, or the LSD `server` problem at 500
 /// for a status that has no `about:blank` title.
 pub(crate) fn about_blank(status: u16) -> Response {
-    match ProblemDetails::about_blank(status) {
-        Some(details) => problem(status, &details),
-        None => server(500),
+    if let Some(details) = ProblemDetails::about_blank(status) {
+        return problem(status, &details);
     }
+    let title = match status {
+        412 => "Precondition Failed",
+        416 => "Range Not Satisfiable",
+        _ => return server(500),
+    };
+    let body = serde_json::json!({"type": "about:blank", "title": title, "status": status});
+    problem_bytes(status, body.to_string().into_bytes())
 }
 
 /// The LSD `server` problem with `status`, 500 or 503.

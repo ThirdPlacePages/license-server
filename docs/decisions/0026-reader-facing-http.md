@@ -55,12 +55,13 @@ These are the templates of the links the server writes, so a reading app follows
 - The client is the connection's address. When that address is in `server.trusted_proxies`, the client is the right-most address of the `X-Forwarded-For` values (in order, split on commas) that is not itself a trusted proxy; a value that is not an IP address stops the walk and the connection's address is counted. A header value that is not visible ASCII is ignored. An IPv4-mapped IPv6 address is taken as its IPv4 address, on the connection and in the header (record 0015).
 - A client is counted under its IPv4 address, or the /64 of its IPv6 address: one subscriber usually holds a whole /64 and would otherwise get a new bucket per address.
 - The defaults are 120 requests a minute with a burst of 60 per client (record 0024). Over the limit, the answer is `429 about:blank` with `Retry-After` in whole seconds, at least 1.
-- Counters are in memory and per instance (record 0015). The buckets that are full again are dropped when there are more than 100,000, at most once a minute, by a request, not a background task (record 0009): a flood of new addresses cannot make every request walk the map.
+- Counters are in memory and per instance (record 0015). The buckets that are full again are dropped by a request, not a background task (record 0009): once a minute when there are more than 100,000, and at once when one request in 1,024 finds more than twice the larger of 100,000 and what the last prune kept. A flood of new addresses can neither make every request walk the map nor grow it without bound between prunes.
 
 ### Publications
 
 - With `service.publication_redirect_base` set, the route answers `302` with `Location: {base}/{file_key}`, the name of the stored file under the operator's storage (record 0015).
-- Otherwise the server serves the stored file, with `Content-Length`, `HEAD`, `Range` (`206`) and conditional requests. A stored file that is missing is a `500`: the record says it exists.
+- The `302` carries `Cache-Control: no-store`: the route answers only while the licence lets it, and a cached redirect would outlive that.
+- Otherwise the server serves the stored file, with `Content-Length`, `HEAD`, `Range` (`206`) and conditional requests. A range that cannot be satisfied is `416 about:blank` with `Content-Range: bytes */{length}` (RFC 9110 §15.5.17), a failed `If-Match` or `If-Unmodified-Since` `412 about:blank`. A stored file that is missing, or cannot be read, is a `500`: the record says it exists.
 
 ### Health and readiness
 
@@ -71,10 +72,12 @@ These are the templates of the links the server writes, so a reading app follows
 
 - The server speaks HTTP/1.1 only. TLS, HTTP/2, connection limits and slow clients are the reverse proxy's: the server sets no header-read timeout.
 - A reader request that takes over `server.request_timeout_seconds`, 30 by default, is answered `503` with the LSD `server` problem; the timeout covers the answer's head, not a publication being streamed.
+- On `SIGINT` or `SIGTERM` both listeners stop accepting and the requests in flight may finish, for at most `server.request_timeout_seconds`. Then the server stops waiting, logs a warning if connections are still open, and closes the service; those connections end with the process.
+- No CORS header is sent and no preflight is answered: the reading apps of the LSD analysis are native, not browsers. This stays so until a browser client is in scope.
 
 ### Logs
 
-- A request log line holds the method, the route template (`/lsd/{license_id}`, or `unmatched`), the status and the duration; never the path, the query, a header or the body. The licence id is a capability and the query holds device data, so neither is logged (record 0015, OD-60).
+- A request log line holds the method (`other` for one that is not of RFC 9110 or `PATCH`), the route template (`/lsd/{license_id}`, or `unmatched`), the status and the duration; never the path, the query, a header or the body. The licence id is a capability and the query holds device data, so neither is logged (record 0015, OD-60).
 - A licence signed under step 2 of record 0010 logs a warning, and one signed by a retired credential an information line (record 0025), each with the record version and the certificate fingerprint, never the licence id.
 
 ## Consequences
@@ -87,4 +90,4 @@ These are the templates of the links the server writes, so a reading app follows
 
 ## Sources
 
-All read on 2026-12-26: the documents linked above (this repository, MIT); [Readium LSD 1.0](https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/releases/lsd/latest.md) §2.1, §3, and [Readium LCP 1.0](https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/releases/lcp/latest.md) §3.2, §3.5, lcp-specs `812dd91d6b90087e657a5c94d04e6f16abd8873b`, BSD 3-Clause; [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) (Problem Details) and [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) §15.5.6 (`405` and `Allow`), §10.2.3 (`Retry-After`); [RFC 6585](https://www.rfc-editor.org/rfc/rfc6585) §4 (`429`).
+All read on 2026-12-26: the documents linked above (this repository, MIT); [Readium LSD 1.0](https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/releases/lsd/latest.md) §2.1, §3, and [Readium LCP 1.0](https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/releases/lcp/latest.md) §3.2, §3.5, lcp-specs `812dd91d6b90087e657a5c94d04e6f16abd8873b`, BSD 3-Clause; [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) (Problem Details) and [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110) §15.5.6 (`405` and `Allow`), §15.5.13 (`412`), §15.5.17 (`416`), §10.2.3 (`Retry-After`); [RFC 6585](https://www.rfc-editor.org/rfc/rfc6585) §4 (`429`).
