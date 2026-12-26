@@ -11,7 +11,7 @@ Tasks `crypto-publication` and `licensing` are merged into `main` (ce385d1, e21a
 |---|---|---|---|---|---|
 | 01 | lifecycle-model | - | 638d7b4 | landed | lcp-license tests, clippy, workspace check green. Record 0021. New public API lifecycle. |
 | 02 | test-postgres | - | f4104ac | landed | 3 container tests and builders green with and without the feature. New test dependencies. |
-| 03 | store-foundation | 01, 02 | - | planned | the task's only migration; new dependency `sqlx`; runs Docker |
+| 03 | store-foundation | 01, 02 | 0901969 | landed | 25 tests on SQLite and PostgreSQL, clippy and workspace check green. New dependency sqlx 0.9.1. New public API Store, StoreOptions, StoreError. |
 | 04 | lifecycle-transitions | 01 | 63c9fe1 | landed | lcp-license tests and clippy green (11 new). Public API transition. |
 | 05 | interaction-values | 01 | 4b1d86c | landed | lcp-license and lcp-protocol tests and clippy green (8 new). Public API interaction and parse_rfc3339. |
 | 06 | status-document | 01 | dad3a3a | landed | lcp-license tests and clippy green (6 new). Public API status_document. |
