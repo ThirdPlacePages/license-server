@@ -71,3 +71,19 @@ Verdict: request changes; locking is correct on both engines, but lock waits and
 | 09.6 | Nit | Stale `#[allow(dead_code)]` (same as 08.5). | |
 | 09.7 | Nit | Repeated known-device registrations each move `status_updated`; not documented. | |
 | 09.8 | Nit | Two queries under the lock where one would do. | |
+
+## 02-test-postgres, 03-store-foundation
+
+Verdict: request changes (small); the two migrations agree column for column.
+
+| # | Severity | Finding | Outcome |
+|---|---|---|---|
+| 03.1 | Should fix | PostgreSQL lock waits have no limit, and a lock timeout on either engine is `Other` (same as 09.2, 09.3). | |
+| 03.2 | Should fix | `#[allow(dead_code)]` on `mod engine` and on `SealingKeys::seal` and `open` are stale. | |
+| 03.3 | Should fix | The filters `docs/testing.md` gives for a run without Docker skip most Docker-free tests. | |
+| 03.4 | Nit | `max_connections: 0` hangs for 30 s and then reports a timeout. | |
+| 03.5 | Nit | A database migrated by another build reports `Database { Migration }` instead of `SchemaNotCurrent`. | |
+| 03.6 | Nit | The schema check would count down migrations. | |
+| 03.7 | Nit | PostgreSQL text keys take the database's collation; SQLite compares bytes. | |
+| 03.8 | Nit | The `user_name` state constraint is untested. | |
+| 02.9 | Nit | The image tag `17-alpine` floats. | rejected: the tests need PostgreSQL 17, not a patch release, and a pin would go stale |
