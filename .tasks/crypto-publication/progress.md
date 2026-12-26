@@ -1,6 +1,6 @@
 # Progress: Legacy cryptography and publication protection (Phase 2)
 
-Stage: Execute
+Stage: `Review`
 Updated: 2026-12-26
 Integration branch: task/crypto-publication/integration
 
@@ -18,12 +18,14 @@ Integration branch: task/crypto-publication/integration
 | 09 | crypto-signing | 02, 07 | 4a2227f | landed | per-crate fmt, clippy, test green. Public API: signing. Ran ahead of 07 (only Cargo.toml was shared). Added the lcp-test-support workspace row. |
 | 10 | epub-protect | 07, 08 | 210647d | landed | per-crate fmt, clippy, tests green. Refuses case variants of the names it writes. |
 | 11 | epub-decrypt-inspect | 10 | 5c459f5 | landed | per-crate fmt, clippy, tests green. |
-| 12 | interop-detection | 07, 09, 11 | - | planned | runs Docker |
+| 12 | interop-detection | 07, 09, 11 | 983304b | landed | 87 + 38 tests green; interop run PASS both ways (lcpencrypt 2.1.0, OpenSSL 3.5.10). |
 
 Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
+- PO test skipped: the run is unsupervised.
+- 12: lcpencrypt encrypts an empty file that we keep clear; we decrypt it.
 - 11: decrypt refuses a case variant of mimetype as protect does.
 - 11, for Review: a non-integer OriginalLength is read as absent, so decrypt skips the length check for that entry.
 - 10, for Review: protect can write output our readers refuse under the same limits (max_entries plus the added encryption.xml, an entry or output over the size limits, a stored entry compressing past 200:1, very long names past max_document_bytes).
