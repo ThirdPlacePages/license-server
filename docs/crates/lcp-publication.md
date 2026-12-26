@@ -193,7 +193,54 @@ A `CipherReference/@URI` is the entry name as a percent-encoded path from the ro
 
 ### Decrypting and inspecting
 
-Filled when built.
+`epub::decrypt` and `epub::inspect` read a protected EPUB from any producer, ours or another's, through the [ZIP checks](#zip-checks) and [reading the structure](#reading-the-structure), so the hostile-input checks are those of protecting. Both refuse two `EncryptedData` naming the same resolved path (`Hostile`, `DuplicateEncryptedData`, at `encryption.xml`; [record 0018](../decisions/0018-publication-processing-details.md), decision 3). Neither runs the plan of protection, so a publication is not refused for being protected. Each `EncryptedData` is one of:
+
+| `EncryptedData` | Recognised by |
+|---|---|
+| font obfuscation | IDPF's or Adobe's `Algorithm` |
+| LCP | otherwise, the `RetrievalMethod` `URI` `license.lcpl#/encryption/content_key` (LCP-2.2-8); its `Type` is not read, as the Kotlin and Swift toolkits do not read it |
+| anything else | neither |
+
+XML is read by namespace, whatever the prefixes, so the shape of the [observed server](../implementation/observed-lcp-server.md) is read like ours: every element redeclaring its namespace as the default, empty elements with end tags, `encryption.xml` deflated (OBS-11), and pad bytes that are not PKCS#7, of which only the last is used (OBS-8, OBS-10; [record 0012](../decisions/0012-cryptography-and-keys-at-rest.md)). An `OriginalLength` that is not an unsigned integer is read as absent.
+
+#### Decrypting
+
+`epub::decrypt(input, key, output, limits)` decrypts an EPUB with its Content Key and returns `DecryptedEpub`, the number of resources decrypted. It is a verification tool: it checks no licence and no signature, and what it writes is the publication in clear, to be handled as such. `input` and `output` must not be the same file. CBC does not authenticate, so after an error what was written is to be discarded.
+
+Beside the refusals above, and before anything is written, it refuses:
+
+| Refused when | Error |
+|---|---|
+| an `EncryptedData` that is not a font obfuscation is not LCP, its algorithm is not `aes256-cbc`, or its `Compression` `Method` is neither absent, `0` nor `8` | `Unreadable`, `UnsupportedEncryption` |
+| an LCP resource is not in the archive | `Decryption`, `MissingEntry` |
+| there is no `mimetype` but an entry equal to it after canonical normalisation and full case folding | `Hostile`, `AmbiguousReference` |
+
+The output:
+
+| In the output | What it holds |
+|---|---|
+| `mimetype`, first | `application/epub+zip`, stored |
+| then every other entry, in the input's central directory order | an LCP resource decrypted, deflated in the ZIP when it was deflated before encryption, else stored; a directory entry; or any other file copied with its ZIP method and content |
+| `META-INF/encryption.xml`, last | only the font obfuscations, which stay obfuscated, written as [protection](#protecting) writes them; left out when there are none |
+
+`META-INF/license.lcpl` is left out ([record 0018](../decisions/0018-publication-processing-details.md), decision 8).
+
+Each resource follows step 6 of the [cryptography analysis](../specifications/cryptography-analysis.md#decryption-by-a-consumer): split off the IV, decrypt, strip the pad, inflate when `Method` is `8`, and compare the length with `OriginalLength` when given (`Decryption`, `LengthMismatch`). A wrong key or damaged data is `Decryption`, `Padding` or `Inflate`. `max_entry_bytes` bounds each resource, `max_total_bytes` all of them together and `max_ratio` each against its encrypted bytes (see [Writing and decrypting entries](#writing-and-decrypting-entries)).
+
+#### Inspecting
+
+`epub::inspect(input, limits)` needs no key, decrypts nothing and checks nothing against the content. It returns `EpubInspection`:
+
+| Member | What it holds |
+|---|---|
+| `title` | the title of the first rendition |
+| `renditions` | the path of each rendition's package document |
+| `entries` | every entry in central directory order: index, path, ZIP method, declared size, compressed size and state |
+| `has_license` | whether `META-INF/license.lcpl` is there |
+| `lcp_protected` | whether any `EncryptedData` is LCP |
+| `remote_resources` | the manifest items, over all renditions, with a remote `href` |
+
+An entry's state is `Clear`, `Directory`, `Obfuscated` with its algorithm, or `Encrypted` with the algorithm, whether it is LCP, and the `Compression` `Method` and `OriginalLength`, all as `encryption.xml` declares them. An algorithm this crate does not decrypt is reported, not refused. Paths come from the input: whoever prints them must escape them.
 
 ## LCP for PDF
 
