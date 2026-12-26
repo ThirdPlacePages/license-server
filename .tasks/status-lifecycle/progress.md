@@ -1,6 +1,6 @@
 # Progress: Status lifecycle and storage (Phase 4)
 
-Stage: Execute
+Stage: Review
 Updated: 2026-12-26
 Integration branch: task/status-lifecycle/integration
 
@@ -19,12 +19,14 @@ Tasks `crypto-publication` and `licensing` are merged into `main` (ce385d1, e21a
 | 08 | store-licences | 01, 07 | b7468ce | landed | 79 lcp-store tests on both engines and clippy green. New public API issue_license, license, record_certificate. |
 | 09 | store-transitions | 04, 08 | 51f158a | landed | 106 lcp-store tests on both engines, concurrency included, and clippy green. New public API transitions. |
 | 10 | store-privacy | 06, 09 | fff20db | landed | 128 lcp-store tests on both engines and clippy green. Record 0023. |
-| 11 | store-admin | 10 | - | planned | runs Docker |
+| 11 | store-admin | 10 | dd489a6 | landed | lcp-store tests on both engines and clippy green. New public API lists, reseal, key_usage, ping. |
 
 Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
+- For Review: `list_publications` reads each row in its own statement; make `publication::to_record` `pub(crate)` and read the page in one.
+- No PO test: the run is unsupervised, so Execute goes to Review.
 - 10: a licence that has not ended keeps its user fields when its user is erased; only its devices and events go (record 0023). For Review: the `#[allow(dead_code)]` on `license::replace_materials` is stale.
 - For Review: the `#[allow(dead_code)]` on `license::update_license` and `StoredLicense::certificate_sha256` are stale since section 09.
 - For Review: the "Errors." paragraph of docs/crates/lcp-license.md names neither `StatusError` nor `QueryRefusal`.
