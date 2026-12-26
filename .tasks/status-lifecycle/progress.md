@@ -13,7 +13,7 @@ Tasks `crypto-publication` and `licensing` are merged into `main` (ce385d1, e21a
 | 02 | test-postgres | - | f4104ac | landed | 3 container tests and builders green with and without the feature. New test dependencies. |
 | 03 | store-foundation | 01, 02 | - | planned | the task's only migration; new dependency `sqlx`; runs Docker |
 | 04 | lifecycle-transitions | 01 | 63c9fe1 | landed | lcp-license tests and clippy green (11 new). Public API transition. |
-| 05 | interaction-values | 01 | - | planned | makes `lcp_protocol::timestamp::parse_rfc3339` public |
+| 05 | interaction-values | 01 | 4b1d86c | landed | lcp-license and lcp-protocol tests and clippy green (8 new). Public API interaction and parse_rfc3339. |
 | 06 | status-document | 01 | dad3a3a | landed | lcp-license tests and clippy green (6 new). Public API status_document. |
 | 07 | store-publications | 03 | - | planned | writes record 0022; runs Docker |
 | 08 | store-licences | 01, 07 | - | planned | runs Docker |
