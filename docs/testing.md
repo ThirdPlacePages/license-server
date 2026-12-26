@@ -62,6 +62,13 @@ Tests that touch storage run on real database engines: SQLite files and PostgreS
 - A test of concurrency forces the overlap rather than hoping for it: it holds the lock past the store (the row with `SELECT … FOR UPDATE` on PostgreSQL, the write lock with `BEGIN IMMEDIATE` on SQLite), spawns the tasks, and on PostgreSQL releases the lock only once `pg_stat_activity` shows every task waiting on a lock (`crates/lcp-store/tests/concurrency.rs`).
 - Testcontainers' watchdog is off, so a run interrupted before its containers drop leaves them behind. Remove them with `docker ps -aq --filter name=tpp-lcp-test- | xargs docker rm -f`, only when that list is not empty.
 
+## Service, API and CLI tests
+
+The tests of `lcp-service`, `lcp-api` and `lcp-cli` that touch storage are written once, as `async fn name(engine: Engine)`, and listed in the file's `common::on_both_engines!(name, …)`, written like the store's: it makes `sqlite::name` and `postgres::name`.
+
+- In `crates/lcp-service/tests/common/mod.rs`, `TestService::new(engine)` is a service on a migrated database (a SQLite file in a fresh temporary directory, or a PostgreSQL container of its own), with a storage directory `files/` in the same directory, a random key-encryption key, a fresh test chain whose provider certificate is the one active credential, the basic profile, and settings with base `https://lcp.example.org`, provider `https://provider.example`, `allow_test_profile` on and the defaults of the rest. `with_settings(engine, edit)` changes the settings first. `TestSetup` is the same before the service is opened, unmigrated, for the start-up tests.
+- Without Docker, `cargo test -p lcp-service -- --skip postgres` runs every test but the PostgreSQL half, and `sqlite::` runs only the SQLite half of the shared tests.
+
 ## Interoperability
 
 Two scripts check our code against implementations that are not ours, in containers; what they check and their results are in [interoperability](implementation/interoperability.md). Neither is part of `cargo test` or the workspace checks.

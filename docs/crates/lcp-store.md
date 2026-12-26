@@ -18,6 +18,7 @@ It runs on `sqlx` 0.9 and needs a Tokio runtime. It emits no logs: `sqlx`'s stat
 | `transition` | `LicenseState`; `Store::{license_state, register, renew, return_license, revoke, cancel}` |
 | `privacy` | `PurgeReport`, `ErasureReport`; `Store::{purge_device_data, erase_user}` |
 | `admin` | `Page`, `LicenseFilter`, `ResealReport`, `KeyUsage`, `MAX_PAGE`; `Store::{list_licenses, list_publications, reseal, key_usage, ping}` |
+| `files` | `FileStore`, `IncomingFile`, `FileStoreError`, `new_file_key` |
 
 ## Engines and options
 
@@ -71,6 +72,19 @@ Several licence rows (purge, erasure) are locked in ascending id order; a transi
 ## Publications
 
 `publication` holds `PublicationKind` (`Epub`, `Pdf`), `NewPublication` and `PublicationRecord`, and five methods of `Store`. `add_publication(new, &content_key, now)` checks the admin strings (`reference` and `media_type` up to 255 characters, `title` and `file_key` up to 2048), makes the id, a random UUID version 4, and writes the row; a reference another publication has is `PublicationReferenceTaken`. `publication(id)` and `publication_by_reference(reference)` read a record, `None` when there is none. `publication_content_key(id)` opens the Content Key, for the service only. `withdraw_publication(id, now)` locks the publication row (`SELECT … FOR UPDATE` on PostgreSQL, `BEGIN IMMEDIATE` on SQLite), the lock Issue takes, and sets `withdrawn_at` once: withdrawing again keeps the first time (the `UPDATE` also requires `withdrawn_at IS NULL`); an unknown id is `PublicationNotFound`, and a row that cannot be read is `CorruptValue` and is not withdrawn. The Content Key is sealed under the current key-encryption key with AES-256-GCM, its associated data the bytes `lcp-store content-key v1`, a zero byte and the publication id, so a sealed key copied to another row does not open ([record 0022](../decisions/0022-storage-at-rest.md)). No record holds the Content Key, and the `Debug` of `NewPublication` and `PublicationRecord` shows neither the reference, the title nor the file key. A `title` with a line break or another control character is refused (`InvalidText`), not altered: an importer cleans titles before it adds them.
+
+## Publication files
+
+`files` keeps the protected publication files in one directory, the storage directory, with blocking `std::fs` calls that an async caller runs on a blocking thread. It holds no database and no key.
+
+- A key is the name of a stored file: 1 to 128 characters of `a`–`z`, `0`–`9`, `.` and `-`, not starting with `.`. Anything else, a `/`, `..` or NUL among them, is `InvalidKey` before any file call. `new_file_key(extension)` draws one: 32 random lower-case hex digits, `.` and the extension (`epub`, `lcpdf`).
+- `FileStore::open(root)` needs `root` to be a directory (`NotADirectory`) and creates `root/incoming/`, mode `0700` on Unix.
+- `create_incoming()` makes an empty file `incoming/<random>.part`, mode `0600`, opened for reading and writing. An `IncomingFile` is removed when it drops unless it was committed.
+- `IncomingFile::commit(store, key)` syncs the file, hard-links it to `root/<key>`, removes its incoming name and syncs the directory on Unix. A link never replaces an existing file, so committing onto a key that is taken is `Exists` and leaves the stored file as it was; `rename` is not used because it would replace it. A stored file never changes, so the `length` and `hash` of a licence's `publication` link describe it for as long as it exists ([record 0011](../decisions/0011-license-wire-format.md)).
+- On a failure after the link, the stored name is removed again: a failed commit stores nothing. A failure before the commit leaves only the incoming file, which drops; a process that aborts leaves it in `incoming/`.
+- `remove_stale_incoming(older_than)` removes the `.part` files of `incoming/` last modified longer ago than `older_than` and returns how many. Several instances may share the directory, so a younger file is left alone; the service passes 24 hours at start-up.
+- `path_of(key)`, `open_file(key)` and `remove(key)` reach a stored file; removing a key with no file is not an error. `probe()` creates, syncs and removes an incoming file, for readiness.
+- `FileStoreError::Io` names the operation and keeps the operating system's error; no message holds a path.
 
 ## Licences
 

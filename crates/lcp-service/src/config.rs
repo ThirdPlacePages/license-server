@@ -1084,3 +1084,42 @@ fn authority(url: &str) -> Option<&str> {
     url.split_once("://")
         .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
 }
+
+/// Why [`open_service`] did not open the service.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum OpenError {
+    /// A key file could not be loaded.
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+    /// The service refused to start.
+    #[error(transparent)]
+    Start(#[from] crate::service::StartError),
+}
+
+/// Loads the sealing keys and the signing credentials of `config`, checked at
+/// `now`, and starts the service with `profiles`.
+///
+/// # Errors
+///
+/// [`OpenError::Config`] with what [`load_sealing_keys`] or
+/// [`load_credentials`] refuses; [`OpenError::Start`] with what
+/// [`Service::open`](crate::service::Service::open) refuses.
+pub async fn open_service(
+    config: &Config,
+    profiles: lcp_crypto::profile::Profiles,
+    now: OffsetDateTime,
+) -> Result<crate::service::Service, OpenError> {
+    let sealing = load_sealing_keys(&config.keys)?;
+    let credentials = load_credentials(&config.keys, now)?;
+    let service = crate::service::Service::open(crate::service::ServiceParts {
+        settings: config.service.clone(),
+        database: config.database.clone(),
+        storage_directory: config.storage_directory.clone(),
+        sealing,
+        credentials,
+        profiles,
+    })
+    .await?;
+    Ok(service)
+}
