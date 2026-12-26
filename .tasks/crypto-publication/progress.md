@@ -7,7 +7,7 @@ Integration branch: task/crypto-publication/integration
 ## Sections
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
-| 01 | crypto-values | - | - | planned | |
+| 01 | crypto-values | - | 4347423 | landed | per-crate fmt, clippy, test green (NIST, OpenSSL vectors). Public API: lcp-crypto. New deps: aes, cbc, sha2, zeroize, getrandom, aws-lc-rs. |
 | 02 | test-support | 01 | - | planned | |
 | 03 | crypto-resources-profiles | 01 | - | planned | |
 | 04 | publication-crate | 02, 03 | - | planned | writes record 0018 |
