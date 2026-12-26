@@ -115,7 +115,45 @@ Tests: `tests/admin_publications.rs`, on both engines, covers the token refusals
 
 ### Licences
 
-Filled when built.
+| Route | Success | Failures |
+| --- | --- | --- |
+| `POST /admin/v1/licenses` | `201`, or `200` for a matching repeat of `reference`; the License Document, `Location` | `400`, `404` for an unknown publication, `409` for a withdrawn publication or a `reference` of another licence, `413`, `503` |
+| `GET /admin/v1/licenses/{id}` | `200`, the licence | `404` |
+| `GET /admin/v1/licenses?user=&publication=&status=&after=&limit=` or `?reference=` | `200`, `{items, next}` | `400` |
+| `GET /admin/v1/licenses/{id}/document` | `200`, the License Document, signed now | `404`, `503` |
+| `GET /admin/v1/licenses/{id}/status` | `200`, `{status_document, devices: [{id, name, first_registered}]}` | `404` |
+| `POST /admin/v1/licenses/{id}/renew` | `200`, the licence | `400` on `end`, `404`, `409` |
+| `POST /admin/v1/licenses/{id}/return` | `200`, the licence | `404`, `409` |
+| `POST /admin/v1/licenses/{id}/revoke` | `200`, the licence; again, unchanged | `404`, `409` |
+| `POST /admin/v1/licenses/{id}/cancel` | `200`, the licence | `404`, `409` |
+| `POST /admin/v1/users/{id}/erase` | `200`, `{licences, devices, events, wal_pending}` | `400` |
+
+- An Issue request is JSON: `{publication_id, kind, user_key, text_hint, hint_url, user, rights?, renewal?, reference?}`. `kind` is `purchase` or `loan`. `user_key` is the User Key, 32 bytes as 64 hexadecimal digits or padded Base64; anything else is `400` on `user_key`. `user` is `{id?, name?, email?, clear?}`: `name` and `email` are encrypted unless `clear` lists them, and `clear` may list only fields given. `rights` is `{print?, copy?, start?, end?}`, dates in RFC 3339. `renewal` is `{max_end, period_days}`, `period_days` 1 to 36 500, required for a loan and refused for a purchase. Unknown members, a body that is not JSON or has no `Content-Type: application/json`, and a value with a control character, U+2028 or U+2029 are `400`; a body over 64 KiB is `413 body-too-large`.
+- The answer to Issue and to `document` is the License Document as `application/vnd.readium.lcp.license.v1.0+json`, the bytes a reading app gets. A licence is `{id, publication_id, reference?, kind, status, issued, updated?, status_updated, ended_at?, rights, renewal?, user: {id?, name?, email?, encrypted}, devices?, certificate_sha256?, version}`: `status` is the status now, `expired` derived; `name` and `email` appear only when in clear; list items leave out `devices` and `certificate_sha256`.
+- `renew` takes no body, `null`, or `{end?, beyond_maximum?}`: without `end` the loan's period is added; with `beyond_maximum` the end may pass the maximum, which rises to it. An `end` the renewal rule refuses is `400` on `end`.
+- A transition the licence's status forbids is `409 conflict`; when an LSD rule refuses it, the detail names the LSD failure type, such as `http://readium.org/license-status-document/error/return/already`. Revoking a revoked licence changes nothing.
+- `status` and `user` filter on the status now and on `user.id`; `reference` is alone, and the page holds the licence that has it, or none.
+- Erasure removes the user's devices and events from every licence of the user and clears `user.id`, `user.name` and `user.email` ([record 0023](../decisions/0023-purge-and-erasure.md)). An empty id, one over the limit or one with a control character is `400`.
+- No body of these routes is logged, and neither is the licence id. A licence signed by a retired credential, or by one valid only at its `updated` time, is logged with its version and certificate fingerprint.
+
+The request holds the User Key, so keep it in a file, never on the command line:
+
+```sh
+cat > request.json <<'JSON'
+{"publication_id": "PUBLICATION-ID", "kind": "loan", "user_key": "USER-KEY-IN-HEX",
+ "text_hint": "Your library card PIN", "hint_url": "https://provider.example/hint/{license_id}",
+ "user": {"id": "reader-17", "email": "reader@example.org"},
+ "rights": {"print": 10, "copy": 2000, "end": "2027-02-01T00:00:00Z"},
+ "renewal": {"max_end": "2027-04-01T00:00:00Z", "period_days": 14},
+ "reference": "order-4711"}
+JSON
+chmod 600 request.json
+curl --fail-with-body -H "Authorization: Bearer $(cat admin-token)" \
+  -H "Content-Type: application/json" --data @request.json \
+  http://127.0.0.1:8081/admin/v1/licenses > licence.lcpl
+```
+
+Tests: `tests/admin_licences.rs`, on both engines, covers Issue and its repeat, the conflicts, a name left in clear, the User Key and shape refusals, `413`, reads by id, reference, user, publication and status with paging, the document and the status after a registration, the transitions and their codes, erasure, and unknown and malformed ids `404`. `tests/full_flow.rs` runs the whole flow with only HTTP calls on both listeners (upload, issue, status, register, renew, fresh licence verified, the publication's `hash` and `length`, return, the refusals after it); `tests/full_flow_logs.rs`, a binary of its own, runs it with the start-up log and finds in the logs the route templates and none of the licence id, Content Key, User Key, passphrase, token, user data, device values or queries. The shared flow is `tests/http_flow/mod.rs`.
 
 ## Tests
 

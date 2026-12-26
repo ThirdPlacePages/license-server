@@ -59,10 +59,6 @@ pub(crate) struct FieldError {
 pub(crate) enum ProblemKind {
     Validation,
     Unauthorized,
-    #[allow(
-        dead_code,
-        reason = "answered by the JSON bodies of the licence routes"
-    )]
     BodyTooLarge,
     NotFound,
     Conflict,
@@ -237,10 +233,8 @@ where
 /// A JSON body of at most 64 KiB: a larger one is `body-too-large`, any other
 /// refusal a `validation` problem with the fixed detail "malformed JSON body".
 #[derive(Debug, Clone)]
-#[allow(dead_code, reason = "extracted by the licence routes")]
 pub(crate) struct AdminJson<T>(pub(crate) T);
 
-#[allow(dead_code, reason = "used by the licence routes")]
 fn json_problem(status: StatusCode) -> AdminProblem {
     if status == StatusCode::PAYLOAD_TOO_LARGE {
         AdminProblem::new(ProblemKind::BodyTooLarge)
