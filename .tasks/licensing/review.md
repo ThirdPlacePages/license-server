@@ -15,12 +15,12 @@ Verdict: approve with minor suggestions.
 
 | # | Sev | Where | Finding | Outcome |
 |---|---|---|---|---|
-| K1 | Should | crates/lcp-crypto/tests/pki.rs:197-314 | No test passes different `path_time` and `now` to `check_revocation`. | |
-| K2 | Should | crates/lcp-crypto/src/pki.rs:352, :441 | `IssuerNotCrlSigner` and the pass-2 `ListUnusable` branch are untested. | |
-| K3 | Nit | crates/lcp-crypto/tests/pki.rs:406 | The property test never reaches the PEM decoders. | |
-| K4 | Nit | crates/lcp-crypto/src/pki.rs:64 | `Validity` claims to be built only by us but has public fields. | |
-| K5 | Nit | crates/lcp-crypto/src/pki.rs:323 | With no CRL, `check_revocation` returns `Ok` without building the path, against its `# Errors`. | |
-| K6 | Nit | crates/lcp-crypto/src/pki.rs:345 | A cross-certified twin of a revoked intermediate hides the revocation; record 0019 does not say so. | |
+| K1 | Should | crates/lcp-crypto/tests/pki.rs:197-314 | No test passes different `path_time` and `now` to `check_revocation`. | fixed in 91baaa5 |
+| K2 | Should | crates/lcp-crypto/src/pki.rs:352, :441 | `IssuerNotCrlSigner` and the pass-2 `ListUnusable` branch are untested. | fixed in 91baaa5 |
+| K3 | Nit | crates/lcp-crypto/tests/pki.rs:406 | The property test never reaches the PEM decoders. | fixed in 91baaa5 |
+| K4 | Nit | crates/lcp-crypto/src/pki.rs:64 | `Validity` claims to be built only by us but has public fields. | fixed in 91baaa5 |
+| K5 | Nit | crates/lcp-crypto/src/pki.rs:323 | With no CRL, `check_revocation` returns `Ok` without building the path, against its `# Errors`. | fixed in 91baaa5 |
+| K6 | Nit | crates/lcp-crypto/src/pki.rs:345 | A cross-certified twin of a revoked intermediate hides the revocation; record 0019 does not say so. | fixed in 91baaa5 |
 
 ## 05-interop-licensing
 

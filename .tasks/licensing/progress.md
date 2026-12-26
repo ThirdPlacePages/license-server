@@ -9,7 +9,7 @@ Task `crypto-publication` is merged into `main` (ce385d1).
 ## Sections
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
-| 01 | crypto-pki | - | c0fb005 | landed | per-crate fmt, clippy, tests green (lcp-crypto, lcp-test-support), lcp-publication builds, workspace check. Record 0019. New deps rustls-webpki, rustls-pki-types. New public API lcp_crypto::pki. |
+| 01 | crypto-pki | - | c0fb005 | reviewed | per-crate fmt, clippy, tests green (lcp-crypto, lcp-test-support), lcp-publication builds, workspace check. Record 0019. New deps rustls-webpki, rustls-pki-types. New public API lcp_crypto::pki. |
 | 02 | license-record-issue | 01 | 67e9e49 | reviewed | fmt, clippy, 14 tests green, workspace check. Record 0020. New crate lcp-license; public API record and issue. |
 | 03 | license-render | 02 | 3749a1d | reviewed | fmt, clippy, lcp-license tests green (22). Public API render. |
 | 04 | license-verify | 01, 02 | 544dcfc | reviewed | fmt, clippy green; lcp-license tests green after the pick. Public API verify. |
