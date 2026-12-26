@@ -9,7 +9,7 @@ Tasks `crypto-publication`, `licensing` and `status-lifecycle` are merged into `
 ## Sections
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
-| 01 | service-config | - | - | planned | |
+| 01 | service-config | - | 99fbfbe | landed | 38 lcp-service tests, clippy and workspace check green. Records 0024, 0025. New dependencies toml, lru. |
 | 02 | service-publications | 01 | - | planned | |
 | 03 | cli-offline | 01, 02 | - | planned | |
 | 04 | service-licences | 02 | - | planned | |
@@ -25,6 +25,10 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
+- 01: the base URL and redirect base may hold no user information, and `database.url` no `?password=` (record 0024).
+- For 03 and 06: read variables with `std::env::vars_os` (`vars` panics on non-Unicode) and print an error's source chain.
+- For 06: `sqlx` logs unrecognised database URL parameters with their values, so the subscriber filters `sqlx` out.
+- For 10: any unknown `LCP_` variable refuses the start, so the interop scripts' own variables must not reach the server.
 Where Phases 3 and 4 were built or reviewed differently from what the section plans assume, the code on the tip wins:
 - `StatusSettings` is built with `StatusSettings::new(url)?`; its field is private and `StatusError::InvalidBaseUrl` refuses a base that is not http or https or has a query, a fragment or a brace.
 - `IssueSettings::status_url` comes from `status_url_template(&status_settings)`, so one base gives both (review of Phase 4, finding 06.3).
