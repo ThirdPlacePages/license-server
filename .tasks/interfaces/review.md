@@ -14,3 +14,17 @@ Verdict: approve with minor suggestions. All live.
 8. Nit. `publications.rs:477`, `files.rs:261`: the output is synced twice.
 9. Nit. `lcp-service/src/service.rs:214`: blocking file calls on the async runtime at start-up.
 10. Nit. `files.rs:213`: one stale `.part` that cannot be removed stops the server from starting. Skip it.
+
+## 04-service-licences, 05-service-lifecycle
+
+Verdict: approve with minor suggestions. All live.
+
+1. Should fix (04). `lcp-service/src/licences.rs:239`: the licence is committed and only then signed; with no active credential valid now, the operator gets `signing unavailable` for a licence that exists, and a retry without `reference` issues a second one. Refuse before writing.
+2. Should fix (04). `licences.rs:405`: a retired credential can sign a new licence when no active one covers now, against record 0025.
+3. PO decision (04). `licences.rs:405`: an active step-2 credential beats a retired step-1 one, which changes a licence's bytes and breaks LCP-5.2.1-5 while the retired one would not. Decided: see progress.md.
+4. Should fix (05). `lifecycle.rs:299`, `docs/crates/lcp-service.md:78`: after erasure a rendering naming the user can still be in memory (a racing render, or the CLI's own process), though never served. State only that; note the process limit in record 0023.
+5. Nit (04). `licences.rs:256`: every issue writes the certificate fingerprint again, repeats included.
+6. Nit (05). `lifecycle.rs:98`, `:166`: the time is taken before the read, so a document can derive its status before its own events.
+7. Nit (05). `lifecycle.rs:345`: `rotate_keys` has no bound; two instances with different current keys would loop.
+8. Should fix (05, test). `tests/maintenance.rs:214`: key rotation is not shown to keep the licence bytes.
+9. Nit (04, test). `tests/rotation.rs:162`: active step 2 against retired step 1 is not covered.
