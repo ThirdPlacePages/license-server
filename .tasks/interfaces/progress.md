@@ -11,7 +11,7 @@ Tasks `crypto-publication`, `licensing` and `status-lifecycle` are merged into `
 |---|---|---|---|---|---|
 | 01 | service-config | - | 99fbfbe | landed | 38 lcp-service tests, clippy and workspace check green. Records 0024, 0025. New dependencies toml, lru. |
 | 02 | service-publications | 01 | 14b1868 | landed | lcp-store files and 81 lcp-service tests on both engines, clippy and workspace check green. |
-| 03 | cli-offline | 01, 02 | - | planned | |
+| 03 | cli-offline | 01, 02 | b7af516 | landed | 10 lcp-cli tests, clippy and workspace check green. New dependency clap. |
 | 04 | service-licences | 02 | bbe8693 | landed | lcp-service tests on both engines, clippy and workspace check green. |
 | 05 | service-lifecycle | 04 | - | planned | |
 | 06 | api-reader | 05 | - | planned | |
@@ -25,6 +25,8 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
+- For 07: reuse `keys::load_config`, `keys::read_user_key`, `offline::read_cover` and `output`; 07 also owns removing the `#[allow(dead_code)]` of the database commands in `cli.rs`.
+- For hardening: a PDF parser panic still prints its raw message through the default panic hook (sections 01 and 02 of that task).
 - 02: `open_service` and `TestService::store` are async; `StartError::InvalidSetting` refuses hand-built values that would hang or panic; protection runs in its own task once it holds its permit.
 - 01: the base URL and redirect base may hold no user information, and `database.url` no `?password=` (record 0024).
 - For 03 and 06: read variables with `std::env::vars_os` (`vars` panics on non-Unicode) and print an error's source chain.
