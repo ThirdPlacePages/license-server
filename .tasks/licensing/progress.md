@@ -9,7 +9,7 @@ Task `crypto-publication` is merged into `main` (ce385d1).
 ## Sections
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
-| 01 | crypto-pki | - | - | planned | writes record 0019 |
+| 01 | crypto-pki | - | c0fb005 | landed | per-crate fmt, clippy, tests green (lcp-crypto, lcp-test-support), lcp-publication builds, workspace check. Record 0019. New deps rustls-webpki, rustls-pki-types. New public API lcp_crypto::pki. |
 | 02 | license-record-issue | 01 | - | planned | writes record 0020 |
 | 03 | license-render | 02 | - | planned | |
 | 04 | license-verify | 01, 02 | - | planned | |
@@ -19,7 +19,7 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
-None.
+- 01: a certificate whose issuer matches no list after both passes is NotCovered (fails), not NotRevoked; a malformed extended key usage is refused; intermediates are checked at the clamped signing time.
 
 ## Checks
 | Date | Commit | Result |
