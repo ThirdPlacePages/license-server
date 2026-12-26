@@ -21,3 +21,16 @@ Verdict: approve with minor suggestions.
 | K4 | Nit | crates/lcp-crypto/src/pki.rs:64 | `Validity` claims to be built only by us but has public fields. | |
 | K5 | Nit | crates/lcp-crypto/src/pki.rs:323 | With no CRL, `check_revocation` returns `Ok` without building the path, against its `# Errors`. | |
 | K6 | Nit | crates/lcp-crypto/src/pki.rs:345 | A cross-certified twin of a revoked intermediate hides the revocation; record 0019 does not say so. | |
+
+## 05-interop-licensing
+
+Verdict: approve with minor suggestions.
+
+| # | Sev | Where | Finding | Outcome |
+|---|---|---|---|---|
+| I1 | Should | interop-licensing.sh:299, tests/interop.rs:332, interoperability.md:77 | The claim that both canonical forms are accepted is not checked. | |
+| I2 | Nit | observed_licences.py:120 | The id check compares two of three licences with themselves. | |
+| I3 | Nit | interop-licensing.sh:135 | A failed Go build hides the OpenSSL results. | |
+| I4 | Nit | interop-licensing.sh:261 | The summary does not say why the lcpserver step failed. | |
+| I5 | Nit | lcpchecker_report.py:29 | `lcpchecker` error text is printed without redaction. | |
+| I6 | Nit | license_openssl_check.py:123 | The User Key is not derived independently of our code. | |
