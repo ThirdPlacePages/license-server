@@ -12,7 +12,7 @@ Tasks `crypto-publication`, `licensing` and `status-lifecycle` are merged into `
 | 01 | service-config | - | 99fbfbe | landed | 38 lcp-service tests, clippy and workspace check green. Records 0024, 0025. New dependencies toml, lru. |
 | 02 | service-publications | 01 | 14b1868 | landed | lcp-store files and 81 lcp-service tests on both engines, clippy and workspace check green. |
 | 03 | cli-offline | 01, 02 | - | planned | |
-| 04 | service-licences | 02 | - | planned | |
+| 04 | service-licences | 02 | bbe8693 | landed | lcp-service tests on both engines, clippy and workspace check green. |
 | 05 | service-lifecycle | 04 | - | planned | |
 | 06 | api-reader | 05 | - | planned | |
 | 07 | cli-admin | 03, 05 | - | planned | |
