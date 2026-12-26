@@ -23,4 +23,5 @@ mod write;
 pub use error::JsonError;
 pub use parse::{Limits, MAX_DEPTH_CEILING, parse};
 pub use pointer::JsonPointer;
+pub(crate) use value::NumberKind;
 pub use value::{Array, JsonType, Number, Object, Value};

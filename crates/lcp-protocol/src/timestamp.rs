@@ -1,7 +1,53 @@
 //! The dates of License and Status Documents.
+//!
+//! Reading accepts any offset and fraction (decision record 0017). What we write is a
+//! [`Timestamp`]: `YYYY-MM-DDTHH:MM:SSZ` (decision record 0011).
 
-use time::OffsetDateTime;
+use std::fmt;
+
 use time::format_description::well_known::Rfc3339;
+use time::{OffsetDateTime, UtcOffset};
+
+use crate::build_error::BuildError;
+
+/// A date and time in UTC, whole seconds, years 0000 to 9999: what record 0011 lets us write.
+///
+/// It displays as `YYYY-MM-DDTHH:MM:SSZ`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Timestamp(OffsetDateTime);
+
+impl Timestamp {
+    /// Converts `value` to UTC and drops any fraction of a second.
+    ///
+    /// Fails with [`BuildError::DateOutOfRange`] when the year in UTC is outside 0000 to 9999.
+    pub fn from_datetime(value: OffsetDateTime) -> Result<Self, BuildError> {
+        value
+            .checked_to_offset(UtcOffset::UTC)
+            .filter(|utc| (0..=9999).contains(&utc.year()))
+            .map(|utc| Self(utc.truncate_to_second()))
+            .ok_or(BuildError::DateOutOfRange)
+    }
+
+    /// The instant, with the UTC offset.
+    pub fn as_datetime(self) -> OffsetDateTime {
+        self.0
+    }
+}
+
+impl fmt::Display for Timestamp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+            self.0.year(),
+            u8::from(self.0.month()),
+            self.0.day(),
+            self.0.hour(),
+            self.0.minute(),
+            self.0.second()
+        )
+    }
+}
 
 /// Reads an RFC 3339 §5.6 `date-time` with `T` or `t` between date and time and no leap second
 /// (decision record 0017).

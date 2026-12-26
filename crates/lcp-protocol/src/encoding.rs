@@ -3,6 +3,11 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
+/// Encodes standard Base64, padded.
+pub(crate) fn encode_base64(bytes: &[u8]) -> String {
+    STANDARD.encode(bytes)
+}
+
 /// Decodes standard Base64: padding required, unused trailing bits zero.
 pub(crate) fn decode_base64(s: &str) -> Option<Vec<u8>> {
     STANDARD.decode(s).ok()

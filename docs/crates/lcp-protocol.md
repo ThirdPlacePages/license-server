@@ -108,6 +108,27 @@ Where a rule has two IDs, the first is the License Document's and the second the
 
 A link with an error is left out of the links read; its document is refused. A link with only warnings is kept.
 
+### Building documents
+
+The builders write only what decision records [0010](../decisions/0010-canonical-form-and-signing.md) and [0011](../decisions/0011-license-wire-format.md) allow, and refuse the rest with a `BuildError` (module `build_error`). The [License Document builder](#license) is the one there is.
+
+| Rule | What happens otherwise |
+|---|---|
+| No string holds U+0000 to U+001F, U+2028 or U+2029. U+007F and every other character are allowed. | `ForbiddenCharacter` |
+| A value the specification requires is not empty. | `Empty` |
+| A URI is an RFC 3986 URI with a scheme. A templated `href` is an RFC 6570 URI Template. | `NotUri`, `NotUriTemplate` |
+| A document that allows no template has no templated link. | `Templated` |
+| The required links are there, and no two links are identical. | `MissingLink`, `DuplicateLink` |
+| Numbers are non-negative integers. | By type: `u64` |
+| Dates are `YYYY-MM-DDTHH:MM:SSZ`, UTC, to the second. | By type: `Timestamp` |
+| Member names are ASCII, and no member is beyond those of the specifications. | By type: there is no way to add one |
+
+`Timestamp` (module `timestamp`) is made with `from_datetime`, which converts any offset to UTC and drops the fraction. A year outside 0000 to 9999 in UTC is `DateOutOfRange`.
+
+A `BuildError` about one value names it in a `Field`: the dotted path of the member, and the position for one in an array, displayed as `links[2].href`. `MissingLink` gives the `LinkRelation`, `DuplicateLink` the position of the later link. `NotReadable` means the crate's own reader refused what a builder wrote, which is a defect of the builder. No message holds a value given to a builder.
+
+A link to write is a `NewLink`: one `LinkRelation`, an `href`, and optionally `media_type` (written as `type`), `title`, `profile`, `templated` (written only when true), `length` and `hash` (32 bytes, written in Base64).
+
 ### status
 
 The Status Document of LSD §2 ([record 0017](../decisions/0017-reading-and-canonicalising-documents.md)). `parse_status(input, limits)` returns a `StatusDocument` or a `ProtocolError`. `STATUS_MEDIA_TYPE` is its media type (LSD-2.1-6).
@@ -204,3 +225,19 @@ A `hint` or `publication` link that is refused for another member is not also re
 **The canonical form.** `canonical_bytes(form)` is the [canonical form](#canonical) of the tree without its top-level `signature` member (LCP-5.3-2), so it covers unknown members at every level, and a `signature` member deeper in the tree stays. It fails for a licence that holds a number that is not an integer, in an extension for instance.
 
 **Against the schema.** Some breaches that the Readium license schema refuses are warnings here: a `provider`, `profile` or `algorithm` that is not a URI, an extra member in `user_key` or `signature`, a negative `print` or `copy`, `hint` or `publication` links that are all templated with a template `href`, and in links an `href` or `profile` that is not a URI, a `hash` that is not Base64, a `length` that is not an integer and two identical links.
+
+**Building.** `NewLicense::build` gives an `UnsignedLicense`, under the rules of [Building documents](#building-documents). The crate neither encrypts nor signs: the encrypted Content Key, the key check, encrypted user fields, the certificate and the signature are given as bytes.
+
+1. `NewLicense { .. }.build()` checks every value and writes every member but `signature`.
+2. `UnsignedLicense::canonical_bytes(form)` gives the bytes to sign (LCP §5.4). Both forms give the same bytes, as no string holds a character they escape differently.
+3. The caller signs them.
+4. `UnsignedLicense::with_signature(NewSignature { .. })` adds the signature and returns the `LicenseDocument`, read back by the reader above. It does not verify the signature.
+
+What the builder adds to the common rules:
+
+- `id`, the encrypted Content Key, the key check, encrypted user fields, the certificate and the signature value are not empty.
+- `provider`, the profile and the three algorithms are URIs.
+- `links` has a `hint` and a `publication` link, and none is templated (record 0011). LSD relations such as `status` are allowed (LSD §4).
+- A right that is `None` is left out; `rights` is left out when all four are.
+- A user field is a `UserValue`: `Clear`, or `Encrypted` with the IV followed by the ciphertext, written in Base64 and listed in `encrypted`. `user.id` is always in clear. `user` is left out when it has no field, and `encrypted` when no field is.
+- No provider extension can be written.

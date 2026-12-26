@@ -1,12 +1,14 @@
 //! The Link Object of LCP §3.5 and LSD §2.5, held by License and Status Documents.
 
 use std::collections::HashSet;
+use std::fmt;
 
+use crate::build_error::{BuildError, Field};
 use crate::canonical::{CanonicalForm, canonical_bytes};
-use crate::encoding::decode_sha256;
+use crate::encoding::{decode_sha256, encode_base64};
 use crate::extract::{Checker, Presence};
-use crate::json::{JsonPointer, JsonType, Number, Object, Value};
-use crate::text::{is_uri, is_uri_template};
+use crate::json::{JsonPointer, JsonType, Number, NumberKind, Object, Value};
+use crate::text::{check_text, is_uri, is_uri_template};
 use crate::violation::ViolationKind;
 
 /// A Link Object read from a document.
@@ -70,6 +72,179 @@ impl Link {
     pub fn hash(&self) -> Option<&[u8; 32]> {
         self.hash.as_ref()
     }
+}
+
+/// The relation of a link a builder writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LinkRelation {
+    /// `hint`: where the user finds help with the passphrase (LCP §3.5).
+    Hint,
+    /// `publication`: where the publication is downloaded (LCP §3.5).
+    Publication,
+    /// `self`: the identifier of the document (LCP §3.5).
+    SelfLink,
+    /// `support`: help for the user (LCP §3.5).
+    Support,
+    /// `status`: the Status Document of a licence (LSD §4.2).
+    Status,
+    /// `license`: the License Document of a status (LSD §2.5).
+    License,
+    /// `register`: where a device registers (LSD §3.3).
+    Register,
+    /// `return`: where a publication is returned (LSD §3.4).
+    Return,
+    /// `renew`: where a licence is renewed (LSD §3.5).
+    Renew,
+}
+
+impl LinkRelation {
+    /// The value of `rel`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Hint => "hint",
+            Self::Publication => "publication",
+            Self::SelfLink => "self",
+            Self::Support => "support",
+            Self::Status => "status",
+            Self::License => "license",
+            Self::Register => "register",
+            Self::Return => "return",
+            Self::Renew => "renew",
+        }
+    }
+}
+
+impl fmt::Display for LinkRelation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A Link Object for a builder to write: one relation, and only the members of LCP §3.5.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewLink {
+    /// The relation of the link to the document.
+    pub rel: LinkRelation,
+    /// The URI of the resource, or a URI Template if `templated`.
+    pub href: String,
+    /// The expected media type of the resource, the `type` member.
+    pub media_type: Option<String>,
+    /// The title.
+    pub title: Option<String>,
+    /// The URI of the profile that identifies the resource.
+    pub profile: Option<String>,
+    /// Whether `href` is a URI Template.
+    pub templated: bool,
+    /// The length of the resource in bytes.
+    pub length: Option<u64>,
+    /// The SHA-256 of the resource.
+    pub hash: Option<[u8; 32]>,
+}
+
+impl NewLink {
+    /// A link that is not templated and has no optional member.
+    pub fn new(rel: LinkRelation, href: impl Into<String>) -> Self {
+        Self {
+            rel,
+            href: href.into(),
+            media_type: None,
+            title: None,
+            profile: None,
+            templated: false,
+            length: None,
+            hash: None,
+        }
+    }
+}
+
+/// The Link Object of the link at `index` of a document's `links`.
+pub(crate) fn write_link(
+    link: &NewLink,
+    index: usize,
+    allow_templated: bool,
+) -> Result<Value, BuildError> {
+    let field = |name| Field {
+        name,
+        index: Some(index),
+    };
+    let texts = [
+        ("links[].href", Some(link.href.as_str())),
+        ("links[].type", link.media_type.as_deref()),
+        ("links[].title", link.title.as_deref()),
+        ("links[].profile", link.profile.as_deref()),
+    ];
+    for (name, text) in texts {
+        if let Some(text) = text {
+            check_text(text, field(name))?;
+        }
+    }
+    let href = field("links[].href");
+    if link.templated && !allow_templated {
+        return Err(BuildError::Templated { field: href });
+    }
+    // An empty string is a valid URI Template, but it names no resource.
+    if link.templated && link.href.is_empty() {
+        return Err(BuildError::Empty { field: href });
+    }
+    if link.templated && !is_uri_template(&link.href) {
+        return Err(BuildError::NotUriTemplate { field: href });
+    }
+    if !link.templated && !is_uri(&link.href) {
+        return Err(BuildError::NotUri { field: href });
+    }
+    if link
+        .profile
+        .as_deref()
+        .is_some_and(|profile| !is_uri(profile))
+    {
+        return Err(BuildError::NotUri {
+            field: field("links[].profile"),
+        });
+    }
+
+    let string = |text: &str| Value::String(text.to_owned());
+    Ok(Value::Object(object([
+        Some(("rel", string(link.rel.as_str()))),
+        Some(("href", string(&link.href))),
+        link.media_type.as_deref().map(|v| ("type", string(v))),
+        link.title.as_deref().map(|v| ("title", string(v))),
+        link.profile.as_deref().map(|v| ("profile", string(v))),
+        link.templated.then_some(("templated", Value::Bool(true))),
+        link.length.map(|v| ("length", integer(v))),
+        link.hash
+            .map(|hash| ("hash", Value::String(encode_base64(&hash)))),
+    ])))
+}
+
+/// An object of the members that are present, in the order given. Their names must be distinct.
+pub(crate) fn object<const N: usize>(members: [Option<(&str, Value)>; N]) -> Object {
+    Object {
+        members: members
+            .into_iter()
+            .flatten()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect(),
+    }
+}
+
+/// A JSON integer.
+pub(crate) fn integer(value: u64) -> Value {
+    Value::Number(Number(NumberKind::Unsigned(value)))
+}
+
+/// Refuses written links of which two have the same canonical form (LCP-schema-4).
+pub(crate) fn check_distinct(links: &[Value]) -> Result<(), BuildError> {
+    let mut seen = HashSet::new();
+    for (index, link) in links.iter().enumerate() {
+        // A written link holds only integers, so each has a canonical form.
+        if let Ok(bytes) = canonical_bytes(link, CanonicalForm::Specification)
+            && !seen.insert(bytes)
+        {
+            return Err(BuildError::DuplicateLink { index });
+        }
+    }
+    Ok(())
 }
 
 /// The requirement IDs a document names for each link rule.
@@ -519,6 +694,90 @@ mod tests {
         }
     }
 
+    #[test]
+    fn writes_every_member_in_order() {
+        let link = NewLink {
+            media_type: Some("application/epub+zip".to_owned()),
+            title: Some("Book".to_owned()),
+            profile: Some("http://readium.org/lcp/basic-profile".to_owned()),
+            templated: true,
+            length: Some(u64::MAX),
+            hash: decode_sha256(HASH_HEX),
+            ..NewLink::new(
+                LinkRelation::Register,
+                "https://example.org/register{?id,name}",
+            )
+        };
+        let written = write_link(&link, 0, true).unwrap();
+        assert_eq!(
+            String::from_utf8(written.to_json_bytes()).unwrap(),
+            format!(
+                r#"{{"rel":"register","href":"https://example.org/register{{?id,name}}","type":"application/epub+zip","title":"Book","profile":"http://readium.org/lcp/basic-profile","templated":true,"length":18446744073709551615,"hash":"{HASH_BASE64}"}}"#
+            )
+        );
+        let bare = write_link(&NewLink::new(LinkRelation::SelfLink, "a:b"), 0, false).unwrap();
+        assert_eq!(bare.to_json_bytes(), br#"{"rel":"self","href":"a:b"}"#);
+    }
+
+    #[test]
+    fn refuses_a_bad_template_without_panicking() {
+        let field = Field {
+            name: "links[].href",
+            index: Some(3),
+        };
+        for href in [
+            "https://ex.org/{bad",
+            "https://ex.org/%€{id}",
+            "{%€}",
+            "{?a,%€}",
+        ] {
+            let link = NewLink {
+                templated: true,
+                ..NewLink::new(LinkRelation::Renew, href)
+            };
+            assert_eq!(
+                write_link(&link, 3, true),
+                Err(BuildError::NotUriTemplate { field }),
+                "{href}"
+            );
+            assert_eq!(
+                write_link(&link, 3, false),
+                Err(BuildError::Templated { field }),
+                "{href}"
+            );
+        }
+    }
+
+    #[test]
+    fn names_each_relation() {
+        use LinkRelation::*;
+        let relations = [
+            Hint,
+            Publication,
+            SelfLink,
+            Support,
+            Status,
+            License,
+            Register,
+            Return,
+            Renew,
+        ];
+        assert_eq!(
+            relations.map(|rel| rel.to_string()),
+            [
+                "hint",
+                "publication",
+                "self",
+                "support",
+                "status",
+                "license",
+                "register",
+                "return",
+                "renew",
+            ]
+        );
+    }
+
     proptest! {
         #[test]
         fn no_string_value_refuses_a_link_or_panics(
@@ -533,5 +792,18 @@ mod tests {
             prop_assert_eq!(links.len(), 1);
             prop_assert!(result.is_ok());
         }
+    }
+
+    #[test]
+    fn refuses_to_write_an_empty_templated_href() {
+        let link = NewLink {
+            href: String::new(),
+            templated: true,
+            ..NewLink::new(LinkRelation::Status, String::new())
+        };
+        assert!(matches!(
+            write_link(&link, 0, true),
+            Err(BuildError::Empty { .. })
+        ));
     }
 }

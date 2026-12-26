@@ -6,14 +6,15 @@
 
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 
+pub mod build_error;
 pub mod canonical;
 pub mod json;
 pub mod license;
 pub mod link;
 pub mod status;
+pub mod timestamp;
 pub mod violation;
 
 mod encoding;
 mod extract;
 mod text;
-mod timestamp;

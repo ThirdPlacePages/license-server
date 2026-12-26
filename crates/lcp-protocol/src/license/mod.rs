@@ -7,6 +7,9 @@
 //! (`docs/decisions/0017-reading-and-canonicalising-documents.md`).
 //!
 //! Reading checks no signature, and compares no algorithm with the profile.
+//!
+//! [`NewLicense`] builds one of our own: an [`UnsignedLicense`], whose canonical form is signed
+//! elsewhere, then the [`LicenseDocument`] that holds the signature.
 
 use time::OffsetDateTime;
 
@@ -15,8 +18,12 @@ use crate::json::{Object, Value};
 use crate::link::Link;
 use crate::violation::Violations;
 
+mod build;
 mod parse;
 
+pub use build::{
+    NewEncryption, NewLicense, NewRights, NewSignature, NewUser, UnsignedLicense, UserValue,
+};
 pub use parse::parse_license;
 
 /// The media type of a License Document (LCP §3.2).
