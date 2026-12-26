@@ -28,12 +28,12 @@ Verdict: approve with minor suggestions.
 
 | # | Sev | Where | Finding | Outcome |
 |---|---|---|---|---|
-| I1 | Should | interop-licensing.sh:299, tests/interop.rs:332, interoperability.md:77 | The claim that both canonical forms are accepted is not checked. | |
-| I2 | Nit | observed_licences.py:120 | The id check compares two of three licences with themselves. | |
-| I3 | Nit | interop-licensing.sh:135 | A failed Go build hides the OpenSSL results. | |
-| I4 | Nit | interop-licensing.sh:261 | The summary does not say why the lcpserver step failed. | |
-| I5 | Nit | lcpchecker_report.py:29 | `lcpchecker` error text is printed without redaction. | |
-| I6 | Nit | license_openssl_check.py:123 | The User Key is not derived independently of our code. | |
+| I1 | Should | interop-licensing.sh:299, tests/interop.rs:332, interoperability.md:77 | The claim that both canonical forms are accepted is not checked. | fixed in f45fdd1 |
+| I2 | Nit | observed_licences.py:120 | The id check compares two of three licences with themselves. | fixed in f45fdd1 |
+| I3 | Nit | interop-licensing.sh:135 | A failed Go build hides the OpenSSL results. | fixed in f45fdd1 |
+| I4 | Nit | interop-licensing.sh:261 | The summary does not say why the lcpserver step failed. | fixed in f45fdd1 |
+| I5 | Nit | lcpchecker_report.py:29 | `lcpchecker` error text is printed without redaction. | fixed in f45fdd1 |
+| I6 | Nit | license_openssl_check.py:123 | The User Key is not derived independently of our code. | fixed in f45fdd1 |
 
 ## 04-license-verify
 

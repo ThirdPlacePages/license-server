@@ -13,7 +13,7 @@ Task `crypto-publication` is merged into `main` (ce385d1).
 | 02 | license-record-issue | 01 | 67e9e49 | reviewed | fmt, clippy, 14 tests green, workspace check. Record 0020. New crate lcp-license; public API record and issue. |
 | 03 | license-render | 02 | 3749a1d | reviewed | fmt, clippy, lcp-license tests green (22). Public API render. |
 | 04 | license-verify | 01, 02 | 544dcfc | reviewed | fmt, clippy green; lcp-license tests green after the pick. Public API verify. |
-| 05 | interop-licensing | 03, 04 | 4d25295 | landed | interop-licensing.sh all checks PASS (OpenSSL, lcpchecker 2.1.0 level 1, lcpserver 2.1.0 to our verifier); levels 2-4 not run. Record 0016 amended. |
+| 05 | interop-licensing | 03, 04 | 4d25295 | reviewed | interop-licensing.sh all checks PASS (OpenSSL, lcpchecker 2.1.0 level 1, lcpserver 2.1.0 to our verifier); levels 2-4 not run. Record 0016 amended. |
 
 Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
