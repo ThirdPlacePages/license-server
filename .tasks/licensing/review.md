@@ -6,8 +6,8 @@ Verdict: approve with minor suggestions.
 
 | # | Sev | Where | Finding | Outcome |
 |---|---|---|---|---|
-| R1 | Nit | crates/lcp-license/src/render.rs:75 | `NoValidCredential` says "last update"; the failed time may be `issued`. | |
-| R2 | Nit | crates/lcp-license/tests/render.rs:337, :433, :444 | Line comments in tests. | |
+| R1 | Nit | crates/lcp-license/src/render.rs:75 | `NoValidCredential` says "last update"; the failed time may be `issued`. | fixed in 9e186ac |
+| R2 | Nit | crates/lcp-license/tests/render.rs:337, :433, :444 | Line comments in tests. | fixed in 9e186ac |
 
 ## 01-crypto-pki
 
@@ -41,10 +41,10 @@ Verdict: approve with minor suggestions.
 
 | # | Sev | Where | Finding | Outcome |
 |---|---|---|---|---|
-| V1 | Should | crates/lcp-license/tests/verify.rs:719 | The overwritten-licence property asserts nothing: it must assert that no tampered licence is valid. | |
-| V2 | Nit | crates/lcp-license/tests/verify.rs:272 | No test of duplicate members, added members or a nested `signature` through `verify_license`. | |
-| V3 | Nit | crates/lcp-license/src/verify.rs:12, docs/crates/lcp-license-verification.md:27 | Docs say every check runs; revocation does not when the path fails. | |
-| V4 | Nit | crates/lcp-license/src/verify.rs:362 | Both canonical forms are verified even when their bytes are equal. | |
+| V1 | Should | crates/lcp-license/tests/verify.rs:719 | The overwritten-licence property asserts nothing: it must assert that no tampered licence is valid. | fixed in 9e186ac |
+| V2 | Nit | crates/lcp-license/tests/verify.rs:272 | No test of duplicate members, added members or a nested `signature` through `verify_license`. | fixed in 9e186ac |
+| V3 | Nit | crates/lcp-license/src/verify.rs:12, docs/crates/lcp-license-verification.md:27 | Docs say every check runs; revocation does not when the path fails. | fixed in 9e186ac |
+| V4 | Nit | crates/lcp-license/src/verify.rs:362 | Both canonical forms are verified even when their bytes are equal. | fixed in 9e186ac |
 
 ## 02-license-record-issue
 
@@ -52,10 +52,10 @@ Verdict: request changes (small).
 
 | # | Sev | Where | Finding | Outcome |
 |---|---|---|---|---|
-| L1 | Should | crates/lcp-license/src/issue.rs:233, :342 | A status URL without `{license_id}` is accepted, so licences share one Status Document. | |
-| L2 | Should | crates/lcp-license/src/record.rs:101-141 | Fractional renew periods and integers over `i64::MAX` are accepted and the planned store cannot write them. | |
-| L3 | Nit | crates/lcp-license/src/issue.rs:224 | `now` is `OffsetDateTime`, so `issue` needs a date error. | |
-| L4 | Nit | crates/lcp-license/src/issue.rs:283 | The profile gate re-reads `spec()` from the plugin. | |
-| L5 | Nit | crates/lcp-license/src/issue.rs:333 | The forbidden-character rule duplicates `lcp-protocol`'s. | |
-| L6 | Nit | crates/lcp-license/src/issue.rs:296 | Issuing an already expired loan is not pinned by record or test. | |
-| L7 | Nit | crates/lcp-license/tests/issue.rs:256, :899 | Line comments. | |
+| L1 | Should | crates/lcp-license/src/issue.rs:233, :342 | A status URL without `{license_id}` is accepted, so licences share one Status Document. | fixed in 407857c |
+| L2 | Should | crates/lcp-license/src/record.rs:101-141 | Fractional renew periods and integers over `i64::MAX` are accepted and the planned store cannot write them. | fixed in 407857c |
+| L3 | Nit | crates/lcp-license/src/issue.rs:224 | `now` is `OffsetDateTime`, so `issue` needs a date error. | rejected: the plan and later plans fix the signature; the conversion happens once |
+| L4 | Nit | crates/lcp-license/src/issue.rs:283 | The profile gate re-reads `spec()` from the plugin. | rejected: a profile plugin is trusted code loaded by the operator (record 0009) |
+| L5 | Nit | crates/lcp-license/src/issue.rs:333 | The forbidden-character rule duplicates `lcp-protocol`'s. | fixed in 407857c |
+| L6 | Nit | crates/lcp-license/src/issue.rs:296 | Issuing an already expired loan is not pinned by record or test. | fixed in 407857c |
+| L7 | Nit | crates/lcp-license/tests/issue.rs:256, :899 | Line comments. | fixed in 407857c |
