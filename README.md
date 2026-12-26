@@ -4,13 +4,14 @@ An independent implementation, in Rust, of Readium LCP (License Content Protecti
 
 ## State
 
-Phase 2: the workspace holds these crates. The other crates of the [architecture proposal](docs/architecture/architecture-proposal.md), the command-line tool and the HTTP API among them, come with the tasks that fill them.
+Phase 3: the workspace holds these crates. The other crates of the [architecture proposal](docs/architecture/architecture-proposal.md), the command-line tool and the HTTP API among them, come with the tasks that fill them.
 
 | Crate | Holds |
 |---|---|
 | [`lcp-protocol`](docs/crates/lcp-protocol.md) | License Documents, Status Documents and Problem Details |
 | [`lcp-crypto`](docs/crates/lcp-crypto.md) | the basic encryption profile, resource encryption, signing and sealing |
 | [`lcp-publication`](docs/crates/lcp-publication.md) | protection, inspection and decryption of EPUB and LCP for PDF |
+| [`lcp-license`](docs/crates/lcp-license.md) | the licence record, issuing, rendering and signing licences, and [verifying](docs/crates/lcp-license-verification.md) licences from any server |
 | [`lcp-test-support`](docs/crates/lcp-test-support.md) | certificates and publications generated for tests |
 
 ## Layout
@@ -29,6 +30,7 @@ Phase 2: the workspace holds these crates. The other crates of the [architecture
 - [Conventions](docs/conventions.md)
 - [Testing](docs/testing.md)
 - [Interoperability](docs/implementation/interoperability.md)
+- [Licences](docs/crates/lcp-license.md) and [verifying them](docs/crates/lcp-license-verification.md)
 
 ## Licence
 

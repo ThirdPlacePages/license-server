@@ -127,6 +127,14 @@ Identifiers and namespaces in the documents, such as profile and algorithm URIs,
 - The entries for sections 01 to 07 rest on each section's own report.
 - Section 02 reported one deviation from its allow-list: one command compared the JSON schema files `pkg/check/data/status.schema.json` and `license.schema.json` of the server clone with the `lcp-specs` schemas. These are data files, not Go source. The output was not used or cited.
 
+### The root `lcpchecker` embeds
+
+That `lcpchecker` accepts only chains under an EDRLab test root embedded at build time was learned on 2026-12-26, without opening a `.go` file, from:
+
+- a listing of the file names in `pkg/check/` of the server clone, which shows `data/cacert-edrlab-test.pem`, `data/cacert-edrlab-prod.pem` and the JSON schemas;
+- the clone's Markdown documentation (`docs/checker.md`: usage and levels);
+- black-box runs: the checker built from the unchanged clone refused a licence signed under a throwaway chain, "certificate signed by unknown authority"; one built from a copy in which only `data/cacert-edrlab-test.pem` was replaced by a throwaway root accepted it and refused a tampered signature. Seen first while the interoperability script was planned, and again on each run of it ([interoperability](interoperability.md#licences)).
+
 ### Confidential material
 
 EDRLab's production library, certificates and keys were not looked for, opened or inspected during the observation (OBS-32). No private key, passphrase, User Key or Content Key is recorded in these documents.

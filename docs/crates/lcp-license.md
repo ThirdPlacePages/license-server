@@ -1,6 +1,6 @@
 # lcp-license
 
-`lcp-license` is the library for LCP licences ([architecture proposal, Crates](../architecture/architecture-proposal.md#crates)): the record that storage keeps for each licence, and issuing one. It uses `lcp-crypto` and `lcp-protocol`. It takes no HTTP framework, database or async runtime, does no I/O and emits no logs, and the current time is an argument of whatever needs it. No key, licence id or personal data appears in its `Debug` output or errors.
+`lcp-license` is the library for LCP licences ([architecture proposal, Crates](../architecture/architecture-proposal.md#crates)): the record that storage keeps for each licence, issuing one, rendering and signing its License Document, and verifying a licence from any server. It uses `lcp-crypto` and `lcp-protocol`. It takes no HTTP framework, database or async runtime, does no I/O and emits no logs, and the current time is an argument of whatever needs it. No key, licence id or personal data appears in its `Debug` output or errors.
 
 ## Modules
 
@@ -10,10 +10,10 @@ The modules are the API; the crate root re-exports nothing.
 |---|---|
 | [`record`](#records) | `LicenseRecord`, `LicenseId`, `LicenseKind`, `LoanTerms`, `Rights`, `PublicationLink`, `UserRecord`, `FieldState`, `ProfileMaterial`, `StoredStatus`, `RecordError` |
 | [`issue`](#issuing) | `issue`, `IssueRequest`, `UserRequest`, `UserField`, `IssueSettings`, `IssueError`, `LICENSE_ID_PLACEHOLDER` |
-| [`render`](#rendering) | see Rendering |
-| [`verify`](#verification) | see Verification |
+| [`render`](#rendering) | `render_license`, `choose_credential`, `RenderedLicense`, `CredentialChoice`, `RenderError` |
+| [`verify`](#verification) | `verify_license`, `VerifyOptions`, `VerificationReport`, `DocumentCheck`, `SignatureCheck`, `CertificateProblem`, `PathCheck`, `DateCheck`, `RevocationCheck`, `RightsCheck`, `KeyCheck` |
 
-**Errors.** `record` has `RecordError` and `issue` has `IssueError`, both `#[non_exhaustive]`. Their messages name the rule or the field and never hold a value given to them.
+**Errors.** `record` has `RecordError`, `issue` has `IssueError` and `render` has `RenderError`, all `#[non_exhaustive]`. Their messages name the rule or the field and never hold a value given to them. `verify` has no error type: whatever it is given, it returns a report.
 
 ## Records
 
@@ -92,7 +92,7 @@ Among several credentials that meet a step, the first in the caller's order is t
 
 **Errors.** `RenderError` is `#[non_exhaustive]`: no valid credential, or what refused the record, its canonical form, the signing or the signed document. Its messages hold no value of the record.
 
-**Tests.** The rendered licence is checked against the Readium licence schema; its signature over a canonical form written without our code; `content_key`, `key_check` and the user fields with an independent decryptor. None of this shows that a reading app opens it.
+**Tests.** The rendered licence is checked against the Readium licence schema; its signature over a canonical form written without our code; `content_key`, `key_check` and the user fields with an independent decryptor. The [interoperability script](../implementation/interoperability.md#licences) checks rendered licences with OpenSSL and EDRLab's `lcpchecker`. None of this shows that a reading app opens one.
 
 ## Verification
 

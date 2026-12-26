@@ -49,6 +49,10 @@ A verifier given no root never reports a licence valid. A licence signed under s
 - The licence's algorithms against its profile, beyond the signature algorithm.
 - Anything on the network: roots, intermediates and CRLs come from the caller.
 
+## Tests
+
+`crates/lcp-license/tests/verify.rs` covers each result of each check, with licences signed by our code and throwaway certificates, and hostile input. The [interoperability script](../implementation/interoperability.md#licences) has `verify_license` check licences that EDRLab's `lcpserver` 2.1.0 signs with a throwaway chain, in the basic profile.
+
 ## What the report holds
 
 The report and the options hold no key, licence id, user value, certificate or signature. Violation paths name members of the input, cut and escaped, never their values.

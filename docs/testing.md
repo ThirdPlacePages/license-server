@@ -57,17 +57,22 @@ Tests that touch storage run on real database engines. None exists yet.
 
 ## Interoperability
 
-`.agents/scripts/interop-lcpencrypt.sh` checks our publications and signatures against OpenSSL and EDRLab's `lcpencrypt` in containers; what it checks and its results are in [interoperability](implementation/interoperability.md). It is not part of `cargo test` or the workspace checks. Run it after a change to encryption, signing, or the reading or writing of publications.
+Two scripts check our code against implementations that are not ours, in containers; what they check and their results are in [interoperability](implementation/interoperability.md). Neither is part of `cargo test` or the workspace checks.
 
-It needs:
+| Script | Checks | Run it after a change to |
+|---|---|---|
+| `.agents/scripts/interop-lcpencrypt.sh` | our publications and signatures against OpenSSL and EDRLab's `lcpencrypt` | encryption, signing, or the reading or writing of publications |
+| `.agents/scripts/interop-licensing.sh` | our licences against OpenSSL and EDRLab's `lcpchecker`, and our verifier against licences EDRLab's `lcpserver` signs ([Licences](implementation/interoperability.md#licences)) | issuing, rendering or verifying licences, certificate checks or the canonical form |
 
-- Docker, with access to the network for the first build of the runtime image and, on each run, to build `lcpencrypt` (Go modules stay in the volume `tpp-interop-gomod`);
+They need:
+
+- Docker, with access to the network for the first build of the runtime image and, on each run, to build the Go tools (Go modules stay in the volume `tpp-interop-gomod`);
 - `cargo`;
-- a clone of [edrlab/lcp-server](https://github.com/edrlab/lcp-server) at tag `v2.1.0`, outside the repository ([record 0016](decisions/0016-clean-room-and-test-material.md)), at `$LCP_SERVER_SRC` or `../tpp_drm_refs/lcp-server` beside the main checkout. Without it or without Docker the script says "not run" and the checks are reported as such.
+- a clone of [edrlab/lcp-server](https://github.com/edrlab/lcp-server) at tag `v2.1.0`, outside the repository ([record 0016](decisions/0016-clean-room-and-test-material.md)), at `$LCP_SERVER_SRC` or `../tpp_drm_refs/lcp-server` beside the main checkout. Without it or without Docker a script says "not run" and its checks are reported as such.
 
-Its containers and image are named `tpp-interop-*`; it publishes no port, and only one run at a time is possible.
+Their containers, network and image are named `tpp-interop-*`; they publish no port, and only one run of each at a time is possible.
 
-The tests it drives are `#[ignore]`d, since they need the directory `LCP_INTEROP_DIR` names, which the script makes and removes: `cargo test` skips them, and `cargo test -- --ignored` without that directory fails them. Nothing the script or `lcpencrypt` writes is committed, except the row `--record` appends.
+The tests they drive are `#[ignore]`d, since they need the directory `LCP_INTEROP_DIR` names, which the script makes and removes: `cargo test` skips them, and `cargo test -- --ignored` without that directory fails them. For licences they are `write_licences` and `verify_observed_licences` in `crates/lcp-license/tests/interop.rs`. Nothing a script or a Go tool writes is committed, except the row `--record` adds.
 
 ## Known flaky tests
 

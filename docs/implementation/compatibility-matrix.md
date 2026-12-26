@@ -18,7 +18,7 @@ A reading app checks the License Document's syntax and completeness (LCP §7.2),
 
 Inference: it also opens only a licence whose profile's algorithms it implements, since a profile names them by URI (LCP §6.1, §6.2).
 
-Inference: an app that makes these checks refuses a licence signed with our own throwaway certificate. Of the outside software, throwaway keys then work only with `lcpchecker`, which does not appear to validate the chain ([`lcpchecker` results](observed-lcp-server.md#lcpchecker-results)), and Thorium built without its private library.
+Inference: an app that makes these checks refuses a licence signed with our own throwaway certificate. Of the outside software, throwaway keys then work only with an `lcpchecker` rebuilt to embed a throwaway root ([record 0016](../decisions/0016-clean-room-and-test-material.md#go-tools-with-a-throwaway-chain-amendment-2026-12-26)), since the unchanged one refuses a chain not issued under the EDRLab test root it embeds ([`lcpchecker` results](observed-lcp-server.md#lcpchecker-results)), and with Thorium built without its private library.
 
 ## Reading apps
 
