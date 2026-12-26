@@ -18,7 +18,7 @@ Tasks `crypto-publication`, `licensing` and `status-lifecycle` are merged into `
 | 07 | cli-admin | 03, 05 | 164a9a3 | landed | 26 lcp-cli tests (database commands on both engines), clippy and workspace check green. |
 | 08 | api-admin-publications | 06 | 1a55c4b | landed | 50 lcp-api tests, clippy and workspace check green. Record 0027. New dependencies utoipa, utoipa-axum. |
 | 09 | api-admin-licences | 08 | ae9378e | landed | Whole lcp-api crate on both engines, clippy and workspace check green. |
-| 10 | interop-server | 07, 09 | - | planned | |
+| 10 | interop-server | 07, 09 | dc61200 | landed | lcpchecker 2.1.0 (throwaway root) at level 4: no failure, loan and purchase, basic profile, SQLite. |
 | 11 | local-setup | 07, 09 | f39ec96 | landed | Walk-through passed from a clean checkout on SQLite and PostgreSQL; cargo doc clean. |
 
 Stages: Prepare, Execute, PO test, Review.
