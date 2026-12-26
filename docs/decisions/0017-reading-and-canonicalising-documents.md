@@ -63,7 +63,7 @@ A Problem Details body is read as RFC 9457 §3.1 says: a member of the wrong typ
 
 ### Schema validity
 
-Every License Document and Status Document that our builders produce validates against the Readium JSON schemas. A parsed foreign document is served with the members and values it was read with; where it was accepted with warnings it may fail the schema. Rewriting it would change what its signer signed.
+Every License Document and Status Document that our builders produce validates against the Readium JSON schemas. A parsed foreign document is served with the members and values it was read with, except that a number that is not an integer is written from its 64-bit float value, as its literal is not kept; where it was accepted with warnings it may fail the schema. Rewriting it would change what its signer signed.
 
 ## Consequences
 

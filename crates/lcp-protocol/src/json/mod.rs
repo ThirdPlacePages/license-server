@@ -18,6 +18,7 @@ mod error;
 mod parse;
 mod pointer;
 mod value;
+mod write;
 
 pub use error::JsonError;
 pub use parse::{Limits, MAX_DEPTH_CEILING, parse};

@@ -392,13 +392,12 @@ fn parsing_is_linear_with_long_names() {
     let refused = format!(r#"{start},{{"k":1,"k":2}}{end}"#);
     assert!(refused.len() <= Limits::DEFAULT.max_bytes);
 
+    // Linear parsing takes well under a tenth of this; a pointer built per element takes
+    // several times it.
     let clock = Instant::now();
     assert!(parse(accepted.as_bytes(), Limits::DEFAULT).is_ok());
-    assert!(clock.elapsed() < Duration::from_secs(3));
-
-    let clock = Instant::now();
     let error = refusal(refused.as_bytes());
-    assert!(clock.elapsed() < Duration::from_secs(3));
+    assert!(clock.elapsed() < Duration::from_secs(1));
     assert_eq!(
         error,
         JsonError::DuplicateMember {
