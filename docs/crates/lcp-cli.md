@@ -107,4 +107,51 @@ Prints a new admin token and its SHA-256 ([record 0015](../decisions/0015-api-ac
 
 ## Commands with a database
 
-Filled when built.
+Each of these reads the configuration, starts the service as the server does, with the same keys, credentials, storage directory and database, makes the one [`lcp-service`](lcp-service.md) call that the admin API makes for the same operation, and prints what it returns. Run `lcp db migrate` first: every other command refuses a database that is not at the current schema, and says so.
+
+| Command | `Service` method | Prints |
+| --- | --- | --- |
+| `db migrate` | none: `lcp_store::schema::migrate` | that the database is at the current schema. It creates a missing SQLite file, reads no key file and can be run again. |
+| `kek rotate` | `rotate_keys` | what it sealed again and what each key ID seals |
+| `publication add` | `add_publication` | the publication, its encrypted and clear resources and the pages of a PDF |
+| `publication show` | `publication`, `publication_by_reference` | the publication |
+| `publication list` | `list_publications` | one `publication:` line each |
+| `publication withdraw` | `withdraw_publication` | the publication |
+| `license create` | `issue_license` | the License Document |
+| `license show` | `license`, `license_by_reference` | the licence |
+| `license list` | `list_licenses` | one `licence:` line each |
+| `license document` | `license_document` | the License Document |
+| `license status` | `license_status` | the Status Document, then one `device:` line each, by first registration |
+| `license renew`, `return`, `revoke`, `cancel` | `admin_renew`, `admin_return`, `revoke`, `cancel` | the licence |
+| `user erase` | `erase_user` | the licences, devices and events it changed or deleted ([record 0023](../decisions/0023-purge-and-erasure.md)) |
+| `purge` | `purge` | the licences, devices and events it changed or deleted |
+
+A publication is shown as `id`, `reference`, `kind`, `title`, `media type`, `size`, `sha256`, `created` and `withdrawn`. A licence is shown as `id`, `publication`, `reference`, `kind`, `status` (`expired` once its end has passed), `issued`, `updated`, `status updated`, `rights.print`, `rights.copy`, `rights.start`, `rights.end`, for a loan `renewal.max_end` and `renewal.period_days`, then `user id`, `encrypted user fields`, `devices` (their number), `certificate sha256` and `version`. A value that is not set is `-`. A full page of a list ends with `next after: <ID>`, the `--after` of the next one.
+
+A refusal of the service, such as an unknown ID or a transition the licence does not allow, exits with 1.
+
+### Creating licences
+
+- `--kind loan` needs `--end`, `--max-end` and `--renew-period-days`; `purchase` takes none of them. That, or a date that is not RFC 3339, is a usage error (exit 2).
+- `--user-name` and `--user-email` are encrypted unless `--clear` names them.
+- `created: <ID>` or, for a repeated `--reference`, `existing: <ID>` goes to standard error.
+- The `--out` file must not exist. It is created before the licence is issued, so no licence is issued that cannot be written there, and removed when the command fails.
+
+`license create` and `license document` write the signed bytes, to `--out` or to standard output. They warn on standard error when the signing certificate was not valid at the licence's `issued` time (step 2 of [record 0010](../decisions/0010-canonical-form-and-signing.md)). When standard output is a terminal, characters the terminal would act on, such as bidirectional controls, are written as JSON `\u` escapes; a pipe or a file gets the exact bytes. The Status Document of `license status` is always written that way.
+
+`license renew` without `--end` adds the renewal period. `--beyond-maximum` allows an end after the maximum of the loan, which then rises to it.
+
+### Rotating a key-encryption key
+
+Configure the new key as `keys.current_kek`, keep the old one in `[[keys.kek]]`, restart every server with those settings, then run `lcp kek rotate`. It prints a `removable kek:` line for each configured key that is no longer current and seals nothing; only such a key may be removed from the settings ([record 0012](../decisions/0012-cryptography-and-keys-at-rest.md)).
+
+### Scheduling the purge
+
+`lcp purge` deletes the device data of licences that ended at least `service.device_retention_days` ago. Nothing runs it on its own ([record 0009](../decisions/0009-crate-set-and-production-profile-plugin.md)): schedule it with cron or a systemd timer, for example daily:
+
+```text
+0 3 * * * lcp --config /etc/lcp/lcp.toml purge
+```
+
+`wal pending: yes` after `purge` or `user erase` means the deleted values may still be in the SQLite write-ahead log; the next purge or erasure removes them.
+

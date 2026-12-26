@@ -147,10 +147,6 @@ pub(crate) enum KekCommand {
 }
 
 #[derive(Subcommand)]
-#[allow(
-    dead_code,
-    reason = "read by the handlers of the commands with a database"
-)]
 pub(crate) enum PublicationCommand {
     /// Protect and store a publication.
     Add {
@@ -178,10 +174,6 @@ pub(crate) enum PublicationCommand {
 
 #[derive(Args)]
 #[group(required = true, multiple = false)]
-#[allow(
-    dead_code,
-    reason = "read by the handlers of the commands with a database"
-)]
 pub(crate) struct Selector {
     /// The ID.
     pub(crate) id: Option<String>,
@@ -191,10 +183,6 @@ pub(crate) struct Selector {
 }
 
 #[derive(Args)]
-#[allow(
-    dead_code,
-    reason = "read by the handlers of the commands with a database"
-)]
 pub(crate) struct Paging {
     /// List what comes after this ID.
     #[arg(long, value_name = "ID")]
@@ -205,10 +193,6 @@ pub(crate) struct Paging {
 }
 
 #[derive(Subcommand)]
-#[allow(
-    dead_code,
-    reason = "read by the handlers of the commands with a database"
-)]
 pub(crate) enum LicenseCommand {
     /// Issue a licence.
     Create(Box<LicenseCreate>),
@@ -258,10 +242,6 @@ pub(crate) enum LicenseCommand {
 }
 
 #[derive(Args)]
-#[allow(
-    dead_code,
-    reason = "read by the handlers of the commands with a database"
-)]
 pub(crate) struct LicenseCreate {
     /// The ID of the publication.
     #[arg(long, value_name = "ID")]
@@ -329,10 +309,6 @@ pub(crate) enum ClearField {
 }
 
 #[derive(Args)]
-#[allow(
-    dead_code,
-    reason = "read by the handlers of the commands with a database"
-)]
 pub(crate) struct LicenseList {
     /// Only the licences of this user.
     #[arg(long, value_name = "ID")]
@@ -371,10 +347,6 @@ impl From<StatusKind> for Status {
 }
 
 #[derive(Subcommand)]
-#[allow(
-    dead_code,
-    reason = "read by the handlers of the commands with a database"
-)]
 pub(crate) enum UserCommand {
     /// Erase the personal data of a user.
     Erase {
