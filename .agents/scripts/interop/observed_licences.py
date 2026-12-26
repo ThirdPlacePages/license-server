@@ -51,6 +51,8 @@ class Server:
                 status, payload = response.status, response.read()
         except urllib.error.HTTPError as error:
             sys.exit(f"observed server: {step}: HTTP {error.code}")
+        except OSError as error:
+            sys.exit(f"observed server: {step}: {type(error).__name__}")
         if status not in (200, 201):
             sys.exit(f"observed server: {step}: HTTP {status}")
         return payload
@@ -119,14 +121,15 @@ def main():
         }
         return json.loads(licence)["id"]
 
-    for name, asked in (("loan.lcpl", loan), ("nodates.lcpl", nodates)):
+    def create(name, asked):
         licence = server.call(f"creating {name}", "POST", "/licenses/", asked)
-        expected_id = keep(name, licence, asked)
-        expected[name]["id"] = expected_id
+        return keep(name, licence, asked)
+
+    identifier = create("loan.lcpl", loan)
+    create("nodates.lcpl", nodates)
 
     # A fresh licence of the loan after a register and a renew, which holds
     # `updated` (OBS-29).
-    identifier = expected["loan.lcpl"]["id"]
     server.call("registering", "POST", f"/register/{identifier}?{DEVICE}")
     server.call("renewing", "PUT", f"/renew/{identifier}?{DEVICE}")
     fresh = server.call(

@@ -9,6 +9,7 @@ openssl-licences.txt, and never a key, the passphrase or a plaintext.
 """
 
 import base64
+import hashlib
 import json
 import pathlib
 import subprocess
@@ -121,6 +122,11 @@ def chain(work, scratch, licence, expected):
 
 def values(work, scratch, licence, expected):
     user_key = bytes.fromhex(expected["user_key"])
+    passphrase = (work / "passphrase.txt").read_bytes()
+    require(
+        hashlib.sha256(passphrase).digest() == user_key,
+        "the User Key is not the SHA-256 of the passphrase",
+    )
 
     def decrypted(text):
         """AES-256-CBC, the IV first, with OpenSSL's own check of PKCS#7 padding."""

@@ -56,21 +56,22 @@ It needs Docker, `cargo` and the clone, at `$LCP_SERVER_SRC` or `../tpp_drm_refs
 |---|---|
 | OpenSSL signature | For a loan, a purchase and a fresh licence of the loan, `openssl dgst -sha256 -verify` accepts the signature over the canonical form that Python's `json` module writes (LCP §5.3; a string with a control character, U+2028 or U+2029 is refused first), and refuses it with one byte changed. |
 | OpenSSL chain | `openssl verify` accepts each licence's certificate under the root. |
-| OpenSSL values | With the User Key, `openssl enc -d -aes-256-cbc`, with its check of PKCS#7 padding, gives the Content Key from `content_key`, the licence id from `key_check` and each encrypted user field's value; the clear fields are those asked for. |
+| OpenSSL values | The User Key is the SHA-256 of the passphrase (LCP §4.2). With it, `openssl enc -d -aes-256-cbc`, with its check of PKCS#7 padding, gives the Content Key from `content_key`, the licence id from `key_check` and each encrypted user field's value; the clear fields are those asked for. |
 | CRL verdicts | `openssl verify -crl_check` and `CertificateCheck::check_revocation` agree: not revoked under an empty CRL, revoked under one that lists the provider certificate. |
 | `lcpchecker` level 1 | For each of the three licences, it logs that the licence is valid against its schema, that the signature is valid and that the key check passed, and no error but for unreachable URLs. |
 | `lcpchecker` controls | It refuses a changed signature byte and a wrong passphrase, and the `lcpchecker` built from the unchanged clone refuses our chain ("certificate signed by unknown authority"). |
-| `lcpserver` to ours | For a loan with a tab and a line break in a clear name, a licence without dates and a fresh licence after a registration and a renew, `verify_license`, given the root and the User Key, reports every check passing; the Content Key is the one `lcpencrypt` notified, and each user field is the one asked for. It reports a changed signature byte as invalid. |
+| `lcpserver` to ours | For a loan with a tab and a line break in a clear name, a licence without dates and a fresh licence after a registration and a renew, `verify_license`, given the root and the User Key, reports every check passing. The signature verifies in the server's canonical form for the loan and the fresh licence, whose name holds the tab and the line break, and in the specification's for the licence without dates. The Content Key is the one `lcpencrypt` notified, each user field is the one asked for, and the fresh licence has the loan's id. A changed signature byte is reported as invalid. |
 
 ### How the licence checks work
 
 1. Our library writes a certificate chain and two CRLs with [`lcp-test-support`](../crates/lcp-test-support.md) and a sample EPUB, then issues and renders the licences in the basic profile, with `allow_test_profile` on.
-2. `lcpserver`, `lcpencrypt` and `lcpchecker` are built from a clone of `edrlab/lcp-server` in `golang:1.24-trixie`, pinned by digest. Only `go.mod`, `go.sum`, `cmd/` and `pkg/`, without `pkg/test/`, enter the container, so the key pairs the clone ships stay outside it. `lcpchecker` is built twice: as it is, and from a copy in which the file holding EDRLab's test root is replaced by the run's root ([record 0016](../decisions/0016-clean-room-and-test-material.md#go-tools-with-a-throwaway-chain-amendment-2026-12-26)).
-3. In containers without a network, `.agents/scripts/interop/license_openssl_check.py` runs the OpenSSL checks, and `lcpchecker -level 1` checks each licence. `lcpchecker` exits with 0 whatever it finds, so `lcpchecker_report.py` reads its logs.
-4. On a private Docker network, with no port published, `lcpserver` signs with the run's provider key, `lcpencrypt` registers the sample EPUB with it, and `observed_licences.py` asks it for licences.
-5. Our library checks those licences with `verify_license`.
+2. In a container without a network, `.agents/scripts/interop/license_openssl_check.py` runs the OpenSSL checks.
+3. `lcpserver`, `lcpencrypt` and `lcpchecker` are built from a clone of `edrlab/lcp-server` in `golang:1.24-trixie`, pinned by digest. Only `go.mod`, `go.sum`, `cmd/` and `pkg/`, without `pkg/test/`, enter the container, so the key pairs the clone ships stay outside it. `lcpchecker` is built twice: as it is, and from a copy in which the file holding EDRLab's test root is replaced by the run's root ([record 0016](../decisions/0016-clean-room-and-test-material.md#go-tools-with-a-throwaway-chain-amendment-2026-12-26)).
+4. In containers without a network, `lcpchecker -level 1` checks each licence. `lcpchecker` exits with 0 whatever it finds, so `lcpchecker_report.py` reads its logs.
+5. On a private Docker network, with no port published, `lcpserver` signs with the run's provider key, `lcpencrypt` registers the sample EPUB with it, and `observed_licences.py` asks it for licences.
+6. Our library checks those licences with `verify_license`.
 
-Steps 1 and 5 are `#[ignore]`d tests (`crates/lcp-license/tests/interop.rs`) over the directory `LCP_INTEROP_DIR` names. It is made outside the repository, holds the throwaway keys, the Content Key and the server's password, and is removed when the script ends. Nothing it holds is committed ([record 0016](../decisions/0016-clean-room-and-test-material.md)).
+Steps 1 and 6 are `#[ignore]`d tests (`crates/lcp-license/tests/interop.rs`) over the directory `LCP_INTEROP_DIR` names. It is made outside the repository, holds the throwaway keys, the Content Key and the server's password, and is removed when the script ends. Nothing it holds is committed ([record 0016](../decisions/0016-clean-room-and-test-material.md)).
 
 ### What the licence checks prove
 
@@ -92,7 +93,7 @@ It proves nothing about:
 .agents/scripts/interop-licensing.sh --record   # and add the results to the table
 ```
 
-It needs Docker, `cargo` and the clone; [testing, Interoperability](../testing.md#interoperability) has the details. `--keep` keeps the work directory. It exits with 0 when every check that ran passed, 1 when one failed and 2 when it was not run.
+It needs Docker, `cargo` and the clone; [testing, Interoperability](../testing.md#interoperability) has the details. `--keep` keeps the work directory. If the Go tools cannot be built, the OpenSSL checks still run, and the `lcpchecker` and `lcpserver` checks are reported as not run, with the reason. It exits with 0 when every check that ran passed, 1 when one failed and 2 when nothing ran.
 
 ### Licence results
 

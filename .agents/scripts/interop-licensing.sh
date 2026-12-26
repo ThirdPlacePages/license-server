@@ -9,7 +9,8 @@
 # or the Go tools write is kept, except with --keep or --record.
 #   --record  add the results to docs/implementation/interoperability.md
 #   --keep    keep the work directory, which holds throwaway keys
-# Exit status: 0 every check that ran passed, 1 a check failed, 2 not run.
+# A failed build of the Go tools leaves their checks not run; OpenSSL's still run.
+# Exit status: 0 every check that ran passed, 1 a check failed, 2 nothing ran.
 set -euo pipefail
 shopt -s nullglob
 
@@ -111,6 +112,20 @@ cargo_test write_licences || {
     exit 1
 }
 
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+    docker build -t "$IMAGE" - <<DOCKERFILE || not_run "building the runtime image failed"
+FROM $DEBIAN_IMAGE
+RUN apt-get update && apt-get install -y --no-install-recommends openssl python3 && rm -rf /var/lib/apt/lists/*
+DOCKERFILE
+fi
+
+echo "Checking our licences with OpenSSL."
+OPENSSL_VERSION="$(in_runtime "$IMAGE" openssl version)" || not_run "the runtime image does not run"
+in_runtime -v "$WORK":/work -v "$SCRIPT_DIR/interop":/scripts:ro \
+    "$IMAGE" python3 -I /scripts/license_openssl_check.py /work || true
+
+# Why the checks that need the Go tools are not run, if they are not.
+GO_NOT_RUN=""
 echo "Building lcpserver, lcpencrypt and lcpchecker from $TAG."
 # pkg/test/ holds a private key: an empty tmpfs hides it from the container.
 HIDDEN=()
@@ -132,41 +147,36 @@ docker run --rm --name "$BUILD_CONTAINER" \
     cp /chain/root.pem "/build/$TEST_ROOT"
     cd /build
     go build -o /out/lcpchecker ./cmd/lcpchecker
-    go version /out/lcpserver >/out/go-version' || not_run "building the Go tools failed"
-read -r _ GO_VERSION _ <"$WORK/bin/go-version"
+    go version /out/lcpserver >/out/go-version' || GO_NOT_RUN="building the Go tools failed"
+GO_VERSION="not built"
+[[ -n "$GO_NOT_RUN" ]] || read -r _ GO_VERSION _ <"$WORK/bin/go-version"
 
-if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-    docker build -t "$IMAGE" - <<DOCKERFILE
-FROM $DEBIAN_IMAGE
-RUN apt-get update && apt-get install -y --no-install-recommends openssl python3 && rm -rf /var/lib/apt/lists/*
-DOCKERFILE
-fi
-
-echo "Checking our licences with OpenSSL."
-OPENSSL_VERSION="$(in_runtime "$IMAGE" openssl version)"
-in_runtime -v "$WORK":/work -v "$SCRIPT_DIR/interop":/scripts:ro \
-    "$IMAGE" python3 -I /scripts/license_openssl_check.py /work || true
-
-echo "Checking our licences with lcpchecker."
 PASSPHRASE="$(cat "$WORK/passphrase.txt")"
 # checker <binary> <passphrase> <licence in the work directory> <log>
 checker() {
     in_runtime -v "$WORK/bin":/app:ro -v "$WORK":/work:ro "$IMAGE" \
         "/app/$1" -verbose -level 1 -passphrase "$2" "/work/$3" >"$4" 2>&1 || true
 }
-# The negative controls: each must be refused for its own reason.
-checker lcpchecker "$PASSPHRASE" controls/tampered.lcpl "$WORK/controls-logs/signature.log"
-checker lcpchecker wrong ours/loan.lcpl "$WORK/controls-logs/passphrase.log"
-checker lcpchecker-stock "$PASSPHRASE" ours/loan.lcpl "$WORK/controls-logs/stock.log"
-for licence in "$WORK"/ours/*.lcpl; do
-    name="$(basename "$licence")"
-    checker lcpchecker "$PASSPHRASE" "ours/$name" "$WORK/lcpchecker/$name.log"
-done
-in_runtime -v "$WORK":/work -v "$SCRIPT_DIR/interop":/scripts:ro \
-    "$IMAGE" python3 -I /scripts/lcpchecker_report.py /work/lcpchecker || true
+check_with_lcpchecker() {
+    local licence name
+    echo "Checking our licences with lcpchecker."
+    # The negative controls: each must be refused for its own reason.
+    checker lcpchecker "$PASSPHRASE" controls/tampered.lcpl "$WORK/controls-logs/signature.log"
+    checker lcpchecker wrong ours/loan.lcpl "$WORK/controls-logs/passphrase.log"
+    checker lcpchecker-stock "$PASSPHRASE" ours/loan.lcpl "$WORK/controls-logs/stock.log"
+    for licence in "$WORK"/ours/*.lcpl; do
+        name="$(basename "$licence")"
+        checker lcpchecker "$PASSPHRASE" "ours/$name" "$WORK/lcpchecker/$name.log"
+    done
+    in_runtime -v "$WORK":/work -v "$SCRIPT_DIR/interop":/scripts:ro \
+        "$IMAGE" python3 -I /scripts/lcpchecker_report.py /work/lcpchecker || true
+}
+[[ -n "$GO_NOT_RUN" ]] || check_with_lcpchecker
 
 PASSWORD="$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-KEY_FORM="PKCS#8"
+KEY_FORM="none"
+# The step of the lcpserver checks under way, for the summary if they fail.
+STEP=""
 
 # write_config <private key file in chain/>
 write_config() {
@@ -229,8 +239,13 @@ server_log() {
 # Each step returns on failure: `set -e` does not apply in a function whose
 # status is tested.
 observed_server() {
+    local detail
+    STEP="creating the network"
     docker network create "$NETWORK" >/dev/null || return 1
+    STEP="writing the server's password"
     (umask 077 && printf '%s' "$PASSWORD" >"$WORK/server/access-password.txt") || return 1
+    STEP="starting lcpserver"
+    KEY_FORM="PKCS#8"
     if ! start_server provider-key.pem; then
         server_log
         echo "lcpserver did not start with the PKCS#8 key; retrying with PKCS#1." >&2
@@ -240,6 +255,7 @@ observed_server() {
             return 1
         }
     fi
+    STEP="registering the publication with lcpencrypt"
     # The log holds the Content Key: it is never shown whole.
     in_client -v "$WORK/bin":/app:ro -v "$WORK/input":/input:ro -v "$WORK/storage":/storage \
         "$IMAGE" /app/lcpencrypt -input /input/sample.epub -storage /storage \
@@ -250,21 +266,30 @@ observed_server() {
         grep -vi encryption_key "$WORK/lcpencrypt.log" | redacted | tail -n 15 >&2 || true
         return 1
     }
+    STEP="asking lcpserver for licences"
     in_client -v "$WORK":/work -v "$SCRIPT_DIR/interop":/scripts:ro \
-        "$IMAGE" python3 -I /scripts/observed_licences.py /work "http://$SERVER_CONTAINER:8989" || {
+        "$IMAGE" python3 -I /scripts/observed_licences.py /work "http://$SERVER_CONTAINER:8989" \
+        2>"$WORK/observed.log" || {
+        redacted <"$WORK/observed.log" >&2
+        detail="$(sed -n 's/^observed server: //p' "$WORK/observed.log" | redacted | tail -n 1)"
+        STEP="$STEP${detail:+ ($detail)}"
         server_log
         return 1
     }
 }
 
-echo "Making licences with lcpserver."
-observed_server || echo "lcpserver's licences were not all made" >&2
-docker rm -f "$SERVER_CONTAINER" >/dev/null 2>&1 || true
-docker network rm "$NETWORK" >/dev/null 2>&1 || true
-if [[ -f "$WORK/observed/expected.json" ]]; then
-    cargo_test verify_observed_licences || true
-    cat "$WORK/rust-observed.txt" 2>/dev/null || true
-fi
+check_with_lcpserver() {
+    echo "Making licences with lcpserver."
+    observed_server || echo "lcpserver's licences were not all made" >&2
+    docker rm -f "$SERVER_CONTAINER" >/dev/null 2>&1 || true
+    docker network rm "$NETWORK" >/dev/null 2>&1 || true
+    if [[ -f "$WORK/observed/expected.json" ]]; then
+        STEP="checking the licences with verify_license"
+        cargo_test verify_observed_licences || true
+        cat "$WORK/rust-observed.txt" 2>/dev/null || true
+    fi
+}
+[[ -n "$GO_NOT_RUN" ]] || check_with_lcpserver
 
 FAILED=false
 # verdict <command>: PASS or FAIL in VERDICT.
@@ -274,6 +299,14 @@ verdict() {
     else
         VERDICT=FAIL
         FAILED=true
+    fi
+}
+# go_verdict <command>: the same for a check that needs the Go tools.
+go_verdict() {
+    if [[ -n "$GO_NOT_RUN" ]]; then
+        VERDICT="NOT RUN"
+    else
+        verdict "$@"
     fi
 }
 OPENSSL_LINES="$WORK/openssl-licences.txt"
@@ -299,6 +332,7 @@ refused() {
 observed_passed() {
     [[ -f "$OBSERVED_LINES" ]] && ! grep -q "^FAIL " "$OBSERVED_LINES" &&
         [[ "$(grep -c "^PASS .*: licence is valid$" "$OBSERVED_LINES")" == 3 ]] &&
+        [[ "$(grep -c "^PASS .*: signed in the [A-Za-z]* form$" "$OBSERVED_LINES")" == 3 ]] &&
         grep -q "^PASS control: " "$OBSERVED_LINES" &&
         grep -q "test result: ok. 1 passed" "$WORK/verify_observed_licences.log"
 }
@@ -311,20 +345,26 @@ verdict reported "$OPENSSL_LINES" values 3
 VALUES=$VERDICT
 verdict reported "$OPENSSL_LINES" crl 2
 CRL=$VERDICT
-verdict checker_passed
+go_verdict checker_passed
 CHECKER=$VERDICT
-verdict refused signature "failed to verify the rsa signature"
+go_verdict refused signature "failed to verify the rsa signature"
 CONTROL_SIGNATURE=$VERDICT
-verdict refused passphrase "key check failed"
+go_verdict refused passphrase "key check failed"
 CONTROL_PASSPHRASE=$VERDICT
-verdict refused stock "certificate signed by unknown authority"
+go_verdict refused stock "certificate signed by unknown authority"
 CONTROL_STOCK=$VERDICT
-verdict observed_passed
+go_verdict observed_passed
 OBSERVED=$VERDICT
+FAILED_AT=""
+[[ "$OBSERVED" != FAIL ]] || FAILED_AT=", failed at: $STEP"
 
 CONTROLS=PASS
 [[ "$CONTROL_SIGNATURE $CONTROL_PASSPHRASE $CONTROL_STOCK" == "PASS PASS PASS" ]] || CONTROLS=FAIL
 NOT_RUN="$(sed -n 's/^NOT RUN [^:]*: /- lcpchecker, not run: /p' "$CHECKER_LINES" 2>/dev/null | sort -u || true)"
+if [[ -n "$GO_NOT_RUN" ]]; then
+    CONTROLS="NOT RUN"
+    NOT_RUN="- lcpchecker and lcpserver, not run: $GO_NOT_RUN"
+fi
 FORMS="$(sed -n 's/^PASS \([a-z]*\)\.lcpl: signature, \([A-Za-z]*\) form$/\1 \2/p' "$OBSERVED_LINES" 2>/dev/null |
     paste -s -d , - | sed 's/,/, /g' || true)"
 DATE="$(date -u +%Y-%m-%d)"
@@ -340,7 +380,7 @@ tee "$WORK/result.md" <<RESULT
 - lcpchecker refuses a wrong passphrase: $CONTROL_PASSPHRASE
 - the unmodified lcpchecker refuses our chain: $CONTROL_STOCK
 $NOT_RUN
-- lcpserver to our verifier, with a changed signature refused: $OBSERVED
+- lcpserver to our verifier, with a changed signature refused: $OBSERVED$FAILED_AT
 - canonical form of each lcpserver signature: ${FORMS:-none verified}
 - private key given to lcpserver: $KEY_FORM
 - lcp-server: $TAG ($COMMIT)

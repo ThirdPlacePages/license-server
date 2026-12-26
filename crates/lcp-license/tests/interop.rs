@@ -30,6 +30,7 @@ use lcp_license::verify::{
     DateCheck, DocumentCheck, KeyCheck, PathCheck, RightsCheck, SignatureCheck, VerifyOptions,
     verify_license,
 };
+use lcp_protocol::canonical::CanonicalForm;
 use lcp_protocol::json::Limits;
 use lcp_protocol::license::{LicenseDocument, parse_license};
 use lcp_protocol::timestamp::Timestamp;
@@ -221,11 +222,6 @@ fn check_values(
     key: &LicenseKey,
     expected: &Value,
 ) {
-    report.check(
-        file,
-        "id is the one the server gave",
-        expected["id"] == document.id(),
-    );
     let content_key =
         decrypt_content_key(key, document.encryption().content_key().encrypted_value());
     report.check(
@@ -338,6 +334,16 @@ fn verify_observed_licences() {
             &signature,
             matches!(verified.signature, SignatureCheck::Valid(_)),
         );
+        let form = if file == "nodates.lcpl" {
+            CanonicalForm::Specification
+        } else {
+            CanonicalForm::ObservedServer
+        };
+        report.check(
+            file,
+            &format!("signed in the {form:?} form"),
+            verified.signature == SignatureCheck::Valid(form),
+        );
         report.check(
             file,
             &format!("certificate path, {:?}", verified.certificate_path),
@@ -373,6 +379,11 @@ fn verify_observed_licences() {
         check_values(&mut report, file, &document, &key, &expected[file]);
         if file == "fresh.lcpl" {
             report.check(file, "holds `updated`", document.updated().is_some());
+            report.check(
+                file,
+                "id is the loan's",
+                expected[file]["id"] == document.id(),
+            );
         }
     }
 

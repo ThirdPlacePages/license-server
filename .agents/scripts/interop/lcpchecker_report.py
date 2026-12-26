@@ -24,13 +24,16 @@ LATER_LEVELS = (
 )
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 MESSAGE = re.compile(r'\bmsg=("(?:[^"\\]|\\.)*"|\S+)')
+# Anything long enough to be a key or a hash in Base64 or hex.
+TOKEN = re.compile(r"[A-Za-z0-9+/]{40,}={0,2}|[0-9a-fA-F]{32,}")
 
 
 def message(line):
-    """The message of a log line, or the whole line, without licence ids."""
+    """The message of a log line, or the whole line, without licence ids or
+    long tokens."""
     match = MESSAGE.search(line)
     text = match.group(1).strip('"').replace('\\"', '"') if match else line
-    return UUID.sub("<id>", text)
+    return TOKEN.sub("<redacted>", UUID.sub("<id>", text))
 
 
 def read(name, log):
