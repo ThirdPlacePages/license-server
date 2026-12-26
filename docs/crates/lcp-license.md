@@ -148,4 +148,47 @@ Filled when built.
 
 ## Status Document
 
-Filled when built.
+`render_status(record, events, settings, now)` gives the Status Document of a record at `now` (LSD §2, [records 0014](../decisions/0014-status-lifecycle.md) and [0021](../decisions/0021-lifecycle-details.md)). The caller serves its `to_json_bytes()` with the media type `lcp_protocol::status::STATUS_MEDIA_TYPE`.
+
+| Input | What it holds |
+|---|---|
+| `record` | the licence's `LicenseRecord` |
+| `events` | the licence's stored events, oldest first |
+| `StatusSettings` | `base_url`: the public base URL of the reader-facing routes, such as `https://lcp.example.org`, without the routes; a trailing `/` is ignored |
+| `now` | the time at which the status is derived |
+
+`status_url_template(settings)` gives `{base}/lsd/{license_id}`, the value for `IssueSettings::status_url`, so that a licence's `status` link and the links of its Status Document come from one base.
+
+| Member | From |
+|---|---|
+| `id` | the licence id |
+| `status` | `status_at` ([Lifecycle](#lifecycle)) |
+| `message` | `status_message`: one English sentence for each status |
+| `updated.license`, `updated.status` | `license_updated`, `status_updated_at` |
+| `links` | below |
+| `potential_rights.end` | `potential_end`: the loan's maximum end while `renew` is offered; otherwise `potential_rights` is absent |
+| `events` | the events in the order given, each with `id` and `name` only where the client sent them; absent when there is none |
+
+Links, in this order, each only when the status offers it:
+
+| `rel` | `href` | `type` | `templated` |
+|---|---|---|---|
+| `license` | `{base}/licenses/{license_id}` | License Document | no |
+| `register` | `{base}/lsd/{license_id}/register{?id,name}` | Status Document | yes |
+| `renew` | `{base}/lsd/{license_id}/renew{?end,id,name}` | Status Document | yes |
+| `return` | `{base}/lsd/{license_id}/return{?id,name}` | Status Document | yes |
+
+What each licence offers:
+
+| Licence | `license` | `register` | `renew` | `return` |
+|---|---|---|---|---|
+| Loan, `ready` or `active`, ending before its maximum end | yes | yes | yes | yes |
+| Loan, `ready` or `active`, ending at or after its maximum end | yes | yes | no | yes |
+| Purchase, `ready` or `active` | yes | yes | no | no |
+| Any, `expired`, `returned`, `cancelled` or `revoked` | yes | no | no | no |
+
+The one `license` link has no `profile`, as one profile is enabled (record 0014).
+
+`StatusError` is `#[non_exhaustive]`: what refused the document, such as a base URL that does not make the links URIs. Its messages hold no value of the record, the events or the settings.
+
+**Tests.** A loan and a purchase in every status are checked against the Readium status schema, and their links, members and events against values written from records 0014 and 0021.
