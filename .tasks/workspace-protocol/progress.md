@@ -12,7 +12,7 @@ Integration branch: task/workspace-protocol/integration
 | 03 | canonical-form | 02 | 809256d | landed | per-crate fmt, clippy, test green (18 + 4 + 23 + 3). Public API: lcp_protocol::canonical, Value::to_json_bytes. |
 | 04 | reading-engine-links | 03 | 99480dc | landed | per-crate fmt, clippy, test green (33 unit + earlier). Public API: violation, link::Link. New deps: time, base64, hex, iri-string. |
 | 05 | status-reading | 04 | db21b0c | landed | per-crate fmt, clippy, test green. Public API: status::parse_status. New dev dep: jsonschema. |
-| 06 | license-reading | 05 | - | planned | |
+| 06 | license-reading | 05 | ad3fc21 | landed | per-crate fmt, clippy, test green (29 new). Public API: license::parse_license. |
 | 07 | license-building | 06 | - | planned | |
 | 08 | status-building-problem-details | 07 | - | planned | |
 
