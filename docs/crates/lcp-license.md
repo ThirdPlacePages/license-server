@@ -67,7 +67,32 @@ The record starts `Ready`, at version 1, with no `updated`.
 
 ## Rendering
 
-Filled when built.
+`render_license(record, profile, credentials)` turns a record into a signed License Document. `profile` is the URI of one of the record's materials, usually `record.default_profile()`; `credentials` are the provider's configured `SigningCredential`s ([`lcp-crypto`](lcp-crypto.md)).
+
+It returns a `RenderedLicense`:
+
+| Field | What it holds |
+|---|---|
+| `bytes` | the License Document to serve, with the media type `lcp_protocol::license::LICENSE_MEDIA_TYPE` |
+| `document` | the same document, read |
+| `certificate_sha256` | the SHA-256 of the signing certificate, which storage keeps ([record 0020](../decisions/0020-issuing-and-rendering-licences.md)) |
+| `credential` | the step of the choice below that gave the certificate |
+
+The signature is RSA-SHA256 over the canonical form of LCP §5.3, and the licence carries the signing certificate (LCP §5.4).
+
+**Credential choice** ([record 0010](../decisions/0010-canonical-form-and-signing.md)). The signing time is `updated`, else `issued`, and a certificate is valid from `notBefore` to `notAfter`, both included. `choose_credential` takes, in order:
+
+1. a credential valid at both `issued` and the signing time (`IssuedAndUpdated`);
+2. else one valid at the signing time (`UpdatedOnly`). The caller then logs a warning with the record's `version` and the certificate fingerprint, never the licence id;
+3. else none: `RenderError::NoValidCredential`.
+
+Among several credentials that meet a step, the first in the caller's order is taken. No current time is taken: only `issued` and `updated` count (record 0020).
+
+**Determinism.** A record, a profile and a credential always give the same bytes: the record holds every encrypted value, so none is made again ([record 0012](../decisions/0012-cryptography-and-keys-at-rest.md)), and RSA PKCS#1 v1.5 signing is deterministic (LCP-5.4-3). After a change to the rights and `updated`, only `updated`, `rights` and `signature` differ.
+
+**Errors.** `RenderError` is `#[non_exhaustive]`: no valid credential, or what refused the record, its canonical form, the signing or the signed document. Its messages hold no value of the record.
+
+**Tests.** The rendered licence is checked against the Readium licence schema; its signature over a canonical form written without our code; `content_key`, `key_check` and the user fields with an independent decryptor. None of this shows that a reading app opens it.
 
 ## Verification
 
