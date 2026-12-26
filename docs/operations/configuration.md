@@ -1,0 +1,219 @@
+# Configuration
+
+The server and the `lcp` command take their settings from one TOML file and from environment variables, loaded by `lcp_service::config` ([record 0024](../decisions/0024-service-configuration.md)).
+
+## The file and the variables
+
+- The path of the file is given to the app, else read from `LCP_CONFIG`. The file holds at most 1 MiB.
+- Every setting below that lists a variable is overridden by that environment variable. The `[[keys.kek]]` and `[[keys.signing]]` entries have none.
+- A boolean variable is `true` or `false`. A list variable is comma-separated; an empty one is an empty list.
+- A relative path, from the file or from a variable, is relative to the file's directory. A relative path inside a `sqlite:` URL is not: it is relative to the working directory of the process.
+- An unknown key, and an environment variable starting with `LCP_` that names no setting, refuse the start. Some systems set such variables of their own: Kubernetes does for a Service named `lcp` unless `enableServiceLinks` is off, and the [interoperability scripts](../testing.md#interoperability) read `LCP_SERVER_SRC` and `LCP_INTEROP_DIR`.
+
+## Settings
+
+### `[service]`
+
+| Key | Type | Default | Variable | Meaning |
+| --- | --- | --- | --- | --- |
+| `public_base_url` | string | required | `LCP_SERVICE_PUBLIC_BASE_URL` | The URL under which reading apps reach the server; licences link to it. `http` or `https`, with a host, without query, fragment, brace or user information. A trailing `/` is dropped. |
+| `provider` | string | required | `LCP_SERVICE_PROVIDER` | The URI that identifies the provider, written in each licence. |
+| `default_profile` | string | `http://readium.org/lcp/basic-profile` | `LCP_SERVICE_DEFAULT_PROFILE` | The encryption profile a licence's first values are made for. |
+| `allow_test_profile` | boolean | `false` | `LCP_SERVICE_ALLOW_TEST_PROFILE` | Whether the basic profile, for test only, may be issued. |
+| `max_devices` | integer, 1 to 4294967295 | 10 | `LCP_SERVICE_MAX_DEVICES` | The most devices a licence can have registered. |
+| `device_retention_days` | integer, 1 to 36500 | 30 | `LCP_SERVICE_DEVICE_RETENTION_DAYS` | How long device data is kept after a licence ended. |
+| `max_concurrent_publications` | integer, at least 1 | 2 | `LCP_SERVICE_MAX_CONCURRENT_PUBLICATIONS` | The most publications processed at once. |
+| `rendered_cache_entries` | integer, 1 to 1000000 | 1000 | `LCP_SERVICE_RENDERED_CACHE_ENTRIES` | The most signed licences kept in memory. |
+| `publication_redirect_base` | string | none | `LCP_SERVICE_PUBLICATION_REDIRECT_BASE` | An `https` URL of the operator's storage to which publication downloads are redirected. |
+
+### `[publication_limits]`
+
+The limits a publication is read within. Each is an integer of at least 1.
+
+| Key | Default | Variable | Meaning |
+| --- | --- | --- | --- |
+| `max_input_bytes` | 1073741824 | `LCP_PUBLICATION_LIMITS_MAX_INPUT_BYTES` | The size of a publication file. |
+| `max_entries` | 10000 | `LCP_PUBLICATION_LIMITS_MAX_ENTRIES` | The entries of the archive. |
+| `max_entry_bytes` | 1073741824 | `LCP_PUBLICATION_LIMITS_MAX_ENTRY_BYTES` | The inflated size of one entry. |
+| `max_total_bytes` | 4294967296 | `LCP_PUBLICATION_LIMITS_MAX_TOTAL_BYTES` | The size of all the content. |
+| `max_ratio` | 200 | `LCP_PUBLICATION_LIMITS_MAX_RATIO` | The inflated bytes per compressed byte. |
+| `max_document_bytes` | 16777216 | `LCP_PUBLICATION_LIMITS_MAX_DOCUMENT_BYTES` | The size of an XML or JSON document. |
+| `max_xml_depth` | 32, at most 256 | `LCP_PUBLICATION_LIMITS_MAX_XML_DEPTH` | The nesting of an XML document. |
+| `max_xml_attributes` | 64 | `LCP_PUBLICATION_LIMITS_MAX_XML_ATTRIBUTES` | The attributes of an XML element. |
+| `max_xml_nodes` | 100000 | `LCP_PUBLICATION_LIMITS_MAX_XML_NODES` | The nodes of an XML document. |
+
+### `[database]`
+
+Exactly one of `url` and `url_file` is set.
+
+| Key | Type | Default | Variable | Meaning |
+| --- | --- | --- | --- | --- |
+| `url` | string | - | `LCP_DATABASE_URL` | `postgres://…`, `postgresql://…` or `sqlite:…`, without a password. |
+| `url_file` | path | - | `LCP_DATABASE_URL_FILE` | A [secret file](#secret-files) holding the URL, which may carry a password. Whitespace around it is ignored. |
+| `max_connections` | integer, 1 to 10000 | 10 | `LCP_DATABASE_MAX_CONNECTIONS` | The connections of the pool. |
+| `lock_timeout_seconds` | integer, 1 to 2147483 | 5 | `LCP_DATABASE_LOCK_TIMEOUT_SECONDS` | How long a statement waits for a lock. |
+
+PostgreSQL connections are not encrypted: run the database on the same host or on a private network. `sslmode=require` and stronger fail to connect.
+
+### `[storage]`
+
+| Key | Type | Default | Variable | Meaning |
+| --- | --- | --- | --- | --- |
+| `directory` | path | required | `LCP_STORAGE_DIRECTORY` | Where the protected publication files are kept. |
+
+### `[keys]`
+
+| Key | Type | Default | Variable | Meaning |
+| --- | --- | --- | --- | --- |
+| `current_kek` | string | required | `LCP_KEYS_CURRENT_KEK` | The `id` of the key-encryption key that seals new values. |
+
+`[[keys.kek]]`, one or more key-encryption keys ([record 0012](../decisions/0012-cryptography-and-keys-at-rest.md)):
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `id` | string | 1 to 64 characters of `A-Z a-z 0-9 . _ -`, unique. It is stored beside what the key sealed. |
+| `path` | path | A [secret file](#secret-files) holding the key as 64 hex digits; whitespace around them is ignored. |
+
+`[[keys.signing]]`, one or more provider certificates with their private keys ([record 0010](../decisions/0010-canonical-form-and-signing.md)):
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `certificate` | path | required | The certificate, PEM or DER, X.509 v3. |
+| `private_key` | path | required | A [secret file](#secret-files) holding its RSA key of 2048 to 8192 bits, unencrypted PKCS#8 or PKCS#1, PEM or DER. |
+| `retired` | boolean | `false` | Keeps a credential, expired or not, only for the licences whose signing time its certificate covers and no other credential does ([record 0025](../decisions/0025-retired-signing-credentials.md)). At least one credential is not retired. |
+
+Remove a revoked or compromised certificate; do not retire it.
+
+### `[server]`
+
+Read by the HTTP API only, which requires the table. The `lcp` command does not need it, but a `[server]` table that is present is checked.
+
+| Key | Type | Default | Variable | Meaning |
+| --- | --- | --- | --- | --- |
+| `reader_address` | IP address and port | required | `LCP_SERVER_READER_ADDRESS` | Where the reader-facing routes listen. |
+| `admin_address` | IP address and port | `127.0.0.1:8081` | `LCP_SERVER_ADMIN_ADDRESS` | Where the admin API listens; not the reader address. |
+| `admin_token_sha256` | list of strings | required | `LCP_SERVER_ADMIN_TOKEN_SHA256` | The SHA-256 of each admin token, 64 hex digits. Never the token itself. |
+| `trusted_proxies` | list of IP addresses | empty | `LCP_SERVER_TRUSTED_PROXIES` | The proxies whose forwarding header is believed. |
+| `request_timeout_seconds` | integer, at least 1 | 30 | `LCP_SERVER_REQUEST_TIMEOUT_SECONDS` | How long a reader request may take. |
+
+### `[server.rate_limit]`
+
+| Key | Type | Default | Variable | Meaning |
+| --- | --- | --- | --- | --- |
+| `per_minute` | integer, 1 to 4294967295 | 120 | `LCP_SERVER_RATE_LIMIT_PER_MINUTE` | Requests a minute from one client address. |
+| `burst` | integer, 1 to 4294967295 | 60 | `LCP_SERVER_RATE_LIMIT_BURST` | Requests one client address may make at once. |
+
+### `[log]`
+
+| Key | Type | Default | Variable | Meaning |
+| --- | --- | --- | --- | --- |
+| `level` | string | `info` | `LCP_LOG_LEVEL` | `error`, `warn`, `info` or `debug`. |
+| `format` | string | `text` | `LCP_LOG_FORMAT` | `text` or `json`. |
+
+## Secret files
+
+The private keys, the key-encryption key files and `database.url_file` must be regular files of at most 1 MiB. On Unix, neither group nor others may read, write or execute them: mode `600` or `400`. A symbolic link is followed, and the file it names is checked. On other systems the mode is not checked.
+
+A new key-encryption key:
+
+```bash
+(umask 077 && openssl rand -hex 32 > kek-1.hex)
+```
+
+Keep a copy of every key-encryption key apart from the database backups: without it, nothing it sealed can be read.
+
+## Examples
+
+Both use the basic profile, which is for testing only.
+
+SQLite:
+
+```toml
+[service]
+public_base_url = "https://lcp.example.org"
+provider = "https://www.example.org"
+allow_test_profile = true
+
+[database]
+url = "sqlite:///var/lib/lcp/lcp.sqlite"
+
+[storage]
+directory = "/var/lib/lcp/publications"
+
+[keys]
+current_kek = "kek-1"
+
+[[keys.kek]]
+id = "kek-1"
+path = "/etc/lcp/kek-1.hex"
+
+[[keys.signing]]
+certificate = "/etc/lcp/provider.pem"
+private_key = "/etc/lcp/provider-key.pem"
+
+[server]
+reader_address = "0.0.0.0:8080"
+admin_token_sha256 = ["<SHA-256 of the token, 64 hex digits>"]
+```
+
+PostgreSQL, with a second key-encryption key, a retired credential and a proxy on the same host. `database-url` holds `postgres://lcp:<password>@127.0.0.1:5432/lcp`:
+
+```toml
+[service]
+public_base_url = "https://lcp.example.org"
+provider = "https://www.example.org"
+allow_test_profile = true
+
+[database]
+url_file = "database-url"
+
+[storage]
+directory = "/var/lib/lcp/publications"
+
+[keys]
+current_kek = "kek-2"
+
+[[keys.kek]]
+id = "kek-2"
+path = "kek-2.hex"
+
+[[keys.kek]]
+id = "kek-1"
+path = "kek-1.hex"
+
+[[keys.signing]]
+certificate = "provider-2.pem"
+private_key = "provider-2-key.pem"
+
+[[keys.signing]]
+certificate = "provider-1.pem"
+private_key = "provider-1-key.pem"
+retired = true
+
+[server]
+reader_address = "127.0.0.1:8080"
+admin_address = "127.0.0.1:8081"
+admin_token_sha256 = ["<SHA-256 of the token, 64 hex digits>"]
+trusted_proxies = ["127.0.0.1"]
+```
+
+## What refuses the start
+
+The message names the setting, the variable or the line of the file, never a value.
+
+- No configuration file, or one that cannot be read, is over 1 MiB or is not TOML.
+- An unknown key or `LCP_` variable, or a value of the wrong type.
+- A missing required setting, or a number outside its range.
+- `public_base_url` or `publication_redirect_base` that is not an acceptable URL, or `provider` that is not an absolute URI.
+- Both or neither of `database.url` and `database.url_file`, a password in `database.url`, or a URL that is neither PostgreSQL nor SQLite.
+- A [secret file](#secret-files) that is missing, breaks the rule above, or does not hold what it should.
+- Key-encryption key IDs that are not unique, or a `current_kek` naming none of them.
+- No signing credential that is not retired; a certificate that is not X.509 v3 or whose key is not RSA of 2048 to 8192 bits; a private key that is not its certificate's; a certificate not yet valid or expired, unless it is retired.
+- Equal `reader_address` and `admin_address`, an admin token hash that is not 64 hex digits, or a `[server]` table without `reader_address` and a token hash.
+- When the service opens: a set of profiles that may not be issued, the basic profile without `allow_test_profile` among them ([record 0014](../decisions/0014-status-lifecycle.md)), or a storage directory that cannot be used.
+- For the HTTP API, no `[server]` table.
+
+## Warnings
+
+- `public_base_url` is an `http` URL: the Status Document should not be served over an insecure connection (LSD-2.1-5).
+- `admin_address` is not a loopback address: put a firewall and TLS in front of it.

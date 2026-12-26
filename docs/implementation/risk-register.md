@@ -55,6 +55,7 @@ Inference: likelihood and impact (low, medium, high) are this document's judgmen
 | RISK-33 | An AGPL renderer for PDF covers would put AGPL terms on our binary ([publication analysis](../specifications/publication-analysis.md#decisions-for-the-product-owner)). | low | high | No renderer (OD-22) | - |
 | RISK-34 | No reading app accepts a post-quantum profile, and no library has been evaluated ([room for a profile](../specifications/cryptography-analysis.md#room-for-a-post-quantum-profile)). | high | low | Experimental and off by default | The Phase 6 survey |
 | RISK-36 | Our server issues basic-profile licences in real use, by misconfiguration: the profile is for test only (LCP §6.1) and is the default one ([record 0014](../decisions/0014-status-lifecycle.md)). A shop has done this with its licences ([issue 314](../specifications/cryptography-analysis.md#test-and-production-certificates)). | medium | high | Refuse the basic profile unless a setting allows it (OD-71, not decided) | OD-71 |
+| RISK-38 | PostgreSQL connections are not encrypted, so whoever is on the network between the server and the database reads and changes what passes, user ids and device data included; Content Keys and licence material stay sealed ([record 0024](../decisions/0024-service-configuration.md)). | low | high | Run the database on the same host or a private network, as record 0024 asks | A TLS feature of the database driver, built and tested |
 
 ## Sources
 
