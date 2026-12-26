@@ -83,6 +83,7 @@ They need:
 
 - Docker, with access to the network for the first build of the runtime image and, on each run, to build the Go tools (Go modules stay in the volume `tpp-interop-gomod`); the server script also builds our binaries in a Rust container, with the toolchain, the crates and the target directory in the volumes `tpp-interop-srv-cargo` and `tpp-interop-srv-target`;
 - `cargo`;
+- for the server script, `python3` on the host;
 - a clone of [edrlab/lcp-server](https://github.com/edrlab/lcp-server) at tag `v2.1.0`, outside the repository ([record 0016](decisions/0016-clean-room-and-test-material.md)), at `$LCP_SERVER_SRC` or `../tpp_drm_refs/lcp-server` beside the main checkout. Without it or without Docker a script says "not run" and its checks are reported as such.
 
 Their containers, networks, volumes and image are named `tpp-interop-*`; they publish no port, and only one run of each at a time is possible. The server script's network is internal, with no route out.

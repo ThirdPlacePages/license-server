@@ -7,9 +7,10 @@ whose section headings and messages were read from its output, not from its
 source. Each check it logs goes under the part of level 4 it belongs to:
 licence (level 1), Status Document (2), fresh licence (3), register, renew and
 return (4). A line is PASS for a message of a check that passed, FAIL for each
-error, WARN for each warning, SKIP for a check lcpchecker says it leaves out;
-other information lines are not results. A log that stops before lcpchecker's
-last heading, or lacks a part, is a FAIL. Writes lcpchecker-server.txt (every
+error, WARN for each warning, SKIP for a check lcpchecker says it leaves out,
+and INFO for any other information line, which may report a fault that
+lcpchecker does not call one. A log that stops before lcpchecker's last
+heading, or lacks a part, is a FAIL. Writes lcpchecker-server.txt (every
 result), summary.txt (one line per part and licence) and rows.txt (one table
 row fragment per licence) in the folder, without licence ids or long tokens.
 Exits 0: what lcpchecker reports is a result to record.
@@ -86,6 +87,8 @@ def read(name, log):
             results.append((where, "SKIP", text))
         elif any(pattern.match(text) for pattern in PASSED):
             results.append((where, "PASS", text))
+        elif level == "info":
+            results.append((where, "INFO", text))
     if not ended:
         results.append((part or "licence", "FAIL", "lcpchecker stopped before its last check"))
     for missing in PARTS:
@@ -95,7 +98,7 @@ def read(name, log):
 
 
 def cell(verdicts):
-    counts = {verdict: verdicts.count(verdict) for verdict in ("FAIL", "WARN", "PASS", "SKIP")}
+    counts = {verdict: verdicts.count(verdict) for verdict in ("FAIL", "WARN", "INFO", "PASS", "SKIP")}
     return ", ".join(f"{verdict} {count}" for verdict, count in counts.items() if count) or "none"
 
 

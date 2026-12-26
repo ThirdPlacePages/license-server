@@ -3,17 +3,23 @@
 # licences our server issues and its Status Document interactions at level 4,
 # against our lcp-api running in a container on a private Docker network with
 # throwaway keys (docs/implementation/interoperability.md#server, record 0016).
-# Needs Docker, cargo and a clone of edrlab/lcp-server outside the repository,
-# at $LCP_SERVER_SRC or ../tpp_drm_refs/lcp-server beside the main checkout; of
-# the clone, only go.mod, go.sum, cmd/ and pkg/ without pkg/test/ enter a
-# container. Nothing it or lcpchecker writes is kept, except with --keep or
-# --record.
+# Needs Docker, cargo, python3 and a clone of edrlab/lcp-server outside the
+# repository, at $LCP_SERVER_SRC or ../tpp_drm_refs/lcp-server beside the main
+# checkout; of the clone, only go.mod, go.sum, cmd/ and pkg/ without pkg/test/
+# enter a container. Nothing it or lcpchecker writes is kept, except with --keep
+# or --record.
 #   --record  add the results to docs/implementation/interoperability.md
 #   --keep    keep the work directory, which holds throwaway keys
 # Exit status: 0 the script ran to the end (what lcpchecker reports is a result,
 # not a failure of the script), 1 a step of the script failed, 2 not run.
-set -euo pipefail
+set -Eeuo pipefail
 shopt -s nullglob
+
+# The step under way, named when the script fails. It goes to the script's own
+# stderr, as the failing function or subshell may have redirected its own.
+exec 3>&2
+STEP="checking the prerequisites"
+trap 'echo "FAIL: $STEP" >&3; exit 1' ERR
 
 RECORD=false
 KEEP=false
@@ -62,6 +68,7 @@ ADMIN_URL="http://$SERVER_CONTAINER:8081"
 
 docker info >/dev/null 2>&1 || not_run "Docker unavailable"
 command -v cargo >/dev/null || not_run "cargo not found"
+command -v python3 >/dev/null || not_run "python3 not found"
 SOURCE="${LCP_SERVER_SRC:-$MAIN_ROOT/../tpp_drm_refs/lcp-server}"
 [[ -f "$SOURCE/go.mod" ]] || not_run "no lcp-server clone at $SOURCE (set LCP_SERVER_SRC)"
 [[ -f "$SOURCE/$TEST_ROOT" ]] || not_run "the clone at $SOURCE has no $TEST_ROOT"
@@ -95,18 +102,16 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# The step under way, named when the script fails.
-STEP=""
-trap 'echo "FAIL: $STEP" >&2' ERR
-
 STEP="writing the throwaway material"
 (cd "$REPO_ROOT" && LCP_INTEROP_DIR="$WORK" cargo test -p lcp-api --test interop \
     -- --ignored --exact write_server_material) >"$WORK/material.log" 2>&1
 grep -q "test result: ok. 1 passed" "$WORK/material.log"
 mkdir -p "$WORK"/{bin,lcpchecker}
 
+STEP="building the runtime image"
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-    docker build -t "$IMAGE" - <<DOCKERFILE || not_run "building the runtime image failed"
+    echo "Building the runtime image."
+    docker build -t "$IMAGE" - >"$WORK/image.log" 2>&1 <<DOCKERFILE || { tail -n 30 "$WORK/image.log" >&2; false; }
 FROM $DEBIAN_IMAGE
 RUN apt-get update && apt-get install -y --no-install-recommends openssl python3 && rm -rf /var/lib/apt/lists/*
 DOCKERFILE
@@ -114,8 +119,11 @@ fi
 
 echo "Building lcp-api and lcp for Linux."
 STEP="building lcp-api and lcp"
+# .dev/ holds the local set-up's keys: an empty tmpfs hides it from the container.
+LOCAL_HIDDEN=()
+[[ ! -d "$REPO_ROOT/.dev" ]] || LOCAL_HIDDEN=(--tmpfs /src/.dev)
 docker run --rm --name "$BUILD_CONTAINER" \
-    -v "$REPO_ROOT":/src:ro -v "$WORK/bin":/out \
+    -v "$REPO_ROOT":/src:ro ${LOCAL_HIDDEN[@]+"${LOCAL_HIDDEN[@]}"} -v "$WORK/bin":/out \
     -v "$CARGO_VOLUME":/cache -v "$TARGET_VOLUME":/target \
     -e CARGO_HOME=/cache/cargo -e RUSTUP_HOME=/cache/rustup -e CARGO_TARGET_DIR=/target \
     -w /src "$RUST_IMAGE" bash -ec '
@@ -177,8 +185,9 @@ in_client -v "$SCRIPT_DIR/interop":/scripts:ro "$IMAGE" \
     python3 -I /scripts/server_flow.py /work "$READER_URL" "$ADMIN_URL" || {
     # The server logs no token or key; the check guards against a regression.
     docker logs --tail 10 "$SERVER_CONTAINER" >"$WORK/server-tail.log" 2>&1 || true
-    if grep -qF -f "$WORK/token.txt" "$WORK/server-tail.log"; then
-        echo "the server's log holds the admin token; not shown" >&2
+    if grep -qF -f "$WORK/token.txt" -f "$WORK/user-key.hex" -f "$WORK/passphrase.txt" \
+        "$WORK/server-tail.log"; then
+        echo "the server's log holds a secret of the run; not shown" >&2
     else
         echo "the server's log ends with:" >&2
         cat "$WORK/server-tail.log" >&2
@@ -200,7 +209,7 @@ in_client -v "$SCRIPT_DIR/interop":/scripts:ro "$IMAGE" \
 STEP="checking the server's log"
 docker logs "$SERVER_CONTAINER" >"$WORK/server.log" 2>&1
 LOG_CHECK=PASS
-for secret in "$(cat "$WORK/token.txt")" \
+for secret in "$(cat "$WORK/token.txt")" "$(cat "$WORK/user-key.hex")" "$PASSPHRASE" \
     "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["loan"])' "$WORK/ours/ids.json")" \
     "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["purchase"])' "$WORK/ours/ids.json")"; do
     [[ -n "$secret" ]] || LOG_CHECK=FAIL
@@ -217,7 +226,7 @@ DATE="$(date -u +%Y-%m-%d)"
 {
     echo
     cat "$WORK/lcpchecker/summary.txt"
-    echo "- the server's log holds no licence id and no admin token: $LOG_CHECK"
+    echo "- the server's log holds no licence id, admin token, User Key or passphrase: $LOG_CHECK"
     echo "- lcp-server: $TAG ($COMMIT)"
     echo "- Go that built lcpchecker: $GO_VERSION"
     echo "- Rust that built our server: $RUST_VERSION"

@@ -6,11 +6,13 @@
 #
 #   --postgres  use PostgreSQL in the container tpp-lcp-dev-postgres, bound to
 #               127.0.0.1, instead of an SQLite file
-#   --down      remove that container, if there is one, and .dev/
+#   --down      remove that container, if this checkout started it, and .dev/
 set -euo pipefail
 
 CONTAINER=tpp-lcp-dev-postgres
 IMAGE=postgres:17-alpine
+# Names the checkout that started the container, which is one per machine.
+LABEL=tpp-lcp-dev.checkout
 
 fail() {
     echo "dev-setup: $1" >&2
@@ -24,6 +26,11 @@ quiet() {
         echo "$log" >&2
         fail "$1 $2 failed"
     }
+}
+
+# The checkout that started the container; empty if it names none.
+container_owner() {
+    docker container inspect --format "{{index .Config.Labels \"$LABEL\"}}" "$CONTAINER"
 }
 
 POSTGRES=false
@@ -40,12 +47,18 @@ for argument in "$@"; do
 done
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-ROOT="$(pwd)"
+ROOT="$(pwd -P)"
 
 if [[ "$DOWN" == true ]]; then
     if command -v docker >/dev/null && docker container inspect "$CONTAINER" >/dev/null 2>&1; then
-        docker rm --force --volumes "$CONTAINER" >/dev/null
-        echo "Removed the container $CONTAINER."
+        owner="$(container_owner)"
+        if [[ "$owner" == "$ROOT" ]]; then
+            docker rm --force --volumes "$CONTAINER" >/dev/null
+            echo "Removed the container $CONTAINER."
+        else
+            echo "Left the container $CONTAINER: ${owner:-no checkout it names} started it, not this one."
+            echo "If nothing uses it: docker rm --force --volumes $CONTAINER"
+        fi
     elif [[ -e .dev/database-url ]] && ! docker info >/dev/null 2>&1; then
         fail "Docker is not reachable, so $CONTAINER is not removed and .dev/ is kept"
     fi
@@ -60,11 +73,23 @@ command -v cargo >/dev/null || fail "cargo not found"
 # They would override .dev/lcp.toml, the database among other settings.
 variables="$(compgen -e | grep '^LCP_' | grep -v '^LCP_CONFIG$' || true)"
 [[ -z "$variables" ]] || fail "unset these variables first: ${variables//$'\n'/ }"
+# The SQLite URL holds the path, in a TOML string: ? starts its query, % an
+# escape, and " \ and control characters do not go into the string as they are.
+if [[ "$POSTGRES" == false ]]; then
+    case "$ROOT" in
+        *[?%\"\\]* | *[[:cntrl:]]*)
+            fail "the checkout's path holds ?, %, \", a backslash or a control character, which the SQLite URL cannot hold; use --postgres or move the checkout"
+            ;;
+    esac
+fi
 if [[ "$POSTGRES" == true ]]; then
     command -v docker >/dev/null && docker info >/dev/null 2>&1 ||
         fail "--postgres needs Docker, which is not reachable"
-    ! docker container inspect "$CONTAINER" >/dev/null 2>&1 ||
-        fail "the container $CONTAINER exists; run $0 --down first"
+    if docker container inspect "$CONTAINER" >/dev/null 2>&1; then
+        owner="$(container_owner)"
+        [[ "$owner" != "$ROOT" ]] || fail "the container $CONTAINER exists; run $0 --down first"
+        fail "the container $CONTAINER exists, started by ${owner:-no checkout it names}; run --down there, or if nothing uses it: docker rm --force --volumes $CONTAINER"
+    fi
 fi
 
 # Built before the umask below, which would otherwise apply to target/.
@@ -105,6 +130,7 @@ if [[ "$POSTGRES" == true ]]; then
     password="$(openssl rand -hex 24)"
     # The password goes through the environment, not the arguments.
     POSTGRES_PASSWORD="$password" docker run --detach --name "$CONTAINER" \
+        --label "$LABEL=$ROOT" \
         --env POSTGRES_USER=lcp --env POSTGRES_DB=lcp --env POSTGRES_PASSWORD \
         --publish 127.0.0.1::5432 "$IMAGE" >/dev/null
     port="$(docker port "$CONTAINER" 5432/tcp)"

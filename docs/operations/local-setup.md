@@ -9,6 +9,7 @@ The keys are throwaway and the encryption profile is the basic one, which is for
 - Rust with `rustup`, which installs the toolchain of `rust-toolchain.toml`.
 - The `openssl` command (OpenSSL or LibreSSL) and `curl`.
 - Docker, for PostgreSQL only.
+- For SQLite, a checkout whose path has no `?`, `%`, `"`, backslash or control character, as the database URL cannot hold them; `dev-setup.sh` refuses such a path.
 - Ports 8080 and 8081 free on `127.0.0.1`. If another program holds one, change `public_base_url`, `reader_address` or `admin_address` in `.dev/lcp.toml` after the set-up, and the URLs below.
 - No `LCP_` environment variable set, as they [override the configuration file](configuration.md#the-file-and-the-variables).
 - A DRM-free EPUB.
@@ -160,6 +161,6 @@ Stop the server with Ctrl-C, then:
 .agents/scripts/dev-setup.sh --down
 ```
 
-It removes `.dev/`, keys and database included, and the container `tpp-lcp-dev-postgres` if there is one. There is one such container per machine: it also removes the one another checkout started.
+It removes `.dev/`, keys and database included, and the container `tpp-lcp-dev-postgres` if this checkout started it. There is one such container per machine, labelled `tpp-lcp-dev.checkout` with the path of the checkout that started it: elsewhere, `--down` says so and leaves it, and `--postgres` refuses to start another. When that checkout is gone or has moved, remove the container with `docker rm --force --volumes tpp-lcp-dev-postgres`.
 
 To set up again, or after a set-up that failed, run `--down` first. A PostgreSQL container that was stopped, by a restart of Docker for example, comes back on another port: run `--down` and set up again.
