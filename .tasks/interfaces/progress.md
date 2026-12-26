@@ -1,6 +1,6 @@
 # Progress: Service, HTTP API and CLI (Phase 5)
 
-Stage: Execute
+Stage: Review
 Updated: 2026-12-26
 Integration branch: task/interfaces/integration
 
@@ -25,6 +25,7 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
+- No PO test of the branch: the run is unsupervised.
 - For Review, defect: `POST /admin/v1/licenses/{id}/renew` with a body and no `Content-Type` ignores the body and renews by the period (`Option<AdminJson<..>>`, `lcp-api/src/admin/licences.rs`). Fix, with its docs.
 - For Review: `ROUTES` in `lcp-api/tests/openapi.rs` lists the publication routes only; extend it to the licence routes and erasure.
 - 08: record 0027 is the admin contract, and 09 follows it over its plan: erasure answers `{licences, devices, events, wal_pending}`, with no `cleared`. 09 removes the `dead_code` allows of `AdminJson` and `BodyTooLarge`, and its log test covers the token.
@@ -49,4 +50,5 @@ Where Phases 3 and 4 were built or reviewed differently from what the section pl
 ## Checks
 | Date | Commit | Result |
 |---|---|---|
+| 2026-12-26 | 998d2a8 | After the last section: `check.sh` passed, 845 tests, 0 failed, 7 interop tests ignored. |
 | 2026-12-26 | 6747339 | Checkpoint after section 06: `check.sh` passed, 810 tests, 0 failed, 6 interop tests ignored. |
