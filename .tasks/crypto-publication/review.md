@@ -51,3 +51,21 @@ Verdict: request changes.
 | X8 | Nit | pipeline/mod.rs:133 | Clear entries are re-deflated; record 0018 decision 5 says their bytes are kept. | |
 | X9 | PO | limits.rs:17 | No time limit on parsing, which the publication analysis asks for PDFs; 0018 does not waive it. | |
 | X10 | Nit | limits.rs:20 | Zero limits refuse everything and are undocumented. | |
+
+## 07-pdf-package, 12-interop-detection, 02-test-support
+
+Verdict: request changes.
+
+| # | Sev | Where | Finding | Outcome |
+|---|---|---|---|---|
+| P1 | Should | crates/lcp-publication/tests/interop.rs:135 | The lcpencrypt EPUB check compares only the entries our own inspect lists, so it cannot catch our misreading. | |
+| P2 | Should | crates/lcp-publication/src/inspect.rs:43, pdf/package.rs:70 | Any ZIP with manifest.json is reported as LCP for PDF; readingOrder types are not checked. | |
+| P3 | PO | crates/lcp-publication/src/pdf/protect.rs:167 | A hostile PDF can overflow lopdf's stack (abort) or take much memory; the analysis promises limits. | |
+| P4 | Nit | pdf/protect.rs:98 | A huge PDF title gives a manifest over max_document_bytes that we then refuse. | |
+| P5 | Nit | tests/pdf.rs:155 | Negative schema cases never reach the encryption properties schema. | |
+| P6 | Nit | lcp-test-support/src/pdf.rs:29 | Encrypted PDF fixtures are RC4 only, not AES-128 or AES-256. | |
+| P7 | Nit | pdf/package.rs:208 | A dead Remote branch reads as if remote hrefs were tolerated. | |
+| P8 | Nit | pdf/protect.rs, lcp-test-support | Line comments. | |
+| P9 | Nit | docs/crates/lcp-publication-pdf.md | numberOfPages is the root /Count as stated; say so. | |
+| P10 | Nit | .agents/scripts/interop-lcpencrypt.sh | Images not pinned by digest; Go version not recorded. | |
+| P11 | Nit | tests/interop.rs | The empty-file claim rests on an INFO line, not a check. | |
