@@ -41,3 +41,39 @@ Verdict: approve with minor suggestions. All live.
 6. Nit. `middleware.rs:115`: `trusted_proxies` takes exact addresses only.
 7. Nit. `reader.rs:145`: the 302 carries no `Cache-Control`.
 8. PO decision. No CORS. Decided: none; record 0026 says it is deliberately absent (see progress.md).
+
+## 01-service-config
+
+Verdict: approve with minor suggestions. All live.
+
+1. Nit. `lcp-service/src/config.rs:501`, `:542`: an error about a key or certificate file does not say which entry; `:548` reports an inverted validity as an unreadable certificate.
+2. Nit. `config.rs:465`, `:569`: a FIFO given as certificate or configuration file blocks the start.
+3. Nit. `config.rs:610`: an `LCP_SERVER_*` variable creates `[server]`, so `lcp` then asks for server settings.
+4. Nit. `config.rs:944`: only identical listener addresses are refused; an unspecified address with the same port overlaps too.
+5. Nit. `config.rs:984`: `request_timeout_seconds` has no real ceiling.
+
+## 08-api-admin-publications
+
+Verdict: approve with minor suggestions. All live.
+
+1. Should fix. `lcp-api/src/admin/publications.rs:121`: a stalled upload holds a publication permit for ever, and the wait for a permit has no bound.
+2. Should fix (test). Nothing uploads more than the 64 KiB JSON body limit.
+3. Nit. `publications.rs:243`: a malformed id becomes 404 by matching the store's field name.
+4. Nit. `publications.rs:163`, `:234`: query parameters of the `{id}` routes are ignored, against record 0027.
+5. Nit. `publications.rs:95`: `Location` repeats the prefix constant.
+6. Nit. `publications.rs:57`: a repeated `reference` is found after the whole upload.
+7. Nit. `openapi.rs:43`: `json()` ends without a newline and two callers add one.
+8. Should fix. `tests/openapi.rs:10`: only the publication routes are checked for security and problem answers (also 09.2).
+
+## 09-api-admin-licences
+
+Verdict: request changes.
+
+1. Should fix. `lcp-api/src/admin/licences.rs:802`: a renew body without a `Content-Type` is ignored, and `docs/crates/lcp-api.md:133` documents it.
+2. Should fix (test). As 08.8.
+3. PO decision. A repeated Issue ignores every member but the publication and `user.id`. Record 0015 already decides this: keep it, and say in record 0027, the docs and the OpenAPI description that the other members are ignored.
+4. Nit. `licences.rs:835`, `:856`, `:876`, `:897`: bodies of return, revoke, cancel and erase, and unknown query parameters of `{id}` routes, are accepted and dropped.
+5. Nit. `licences.rs:233`, `:357`: the statuses are not enumerated in OpenAPI.
+6. Nit. `licences.rs:74`: the request bytes holding the User Key are not zeroised.
+7. Nit. `docs/crates/lcp-api.md:125`: rows leave out 413 and 503.
+8. Nit. `lcp-service/src/error.rs:211`: "not after the current end" is wrong for the one-hour minimum.
