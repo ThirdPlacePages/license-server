@@ -101,3 +101,34 @@ Verdict: approve with minor suggestions.
 | 07.5 | Nit | The publication id generator duplicates `LicenseId::generate`. | rejected: the plan prescribes it, and sharing it needs a new public function in the crypto crate for ten lines |
 | 07.6 | Nit | `lock_publication` accepts a read transaction, which on SQLite locks nothing. | rejected: its callers are in this crate and open a write transaction |
 | 07.7 | Nit | A `title` with a line feed is refused, which an importer must know. | |
+
+## 10-store-privacy
+
+Verdict: request changes.
+
+| # | Severity | Finding | Outcome |
+|---|---|---|---|
+| 10.1 | Should fix | The result of `wal_checkpoint(TRUNCATE)` is discarded, so a busy reader leaves deleted values in the WAL unreported, and a checkpoint error loses the report of a committed deletion. | |
+| 10.2 | Should fix | Every purge rewalks every licence that ever ended, inside one write transaction. | fix by selecting only licences that still have rows; batching rejected: it would change the API for a first run only |
+| 10.3 | Should fix | The file-level tests prove only that a device id leaves the files. | |
+| 10.4 | Should fix | No test runs purge or erasure beside transitions. | |
+| 10.5 | PO decision | Erasure keeps `licenses.reference`. | decided by the delegated role: `reference` and `text_hint` stay, they are the operator's strings and record 0023 says to put no personal data in them |
+| 10.6 | PO decision | A purchaser can only be erased by revoking the purchase. | decided by the delegated role: erasure clears `user.id`, e-mail and name on every licence of the user, running ones too, since LCP §3.7 makes `user` optional and the licence still opens |
+| 10.7 | Nit | A licence without `user.id` cannot be erased; undocumented. | |
+| 10.8 | Nit | The PostgreSQL storage note says nothing of WAL archives, replicas and backups. | |
+| 10.9 | Nit | Stale `#[allow(dead_code)]` (same as 08.5). | |
+| 10.10 | Nit | An expired licence's Status Document hides a purge in `updated.status`; unstated. | |
+
+## 11-store-admin
+
+Verdict: approve with minor suggestions; re-sealing is correct and terminates.
+
+| # | Severity | Finding | Outcome |
+|---|---|---|---|
+| 11.1 | Should fix | `list_publications` reads each row in its own statement. | |
+| 11.2 | Nit | The publication re-seal check never reads back what was stored. | |
+| 11.3 | Nit | `list_licenses` opens every sealed material, so one unknown key fails the page. | rejected: the admin views of Phase 5 show user fields, and a value that cannot be opened must be seen |
+| 11.4 | Nit | SQLite does not use the filter indexes of the licence list. | fix by saying so in the docs; a statement per filter shape is not worth it yet |
+| 11.5 | Nit | Docs omit when to run `reseal` and what an unopenable row does. | |
+| 11.6 | Nit | Record 0023's lock order omits re-sealing's publication rows. | |
+| 11.7 | Nit | Status boundaries, two-profile re-sealing and withdraw/issue beside re-sealing are untested. | |
