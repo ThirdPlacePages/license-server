@@ -77,5 +77,6 @@ None.
 
 ## Notes
 
+- The load run itself runs on the host; only its PostgreSQL runs in the Docker VM, which other projects share (plan E6): keep scale 1 for the recorded run, and never run it beside `fuzz.sh`.
 - SQLite serialises writers behind `BEGIN IMMEDIATE` and the 5 s busy timeout (status-lifecycle E9): fifty parallel issues on SQLite should pass; if one answers `503` (busy), that is a finding to report, not to hide by lowering the count.
 - Do not assert an order between requests that ran at once; assert only counts, final state and the order of events in the stored record.

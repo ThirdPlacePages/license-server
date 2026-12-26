@@ -16,12 +16,12 @@ Execute starts only once tasks `status-lifecycle`, `interfaces` and `post-quantu
 | 05 | dependency-audit | 01, 04 | - | planned | `deny.toml`; precise `Cargo.lock` updates only; runs Docker |
 | 06 | concurrency-load | 02 | - | planned | PostgreSQL tests need Docker |
 | 07 | backup-restore | 02 | - | planned | CLI contract `lcp db backup`; PostgreSQL tests need Docker |
-| 08 | key-rotation | 02 | - | planned | PostgreSQL tests need Docker |
+| 08 | key-rotation | 02 | - | planned | adds `certs::provider_under`; PostgreSQL tests need Docker |
 | 09 | fuzz-run | 04 | - | planned | about two hours of fuzzing; may land several commits (plan E11) |
 | 10 | operations-docs | 06, 07, 08 | - | planned | human step: deployment on a fresh Linux host |
 | 11 | security-review | 05, 09, 10 | - | planned | run by the orchestrator (plan E11); several commits |
 | 12 | interop-certification | 11 | - | planned | runs every interop script; human steps in `certification.md` |
-| 13 | project-docs | 11 | - | planned | human step: reporting contact in `SECURITY.md` |
+| 13 | project-docs | 11, 12 | - | planned | human step: reporting contact in `SECURITY.md` |
 
 Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
