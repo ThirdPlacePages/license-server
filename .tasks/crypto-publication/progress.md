@@ -42,3 +42,4 @@ Status: planned, landed, reviewed, blocked.
 ## Checks
 | Date | Commit | Result |
 |---|---|---|
+| 2026-12-26 | c6df17c | fmt, clippy and tests of the workspace green (`.agents/scripts/check.sh`). lcpencrypt interoperability script passed after the review fixes. |
