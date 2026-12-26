@@ -6,18 +6,18 @@ Verdict: request changes (no blocker; four small "should fix" gaps).
 
 | # | Sev | Where (crates/lcp-publication/src) | Finding | Outcome |
 |---|---|---|---|---|
-| E1 | Should | epub/structure/mod.rs:224 | Only the first `manifest` (and `metadata`) is read: a second manifest's resources ship clear; a second metadata's cover meta is lost. | |
-| E2 | Should | epub/structure/mod.rs:333, decrypt.rs:229 | A malformed `OriginalLength` is read as absent, so decrypt skips the length check. | |
-| E3 | Should | epub/protect.rs:93, pipeline | Protect can write a Deflate ratio over max_ratio (stored input) or an encryption.xml over max_document_bytes that decrypt refuses. | |
-| E4 | Should | epub/protect.rs:129 | A near-name of META-INF/license.lcpl is copied clear and later collides with the embedded licence. | |
-| E5 | Nit | epub/classify/mod.rs:76 | `meta name=cover` keeps any item clear whatever its media type (an XHTML page too). | |
-| E6 | PO | epub/media.rs:63 | Font media types miss x-font-woff, woff2 variants, octet-stream; such obfuscated books are refused as Hostile. | |
-| E7 | PO | epub/structure/mod.rs:120 | A mimetype with a trailing newline is refused. | |
-| E8 | Nit | epub/encryption_xml.rs:72 | `+` is not percent-encoded in CipherReference. | |
-| E9 | Nit | epub/decrypt.rs:207 | Decrypt silently skips LCP entries naming mimetype/encryption.xml/license.lcpl, and drops EncryptedKey or other children. | |
-| E10 | Nit | epub/inspect.rs:121 | Inspect drops EncryptedData naming no entry. | |
-| E11 | Nit | epub/encryption_xml.rs:38 | Dropping Compression etc. of obfuscation entries is undocumented and untested. | |
-| E12 | Nit | epub/inspect.rs:7 | Inspect borrows `read`/`Scheme` from decrypt; duplicate check written twice. | |
+| E1 | Should | epub/structure/mod.rs:224 | Only the first `manifest` (and `metadata`) is read: a second manifest's resources ship clear; a second metadata's cover meta is lost. | fixed in 16f1df8 |
+| E2 | Should | epub/structure/mod.rs:333, decrypt.rs:229 | A malformed `OriginalLength` is read as absent, so decrypt skips the length check. | fixed in 16f1df8 |
+| E3 | Should | epub/protect.rs:93, pipeline | Protect can write a Deflate ratio over max_ratio (stored input) or an encryption.xml over max_document_bytes that decrypt refuses. | fixed in 16f1df8 |
+| E4 | Should | epub/protect.rs:129 | A near-name of META-INF/license.lcpl is copied clear and later collides with the embedded licence. | fixed in 16f1df8 |
+| E5 | Nit | epub/classify/mod.rs:76 | `meta name=cover` keeps any item clear whatever its media type (an XHTML page too). | fixed in 16f1df8 |
+| E6 | PO | epub/media.rs:63 | Font media types miss x-font-woff, woff2 variants, octet-stream; such obfuscated books are refused as Hostile. | delegated: more font media types and octet-stream font files, fixed in 16f1df8 |
+| E7 | PO | epub/structure/mod.rs:120 | A mimetype with a trailing newline is refused. | delegated: trailing whitespace in mimetype accepted, fixed in 16f1df8 |
+| E8 | Nit | epub/encryption_xml.rs:72 | `+` is not percent-encoded in CipherReference. | rejected: as X6 |
+| E9 | Nit | epub/decrypt.rs:207 | Decrypt silently skips LCP entries naming mimetype/encryption.xml/license.lcpl, and drops EncryptedKey or other children. | fixed in 16f1df8 |
+| E10 | Nit | epub/inspect.rs:121 | Inspect drops EncryptedData naming no entry. | fixed in 16f1df8 |
+| E11 | Nit | epub/encryption_xml.rs:38 | Dropping Compression etc. of obfuscation entries is undocumented and untested. | fixed in 16f1df8 |
+| E12 | Nit | epub/inspect.rs:7 | Inspect borrows `read`/`Scheme` from decrypt; duplicate check written twice. | rejected: structural preference; the shared reader stays in decrypt |
 
 ## 01-crypto-values, 03-crypto-resources-profiles, 09-crypto-signing
 
@@ -41,16 +41,16 @@ Verdict: request changes.
 
 | # | Sev | Where (crates/lcp-publication/src) | Finding | Outcome |
 |---|---|---|---|---|
-| X1 | Blocker | xml/mod.rs:166 | Every element and prefixed attribute copies its inherited namespace URI: a 1.4 MiB document can allocate about 100 GiB. | |
-| X2 | Should | xml/mod.rs:375 | Whitespace text nodes count toward max_xml_nodes: an indented encryption.xml is refused past about 5 300 resources. | |
-| X3 | PO | xml/mod.rs:258 | An internal DTD subset with ATTLIST defaults passes; a DTD-aware reader would apply them. | |
-| X4 | Nit | xml/mod.rs:124 | Characters outside XML Char are accepted in literal text. | |
-| X5 | Nit | xml/mod.rs:300 | Two attributes with one expanded name are accepted. | |
-| X6 | Nit | path.rs:21 | Sub-delimiters such as `+` and `;` are left unescaped in CipherReference. | |
-| X7 | Nit | path.rs:79 | Tab, CR, LF or edge spaces in a href are kept; a WHATWG parser strips them and reads another entry. | |
-| X8 | Nit | pipeline/mod.rs:133 | Clear entries are re-deflated; record 0018 decision 5 says their bytes are kept. | |
-| X9 | PO | limits.rs:17 | No time limit on parsing, which the publication analysis asks for PDFs; 0018 does not waive it. | |
-| X10 | Nit | limits.rs:20 | Zero limits refuse everything and are undocumented. | |
+| X1 | Blocker | xml/mod.rs:166 | Every element and prefixed attribute copies its inherited namespace URI: a 1.4 MiB document can allocate about 100 GiB. | fixed in 16f1df8 |
+| X2 | Should | xml/mod.rs:375 | Whitespace text nodes count toward max_xml_nodes: an indented encryption.xml is refused past about 5 300 resources. | fixed in 16f1df8 |
+| X3 | PO | xml/mod.rs:258 | An internal DTD subset with ATTLIST defaults passes; a DTD-aware reader would apply them. | delegated: ATTLIST subsets are refused too, fixed in 16f1df8 |
+| X4 | Nit | xml/mod.rs:124 | Characters outside XML Char are accepted in literal text. | fixed in 16f1df8 |
+| X5 | Nit | xml/mod.rs:300 | Two attributes with one expanded name are accepted. | fixed in 16f1df8 |
+| X6 | Nit | path.rs:21 | Sub-delimiters such as `+` and `;` are left unescaped in CipherReference. | rejected: escaping sub-delimiters breaks reading apps that compare the URI string with the manifest href (Kotlin ResourceAdapter) |
+| X7 | Nit | path.rs:79 | Tab, CR, LF or edge spaces in a href are kept; a WHATWG parser strips them and reads another entry. | fixed in 16f1df8 |
+| X8 | Nit | pipeline/mod.rs:133 | Clear entries are re-deflated; record 0018 decision 5 says their bytes are kept. | fixed in 16f1df8 |
+| X9 | PO | limits.rs:17 | No time limit on parsing, which the publication analysis asks for PDFs; 0018 does not waive it. | rejected: record 0013 already accepts that parsing is not time-bounded until process isolation |
+| X10 | Nit | limits.rs:20 | Zero limits refuse everything and are undocumented. | fixed in 16f1df8 |
 
 ## 07-pdf-package, 12-interop-detection, 02-test-support
 
