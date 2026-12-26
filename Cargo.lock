@@ -764,6 +764,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lcp-publication"
+version = "0.0.0"
+dependencies = [
+ "lcp-crypto",
+ "thiserror",
+]
+
+[[package]]
 name = "lcp-test-support"
 version = "0.0.0"
 dependencies = [

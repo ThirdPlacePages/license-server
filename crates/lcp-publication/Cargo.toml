@@ -1,0 +1,15 @@
+[package]
+name = "lcp-publication"
+description = "Readium LCP publication protection: EPUB and LCP for PDF packages, protected, inspected and decrypted, with checks against hostile input."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lcp-crypto.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
