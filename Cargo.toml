@@ -31,6 +31,8 @@ serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 sha2 = { version = "0.11.3", features = ["zeroize"] }
 thiserror = "2.0.24"
 time = { version = "0.3.55", features = ["parsing"] }
+unicase = "2.10.0"
+unicode-normalization = "0.1.26"
 x509-cert = { version = "0.3.2", features = ["pem"] }
 zeroize = "1.9.2"
 zip = { version = "=9.10.1", default-features = false, features = ["deflate-flate2"] }
