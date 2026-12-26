@@ -26,3 +26,4 @@ Status: planned, landed, reviewed, blocked.
 ## Checks
 | Date | Commit | Result |
 |---|---|---|
+| 2026-12-26 | 21f9cdc | fmt, clippy and tests of the workspace green (`.agents/scripts/check.sh`). interop-licensing.sh passed after the review fixes. |
