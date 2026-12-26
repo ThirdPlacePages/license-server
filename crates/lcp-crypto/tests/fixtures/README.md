@@ -1,6 +1,6 @@
 # Test vectors of `lcp-crypto`
 
-The vectors are hex constants in `tests/vectors.rs`, `tests/resources.rs` and `tests/license_values.rs`, and in the unit tests of `src/value.rs`, `src/resource.rs`, `src/seal.rs` and `src/padding.rs`. No vector file is committed. The keys are throwaway test constants, not secrets.
+The vectors are hex constants in `tests/vectors.rs`, `tests/resources.rs` and `tests/license_values.rs`, and in the unit tests of `src/value.rs`, `src/resource.rs`, `src/seal.rs` and `src/padding.rs`. The signing vectors are the files under `openssl/` and `readium/`, read by `tests/signing.rs`; they are public material only. The keys are throwaway test constants, not secrets.
 
 ## NIST CAVP
 
@@ -71,3 +71,28 @@ printf '%s' $CK | xxd -r -p | openssl enc -aes-256-cbc -K $UK -iv $IV | xxd -p
 # (j) a user field
 printf '%s' 'reader@example.org' | openssl enc -aes-256-cbc -K $UK -iv $IV | xxd -p
 ```
+
+## Signing (`tests/signing.rs`)
+
+Made on 2026-12-26 with `OpenSSL 4.1.1 1 Dec 2026` (`/opt/homebrew/bin/openssl`). Each private key was written outside the repository and deleted once used; only certificates, the message and the signature are committed.
+
+```sh
+# openssl/rsa2048-cert.pem: X.509 v3, RSA 2048, valid from 2026-12-26 for 3650 days
+openssl req -x509 -newkey rsa:2048 -nodes -keyout "$OUT/key.pem" -out rsa2048-cert.pem \
+  -subj "/CN=lcp-crypto openssl vector" -days 3650
+openssl x509 -in rsa2048-cert.pem -noout -text   # Version: 3 (0x2), Public-Key: (2048 bit)
+
+# openssl/message.bin and its RSASSA-PKCS1-v1_5 SHA-256 signature openssl/message.sig
+printf 'lcp-crypto signing vector\n' > message.bin
+openssl dgst -sha256 -sign "$OUT/key.pem" -out message.sig message.bin
+rm "$OUT/key.pem"
+
+# openssl/rsa1024-cert.pem: X.509 v3, RSA 1024, for the key-size refusal; OpenSSL 4.1.1 made it with no extra option
+openssl req -x509 -newkey rsa:1024 -nodes -keyout "$OUT/k1024.pem" -out rsa1024-cert.pem \
+  -subj "/CN=lcp-crypto 1024" -days 3650
+rm "$OUT/k1024.pem"
+```
+
+`$OUT` is a directory outside the repository. The 2048-bit certificate expires in 2036; the tests only verify with it, which does not check validity.
+
+`readium/lcp-3.8-example-certificate.b64` is the X.509 version 1 certificate of the Readium specification, the refusal case for a certificate that is not version 3; its source is in [`readium/README.md`](readium/README.md).

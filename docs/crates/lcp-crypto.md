@@ -1,6 +1,6 @@
 # lcp-crypto
 
-`lcp-crypto` is the cryptography library of LCP: the secret key types, random bytes, SHA-256, the AES-256-CBC value format of the basic encryption profile with XML Encryption padding, the encrypted values of a licence, streamed encryption of publication resources, the registry of encryption profiles, and AES-256-GCM sealing of data at rest ([architecture proposal, Crates](../architecture/architecture-proposal.md#crates)). It takes no HTTP framework, database or async runtime, emits no logs and takes bytes, never file paths. The backends are those of [record 0012](../decisions/0012-cryptography-and-keys-at-rest.md): RustCrypto `aes`, `cbc` and `sha2`, `getrandom`, and `aws-lc-rs` for AES-256-GCM; RSA signing ([record 0010](../decisions/0010-canonical-form-and-signing.md)) comes with the Signing module.
+`lcp-crypto` is the cryptography library of LCP: the secret key types, random bytes, SHA-256, the AES-256-CBC value format of the basic encryption profile with XML Encryption padding, the encrypted values of a licence, streamed encryption of publication resources, the registry of encryption profiles, AES-256-GCM sealing of data at rest, and RSA signing with the Provider Certificate ([architecture proposal, Crates](../architecture/architecture-proposal.md#crates)). It takes no HTTP framework, database or async runtime, emits no logs and takes bytes, never file paths. The backends are those of [record 0012](../decisions/0012-cryptography-and-keys-at-rest.md): RustCrypto `aes`, `cbc` and `sha2`, `getrandom`, `aws-lc-rs` for AES-256-GCM and RSA, and `x509-cert` to parse certificates; RSA signing follows [record 0010](../decisions/0010-canonical-form-and-signing.md).
 
 ## Modules
 
@@ -17,8 +17,9 @@ The modules are the API; the crate root re-exports nothing.
 | [`profile`](#profiles-and-licence-values) | `ProfileSpec`, `UserKeyDerivation`, `BasicProfile`, `Profiles`, `ProfileError` |
 | [`license_values`](#profiles-and-licence-values) | `encrypt_content_key`, `decrypt_content_key`, `key_check`, `verify_key_check`, `encrypt_user_field`, `decrypt_user_field` |
 | [`seal`](#sealing) | `KeyEncryptionKey`, `KeyId`, `SealedValue` |
+| [`signing`](#signing) | `SigningCredential`, `verify_signature`, `certificate_der`, `CredentialError`, `SignatureError` |
 
-**Errors.** `CryptoError` is one `#[non_exhaustive]` enum. Its messages name what failed (a key kind, an encoding, the pad length) and never hold a key, a plaintext, a ciphertext or other input.
+**Errors.** `CryptoError` is one `#[non_exhaustive]` enum; `signing` has its own, `CredentialError` and `SignatureError`. Their messages name what failed (a key kind, an encoding, the pad length) and never hold a key, a plaintext, a ciphertext or other input.
 
 ## Secrets
 
@@ -100,4 +101,28 @@ The `license_values` module encrypts and decrypts a licence's values under the `
 
 ## Signing
 
-Filled when built.
+A licence is signed with RSASSA-PKCS1-v1_5 and SHA-256 over its canonical form, by the private key of the Provider Certificate, an X.509 v3 certificate; the licence carries Base64 of the signature and of the certificate's DER, and `signature/algorithm` is `RSA_SHA256_URI` (LCP §5.2.1, LCP-5.2.1-1, LCP-5.2.1-4; LCP §5.4, LCP-5.4-3 to LCP-5.4-6). The `signing` module signs and verifies bytes; the canonical form and Base64 are the licence code's. Signing and verification are `aws-lc-rs` (`RSA_PKCS1_SHA256`, `RSA_PKCS1_2048_8192_SHA256`), which blinds every private-key operation, and certificates are parsed with `x509-cert` ([record 0012](../decisions/0012-cryptography-and-keys-at-rest.md), Backend).
+
+**Certificates.** `certificate_der` takes a certificate in PEM or DER and returns its DER. Bytes that, after leading ASCII whitespace, start with `-----BEGIN` are one PEM block labelled `CERTIFICATE`, with nothing but whitespace after it; other bytes are DER. Either way the result must parse as an X.509 certificate (`CertificateUnreadable`).
+
+**Credentials.** A `SigningCredential` is the Provider Certificate and its RSA private key. `SigningCredential::from_pem_or_der(certificate, private_key, at)` loads both and checks them at the time `at` ([record 0010](../decisions/0010-canonical-form-and-signing.md), Private key loading), in this order; the first that fails is the error:
+
+| Check | Error |
+|---|---|
+| The certificate reads as by `certificate_der` | `CertificateUnreadable` |
+| It is X.509 version 3 (LCP-5.2.1-1) | `NotVersion3` |
+| Its key is RSA (`rsaEncryption`, `1.2.840.113549.1.1.1`) | `NotRsa` |
+| The modulus has 2048 to 8192 bits | `UnsupportedKeySize { bits }` |
+| The private key is unencrypted PKCS#8 (PEM `PRIVATE KEY`) or PKCS#1 (PEM `RSA PRIVATE KEY`); in DER, PKCS#8 is tried, then PKCS#1 | `PrivateKeyUnreadable`; a PEM `ENCRYPTED PRIVATE KEY` is `EncryptedPrivateKey` |
+| The private key's public half is the certificate's key (LCP-5.2.1-4) | `KeyMismatch` |
+| `notBefore` ≤ `at` ≤ `notAfter`, both inclusive (RFC 5280 §4.1.2.5) | `NotYetValid`, `Expired` |
+
+Decoded PEM key bytes are held in a `Zeroizing` buffer. The key is held by `aws-lc-rs`. Encrypted PKCS#8 is not built, and checking the key file's permissions belongs to the code that opens it. A credential gives `certificate_der`, `certificate_sha256` (kept with each licence it signs), `not_before`, `not_after`, `is_valid_at` (inclusive) and `key_bits`. `Debug` shows the SHA-256 fingerprint in hex, the validity and the key size, never the key; there is no `Clone`.
+
+**Signing.** `sign(message)` returns the RSASSA-PKCS1-v1_5 SHA-256 signature, as many bytes as the modulus. The scheme is deterministic, so the same key and message give the same signature (LCP-5.4-3); a backend failure is `SigningFailed`.
+
+**Verification.** `verify_signature(certificate_der, message, signature)` parses the DER certificate (`CertificateUnreadable`), checks for an RSA key (`NotRsa`) of 2048 to 8192 bits (`UnsupportedKeySize`), and verifies; a signature that does not verify is `Invalid`. It checks neither the certificate's validity nor its path to a root: licence verification does that (record 0010, What our tools verify).
+
+Error messages name the rule that failed, never key or certificate bytes.
+
+**Tests.** Every key form (PKCS#8 and PKCS#1, PEM and DER) with the certificate in PEM and DER; sign then verify, with a flipped message bit, a flipped signature bit and another certificate refused; a signature made by OpenSSL 4.1.1 that verifies; each refusal: a mismatched key, the X.509 version 1 certificate of LCP §3.8 Example 6, an EC certificate, a 1024-bit certificate made by OpenSSL, a time one second outside the validity on each side and both bounds accepted, an encrypted key, and truncated certificate and key bytes; property tests over arbitrary and altered input. The commands are in `crates/lcp-crypto/tests/fixtures/README.md`; the live round trips with OpenSSL are in the interoperability script.
