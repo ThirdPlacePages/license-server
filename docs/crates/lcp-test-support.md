@@ -8,7 +8,7 @@ It depends on no crate of ours. It returns bytes, so any crate, `lcp-crypto` inc
 
 | Module | Items |
 |---|---|
-| [`certs`](#certificates) | `TestChain`, `TestCertificate`, `ChainOptions`, `chain`, `chain_with`, `shared_chain`, `ec_certificate_der` |
+| [`certs`](#certificates) | `TestChain`, `TestCertificate`, `ChainOptions`, `chain`, `chain_with`, `shared_chain`, `ec_certificate_der`, `ExtendedChain`, `ExtendedChainOptions`, `extended_chain`, `CrlOptions`, `crl` |
 | [`epub`](#epubs) | `EpubBuilder`, `Method`, `PACKAGE_PATH` |
 | [`pdf`](#pdfs) | `sample_pdf`, `password_protected_pdf`, `empty_password_pdf`, `aes256_password_protected_pdf`, `aes256_empty_password_pdf` |
 | [`png`](#images) | `png_1x1`, `jpeg_stub` |
@@ -26,6 +26,8 @@ A chain is a self-signed root and the provider certificate it issues, both X.509
 - Each `TestCertificate` holds the certificate in DER and PEM and its private key as PKCS#8 and PKCS#1, each in DER and PEM. `Debug` prints no key bytes.
 - `chain` and `chain_with` generate new keys on every call. `shared_chain` generates one chain per process, for tests that only need some valid chain.
 - `ec_certificate_der` is a self-signed ECDSA P-256 certificate, for tests of a key that is not RSA.
+- `extended_chain(&ExtendedChainOptions { validity, intermediate, server_auth })` is a chain of another shape: with `intermediate`, the root has path length 1 and issues an intermediate, CN `lcp-test-support throwaway intermediate`, `CA:TRUE` with path length 0, key usages certificate sign and CRL sign, valid from yesterday to five years on, which issues the provider; with `server_auth`, the provider carries the extended key usage TLS Web Server Authentication, as EDRLab's test provider certificate does ([OBS-17](../implementation/observed-lcp-server.md#obs-17-provider-certificate-and-test-root)). `validity` is the provider's `ChainOptions`. The default is the shape of `chain`.
+- `crl(issuer, revoked, &CrlOptions { this_update, next_update })` is the DER of a version 2 CRL signed by `issuer`, CRL number 1, listing the serial numbers of `revoked` with the reason key compromise and the revocation time `this_update`. The default dates are an hour ago and seven days on. `rcgen` reads the issuer's certificate with its `x509-parser` feature, and the serials are read with `x509-cert`.
 
 ## EPUBs
 

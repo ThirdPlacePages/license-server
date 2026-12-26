@@ -29,6 +29,14 @@
 
 use crate::json::{JsonPointer, Value};
 
+/// Whether a string may go into a document we sign: it holds none of U+0000 to U+001F, U+2028 and
+/// U+2029, so both [`CanonicalForm`]s write the same bytes for it (decision record 0010,
+/// `docs/decisions/0010-canonical-form-and-signing.md`). The builders of this crate refuse every
+/// other string.
+pub fn is_signable(value: &str) -> bool {
+    !value.contains(|c| matches!(c, '\0'..='\u{1F}' | '\u{2028}' | '\u{2029}'))
+}
+
 /// How strings are escaped in the canonical form; everything else is the same in both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CanonicalForm {

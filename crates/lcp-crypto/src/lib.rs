@@ -2,8 +2,9 @@
 //! AES-256-CBC value format of the basic encryption profile with XML
 //! Encryption padding, the encrypted values of a licence, streamed encryption
 //! of publication resources, the registry of encryption profiles,
-//! AES-256-GCM sealing of data at rest, and RSA signing with the Provider
-//! Certificate.
+//! AES-256-GCM sealing of data at rest, RSA signing with the Provider
+//! Certificate, and the Provider Certificate's path, validity and revocation
+//! checks.
 //!
 //! The crate takes no HTTP framework, database or async runtime, and it emits
 //! no logs. Its modules are its API.
@@ -17,6 +18,7 @@
 pub mod error;
 pub mod hash;
 pub mod license_values;
+pub mod pki;
 pub mod profile;
 pub mod random;
 pub mod resource;

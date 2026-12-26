@@ -1,6 +1,6 @@
 # lcp-crypto
 
-`lcp-crypto` is the cryptography library of LCP: the secret key types, random bytes, SHA-256, the AES-256-CBC value format of the basic encryption profile with XML Encryption padding, the encrypted values of a licence, streamed encryption of publication resources, the registry of encryption profiles, AES-256-GCM sealing of data at rest, and RSA signing with the Provider Certificate ([architecture proposal, Crates](../architecture/architecture-proposal.md#crates)). It takes no HTTP framework, database or async runtime, emits no logs and takes bytes, never file paths. The backends are those of [record 0012](../decisions/0012-cryptography-and-keys-at-rest.md): RustCrypto `aes`, `cbc` and `sha2`, `getrandom`, `aws-lc-rs` for AES-256-GCM and RSA, and `x509-cert` to parse certificates; RSA signing follows [record 0010](../decisions/0010-canonical-form-and-signing.md).
+`lcp-crypto` is the cryptography library of LCP: the secret key types, random bytes, SHA-256, the AES-256-CBC value format of the basic encryption profile with XML Encryption padding, the encrypted values of a licence, streamed encryption of publication resources, the registry of encryption profiles, AES-256-GCM sealing of data at rest, RSA signing with the Provider Certificate, and the Provider Certificate's path, validity and revocation checks ([architecture proposal, Crates](../architecture/architecture-proposal.md#crates)). It takes no HTTP framework, database or async runtime, emits no logs and takes bytes, never file paths. The backends are those of [record 0012](../decisions/0012-cryptography-and-keys-at-rest.md): RustCrypto `aes`, `cbc` and `sha2`, `getrandom`, `aws-lc-rs` for AES-256-GCM and RSA, `rustls-webpki` with its `aws-lc-rs` provider for certificate paths and CRLs, and `x509-cert` to parse certificates and CRLs; RSA signing follows [record 0010](../decisions/0010-canonical-form-and-signing.md).
 
 ## Modules
 
@@ -18,8 +18,9 @@ The modules are the API; the crate root re-exports nothing.
 | [`license_values`](#profiles-and-licence-values) | `encrypt_content_key`, `decrypt_content_key`, `key_check`, `verify_key_check`, `encrypt_user_field`, `decrypt_user_field` |
 | [`seal`](#sealing) | `KeyEncryptionKey`, `KeyId`, `SealedValue` |
 | [`signing`](#signing) | `SigningCredential`, `verify_signature`, `certificate_der`, `CredentialError`, `SignatureError` |
+| [`pki`](#certificate-checks) | `CertificateCheck`, `certificate_validity`, `Validity`, `RevocationStatus`, `PkiError`, `PathError` |
 
-**Errors.** `CryptoError` is one `#[non_exhaustive]` enum; `signing` has its own, `CredentialError` and `SignatureError`. Their messages name what failed (a key kind, an encoding, the pad length) and never hold a key, a plaintext, a ciphertext or other input.
+**Errors.** `CryptoError` is one `#[non_exhaustive]` enum; `signing` has its own, `CredentialError` and `SignatureError`, and `pki` has `PkiError` and `PathError`. Their messages name what failed (a key kind, an encoding, the pad length) and never hold a key, a plaintext, a ciphertext or other input.
 
 ## Secrets
 
@@ -126,3 +127,41 @@ Decoded PEM key bytes are held in a `Zeroizing` buffer. The key is held by `aws-
 Error messages name the rule that failed, never key or certificate bytes.
 
 **Tests.** Every key form (PKCS#8 and PKCS#1, PEM and DER) with the certificate in PEM and DER; sign then verify, with a flipped message bit, a flipped signature bit and another certificate refused; a signature made by OpenSSL 4.1.1 that verifies; each refusal: a mismatched key, the X.509 version 1 certificate of LCP §3.8 Example 6, an EC certificate, a 1024-bit certificate made by OpenSSL, a time one second outside the validity on each side and both bounds accepted, an encrypted key, and truncated certificate and key bytes; property tests over arbitrary and altered input. The commands are in `crates/lcp-crypto/tests/fixtures/README.md`; the live round trips with OpenSSL are in the [interoperability script](../implementation/interoperability.md).
+
+## Certificate checks
+
+The `pki` module checks a Provider Certificate the way LCP asks: issued by the License Authority's root, X.509 v3, valid at the licence's times and not revoked (LCP §5.2.1, LCP-5.2.1-1, LCP-5.2.1-5, LCP-5.2.1-6; LCP §5.5.1, LCP-5.5.1-1, LCP-5.5.1-3, LCP-5.5.1-4). What our tools verify is [record 0010](../decisions/0010-canonical-form-and-signing.md), What our tools verify; the semantics below are [record 0019](../decisions/0019-certificate-checks-in-verification.md); the backend is `rustls-webpki` with its `aws-lc-rs` provider for paths and CRLs, and `x509-cert` for parsing ([record 0012](../decisions/0012-cryptography-and-keys-at-rest.md), Backend). Each check has its own typed result, so a caller reports the path, the dates and revocation apart.
+
+**Validity.** `certificate_validity(der)` reads `notBefore` and `notAfter` into a `Validity`; a certificate that does not parse, or a date `time` cannot hold, is `CertificateUnreadable`, and `notBefore` after `notAfter` is `InvertedValidity`, so a `Validity` always has `not_before <= not_after`. `contains(at)` is inclusive at both ends (RFC 5280 §4.1.2.5). `clamp(at)` moves `at` into the period; the licence code checks the path at the signing time clamped this way, so a certificate outside its dates is reported by the dates, not as a broken path.
+
+**Inputs.** `CertificateCheck::new(roots, intermediates, crls)` takes one or more roots, any intermediates and any CRLs. Certificates are PEM (`CERTIFICATE`) or DER, as `signing::certificate_der` reads them; CRLs are PEM (`X509 CRL`) or DER. Refusals name the input and its position: `NoRoot`, `RootUnreadable { index }`, `IntermediateUnreadable { index }`, `CrlUnreadable { index }` (also any list `webpki` does not support: not version 2, no `nextUpdate`, delta, indirect, an unsupported issuing distribution point or reason) and `DuplicateCrlIssuer { index }` for the later of two lists with the same issuer, so that no list can hide another. `has_crls()` says whether any list was given. `Debug` prints the three counts only.
+
+**Path.** `verify_path(der, at)` builds the path from the certificate through the intermediates to a root, every certificate valid at `at`. Any extended key usage is accepted and none is required; signatures may use any algorithm of the `aws-lc-rs` provider except ML-DSA (RSA PKCS#1 v1.5, RSA-PSS, ECDSA P-256, P-384 and P-521, Ed25519). The roots' own dates are not checked: a trust anchor carries no validity period (RFC 5280 §6.1).
+
+| `PathError` | Meaning |
+|---|---|
+| `Unreadable` | A certificate of the path does not parse |
+| `NotVersion3` | The certificate is not X.509 v3 (LCP-5.2.1-1) |
+| `UnknownIssuer` | No path leads to a root given |
+| `BadSignature` | A signature of the path does not verify, as with a root of the same name and another key |
+| `UnsupportedAlgorithm` | A signature algorithm outside the list above |
+| `NotYetValid`, `Expired` | A certificate of the path is outside its dates at `at` |
+| `CaAsEndEntity` | The certificate is a CA |
+| `InvalidChain` | Basic constraints, path length, depth or extensions are broken |
+| `TimeOutOfRange` | `at` is before 1970 |
+| `Rejected` | Any other refusal |
+
+**Revocation.** `check_revocation(der, path_time, now)` checks the certificate against the lists given, with the path built at `path_time` and the lists' freshness judged at `now`: the path runs at the licence's signing time, a list is current or not when the check is made. With no list it is `NotCovered`. Otherwise two passes run: the provider certificate against the list of its issuer, which must be given; then every certificate of the path against any list given, a missing list for an intermediate being no failure (RFC 5280 §6.1.3 (a)(3)). A path that does not verify is the `Err(PathError)`, and revocation is not checked then.
+
+| `RevocationStatus` | Meaning |
+|---|---|
+| `NotRevoked` | Covered, on no list given, and the provider's list is fresh |
+| `Revoked` | The certificate is on its issuer's list, whatever that list's dates |
+| `IssuerRevoked` | An intermediate of the path is on a list given |
+| `NotCovered` | No list given covers the certificate |
+| `ListExpired` | Not revoked, but the provider's list has `nextUpdate` at or before `now` |
+| `ListUnusable` | A list does not verify: its signature, algorithm, or its issuer's right to sign CRLs |
+
+Nothing is fetched from the network: roots, intermediates and lists all come from the caller. No error or `Debug` output holds certificate or CRL bytes.
+
+**Tests.** `crates/lcp-crypto/tests/pki.rs`, with chains and CRLs that `lcp-test-support` generates at test time: a path to a root in PEM and DER, through an intermediate with the TLS server extended key usage, and without the intermediate; a root of the same name and another key, an unrelated root, a root as end entity, the version 1 certificate of LCP §3.8 Example 6, garbage and a time before 1970; the path one second outside each bound and at both bounds; validity, `contains`, `clamp` and inverted dates; every revocation status, including a root list revoking an intermediate, a stale list revoking the provider (`Revoked`) and a list due exactly at `now` (`ListExpired`); every input refusal, a stale list followed by a fresh one (`DuplicateCrlIssuer`), PEM and DER lists and a `Debug` without certificate bytes; and a property test over arbitrary and altered certificates and CRLs. No test uses EDRLab's or Thorium's list. The [interoperability script](../implementation/interoperability.md#licences) compares `NotRevoked` and `Revoked` with `openssl verify -crl_check`.
