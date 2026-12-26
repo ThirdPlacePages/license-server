@@ -9,9 +9,9 @@ Verdict: approve with minor suggestions; no path extends a loan past its maximum
 | # | Severity | Finding | Outcome |
 |---|---|---|---|
 | 04.1 | Nit | `beyond_maximum` is a public bool on the `RenewRequest` that reader routes build (`transition.rs:22-30`): make the provider's renewal past the maximum its own function. | rejected: the one reader call site builds the request from a query that has no such field |
-| 04.2 | Nit | No transition is tested at the instant `rights.end == now` (`tests/transition.rs`): add a boundary test. | |
-| 04.3 | Nit | `debug_redacts` does not check the sample user's id, email and name. | |
-| 04.4 | Nit | Unneeded `//` comments at `transition.rs:223, 231`. | |
+| 04.2 | Nit | No transition is tested at the instant `rights.end == now` (`tests/transition.rs`): add a boundary test. | fixed in c02a269 |
+| 04.3 | Nit | `debug_redacts` does not check the sample user's id, email and name. | fixed in c02a269 |
+| 04.4 | Nit | Unneeded `//` comments at `transition.rs:223, 231`. | fixed in c02a269 |
 | 04.5 | Note for 10 | Erasing a user resets the device count of a running loan (record 0023): settle there. | decided by the delegated role: the reset is accepted and record 0023 says so |
 
 ## 01-lifecycle-model
@@ -20,14 +20,14 @@ Verdict: approve with minor suggestions; `status_updated_at` breaks record 0021'
 
 | # | Severity | Finding | Outcome |
 |---|---|---|---|
-| 01.1 | Should fix | `status_updated_at` returns `rights.end` for an expired licence even when a later change is stored (`lifecycle.rs:43-48`): take the later of the two; record 0021 and 0023 say so. | |
-| 01.2 | Nit | `Refusal::Conflict`'s message names only the status, but it also answers a reused `reference`. | |
-| 01.3 | Nit | Line comments at `lifecycle.rs:273, 308` and `tests/lifecycle_common/mod.rs:20`. | |
-| 01.4 | Nit | What a repeated `reference` returns after erasure is undocumented and untested. | |
-| 01.5 | Nit | `LicenseKind::Purchase` rustdoc says it never has an end, but revoke and cancel give it one. | |
+| 01.1 | Should fix | `status_updated_at` returns `rights.end` for an expired licence even when a later change is stored (`lifecycle.rs:43-48`): take the later of the two; record 0021 and 0023 say so. | fixed in c02a269 |
+| 01.2 | Nit | `Refusal::Conflict`'s message names only the status, but it also answers a reused `reference`. | fixed in c02a269 |
+| 01.3 | Nit | Line comments at `lifecycle.rs:273, 308` and `tests/lifecycle_common/mod.rs:20`. | fixed in c02a269 |
+| 01.4 | Nit | What a repeated `reference` returns after erasure is undocumented and untested. | fixed in c02a269 |
+| 01.5 | Nit | `LicenseKind::Purchase` rustdoc says it never has an end, but revoke and cancel give it one. | fixed in c02a269 |
 | 01.6 | Nit | `Transition` can represent an event without a change. | rejected: only the pure functions build it, and their tests cover the no-op revoke |
 | 01.7 | Nit | `ClientValue` accepts Unicode format characters such as U+202E. | rejected: record 0014 fixes the rule; no protocol issue |
-| 01.8 | Nit | Record 0021's renew check 4 names a case check 2 already refused. | |
+| 01.8 | Nit | Record 0021's renew check 4 names a case check 2 already refused. | fixed in c02a269 |
 
 ## 05-interaction-values, 06-status-document
 
@@ -35,14 +35,14 @@ Verdict: approve with minor suggestions.
 
 | # | Severity | Finding | Outcome |
 |---|---|---|---|
-| 06.1 | PO decision | Nothing bounds a loan's `renew` events: a client can renew by one second at a time up to the maximum, and every event is served. | decided by the delegated role: a reader's `end` under one hour after the current end is refused with `renew/date`, unless it reaches the maximum |
-| 06.2 | Should fix | `StatusSettings::base_url` is unchecked; a query or fragment publishes unusable links. | |
+| 06.1 | PO decision | Nothing bounds a loan's `renew` events: a client can renew by one second at a time up to the maximum, and every event is served. | decided by the delegated role: a reader's `end` under one hour after the current end is refused with `renew/date`, unless it reaches the maximum; in c02a269 |
+| 06.2 | Should fix | `StatusSettings::base_url` is unchecked; a query or fragment publishes unusable links. | fixed in c02a269 |
 | 06.3 | Nit | Nothing ties the licence's `status` URL to the Status Document's base. | rejected here: the service of Phase 5 builds both from one base |
 | 05.4 | Nit | `QueryRefusal::Invalid` does not say which rule failed. | rejected: no consumer yet |
-| 05.5 | Nit | A comment explains a fallback in `interaction.rs:56-58`. | |
-| 05.6 | Nit | An unencoded `&` in a name is neither tested nor noted in record 0021. | |
-| 05.7 | Nit | No test reads a rendered templated link back through `parse_query`. | |
-| 05.8 | Nit | The "Errors." paragraph of `docs/crates/lcp-license.md` names neither `QueryRefusal` nor `StatusError`. | |
+| 05.5 | Nit | A comment explains a fallback in `interaction.rs:56-58`. | fixed in c02a269 |
+| 05.6 | Nit | An unencoded `&` in a name is neither tested nor noted in record 0021. | fixed in c02a269 |
+| 05.7 | Nit | No test reads a rendered templated link back through `parse_query`. | fixed in c02a269 |
+| 05.8 | Nit | The "Errors." paragraph of `docs/crates/lcp-license.md` names neither `QueryRefusal` nor `StatusError`. | fixed in c02a269 |
 
 ## 08-store-licences
 
