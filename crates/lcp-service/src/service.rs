@@ -7,7 +7,7 @@
 
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lcp_crypto::profile::{BASIC_PROFILE_URI, Profiles};
@@ -19,10 +19,12 @@ use lcp_store::files::{FileStore, FileStoreError};
 use lcp_store::keys::SealingKeys;
 use lcp_store::options::StoreOptions;
 use lcp_store::store::Store;
+use lru::LruCache;
 use time::OffsetDateTime;
 use tokio::sync::Semaphore;
 
 use crate::error::AdminError;
+use crate::licences::{CacheKey, RenderedDocument};
 use crate::settings::{Credentials, ServiceSettings};
 
 /// How old an incoming file must be for the start to remove it: an upload or
@@ -67,6 +69,7 @@ pub(crate) struct Inner {
     #[allow(dead_code)]
     pub(crate) status: StatusSettings,
     pub(crate) permits: Arc<Semaphore>,
+    pub(crate) cache: Mutex<LruCache<CacheKey, RenderedDocument>>,
 }
 
 impl fmt::Debug for Service {
@@ -211,6 +214,7 @@ impl Service {
         let files = FileStore::open(storage_directory)?;
         files.remove_stale_incoming(STALE_INCOMING)?;
         let store = Store::open(&database, sealing).await?;
+        let rendered_cache_entries = settings.rendered_cache_entries;
         let issue = IssueSettings {
             provider: settings.provider.clone(),
             status_url: Some(status_url_template(&status)),
@@ -227,6 +231,7 @@ impl Service {
                 issue,
                 status,
                 permits: Arc::new(Semaphore::new(permits)),
+                cache: Mutex::new(LruCache::new(rendered_cache_entries)),
             }),
         })
     }

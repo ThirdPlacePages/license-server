@@ -313,3 +313,196 @@ macro_rules! on_both_engines {
     };
 }
 pub(crate) use on_both_engines;
+
+use lcp_crypto::pki::CertificateCheck;
+use lcp_crypto::secret::UserKey;
+use lcp_license::issue::{UserField, UserRequest};
+use lcp_license::record::Rights;
+use lcp_license::verify::{VerificationReport, VerifyOptions, verify_license};
+use lcp_protocol::timestamp::Timestamp;
+use lcp_service::licences::{IssueLicense, IssuedLicense, KindRequest};
+
+pub const PASSPHRASE: &str = "lcp-service throwaway passphrase";
+
+const SCHEMAS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../lcp-protocol/tests/fixtures/readium/schema/"
+);
+
+pub fn user_key() -> UserKey {
+    UserKey::from_passphrase(PASSPHRASE)
+}
+
+pub fn at(time: OffsetDateTime) -> Timestamp {
+    Timestamp::from_datetime(time).unwrap()
+}
+
+/// A loan that began a day before `now` and ends 14 days after it, renewable
+/// up to 40 days after it by 7 days, with name and email encrypted.
+pub fn loan_request(
+    publication_id: &str,
+    reference: Option<&str>,
+    user_id: &str,
+    now: OffsetDateTime,
+) -> IssueLicense {
+    IssueLicense {
+        publication_id: publication_id.to_owned(),
+        kind: KindRequest::Loan {
+            max_end: at(now + time::Duration::days(40)),
+            renew_period: time::Duration::days(7),
+        },
+        user_key: user_key(),
+        text_hint: "The throwaway passphrase".to_owned(),
+        hint_url: "https://provider.example/hint/{license_id}".to_owned(),
+        user: UserRequest {
+            id: Some(user_id.to_owned()),
+            email: Some(UserField::encrypted("reader@example.org")),
+            name: Some(UserField::encrypted("Throwaway Reader")),
+        },
+        rights: Rights {
+            print: Some(10),
+            copy: Some(5000),
+            start: Some(at(now - time::Duration::days(1))),
+            end: Some(at(now + time::Duration::days(14))),
+        },
+        reference: reference.map(str::to_owned),
+    }
+}
+
+/// A purchase with no end, the email in clear and the name encrypted.
+pub fn purchase_request(
+    publication_id: &str,
+    reference: Option<&str>,
+    user_id: &str,
+) -> IssueLicense {
+    IssueLicense {
+        publication_id: publication_id.to_owned(),
+        kind: KindRequest::Purchase,
+        user_key: user_key(),
+        text_hint: "The throwaway passphrase".to_owned(),
+        hint_url: "https://provider.example/hint/{license_id}".to_owned(),
+        user: UserRequest {
+            id: Some(user_id.to_owned()),
+            email: Some(UserField::clear("buyer@example.org")),
+            name: Some(UserField::encrypted("Throwaway Buyer")),
+        },
+        rights: Rights {
+            print: Some(10),
+            copy: Some(5000),
+            start: None,
+            end: None,
+        },
+        reference: reference.map(str::to_owned),
+    }
+}
+
+impl TestSetup {
+    /// Opens the service with these credentials instead of the test chain's.
+    pub async fn open_with_credentials(self, credentials: Credentials) -> TestService {
+        let mut parts = self.parts();
+        parts.credentials = credentials;
+        let service = Service::open(parts).await.unwrap();
+        TestService {
+            service,
+            dir: self.dir,
+            db: self.db,
+            chain: self.chain,
+            kek: self.kek,
+        }
+    }
+}
+
+impl TestService {
+    /// Adds an EPUB and issues [`loan_request`] for it to `user-1`.
+    pub async fn issue_loan(&self, reference: Option<&str>) -> IssuedLicense {
+        let publication = self.add_epub(None).await;
+        self.service
+            .issue_license(loan_request(
+                &publication.record.id,
+                reference,
+                "user-1",
+                OffsetDateTime::now_utc(),
+            ))
+            .await
+            .unwrap()
+    }
+
+    /// Verifies a licence now against the test chain's root, with the User
+    /// Key of [`PASSPHRASE`].
+    pub fn verify(&self, bytes: &[u8]) -> VerificationReport {
+        verify_with_root(
+            &self.chain.root.certificate_der,
+            bytes,
+            OffsetDateTime::now_utc(),
+        )
+    }
+}
+
+/// Verifies a licence at `at` against `root`, with the User Key of
+/// [`PASSPHRASE`] and the basic profile.
+pub fn verify_with_root(root: &[u8], bytes: &[u8], at: OffsetDateTime) -> VerificationReport {
+    let check = CertificateCheck::new(&[root], &[], &[]).unwrap();
+    let key = user_key();
+    let profiles = basic_profiles();
+    verify_license(
+        bytes,
+        &VerifyOptions {
+            at,
+            certificates: Some(&check),
+            user_key: Some(&key),
+            profiles: &profiles,
+            limits: lcp_protocol::json::Limits::default(),
+        },
+    )
+}
+
+/// The Readium licence schema, read by path.
+pub fn license_schema() -> jsonschema::Validator {
+    let registry = jsonschema::Registry::new()
+        .add(
+            "https://readium.org/lcp-specs/schema/link.schema.json",
+            schema("link.schema.json"),
+        )
+        .unwrap()
+        .prepare()
+        .unwrap();
+    jsonschema::draft7::options()
+        .offline()
+        .should_validate_formats(true)
+        .with_registry(&registry)
+        .build(&schema("license.schema.json"))
+        .unwrap()
+}
+
+pub fn schema_valid(bytes: &[u8]) -> bool {
+    license_schema().is_valid(&serde_json::from_slice(bytes).unwrap())
+}
+
+fn schema(name: &str) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(format!("{SCHEMAS}{name}")).unwrap()).unwrap()
+}
+
+/// The link of `rel` in a licence.
+pub fn link<'a>(document: &'a serde_json::Value, rel: &str) -> &'a serde_json::Value {
+    document["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|link| link["rel"] == rel)
+        .unwrap()
+}
+
+impl TestService {
+    /// Closes the service and opens a new one on the same database, files
+    /// and chain, with an empty cache of renderings.
+    pub async fn reopen(self) -> TestService {
+        self.service.close().await;
+        let setup = TestSetup {
+            dir: self.dir,
+            db: self.db,
+            chain: self.chain,
+            kek: self.kek,
+        };
+        setup.open(|_| {}).await
+    }
+}

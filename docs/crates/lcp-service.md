@@ -42,7 +42,14 @@ Publications are protected when they are added, stored as files of the `lcp_stor
 
 ## Licences
 
-Filled when built.
+A licence is stored as a record and rendered into a freshly signed License Document each time it is served; nothing signed is stored ([record 0010](../decisions/0010-canonical-form-and-signing.md)).
+
+- `Service::issue_license(IssueLicense)` issues a `Purchase` or a `Loan { max_end, renew_period }` for a stored publication and renders it. The `publication` link is `{public_base_url}/publications/{id}` with the stored file's media type, size as `length` and SHA-256 as `hash` ([record 0011](../decisions/0011-license-wire-format.md)); the `status` link is `{public_base_url}/lsd/{license_id}`. A repeated `reference` with the same publication and `user.id` gives the existing licence and its document with `created: false`; with another publication or user it is `Conflict { ReferenceConflict }`. A withdrawn publication is `Conflict { PublicationWithdrawn }`, an unknown one `NotFound { Publication }`, and a value `lcp_license::issue` refuses `Invalid` naming its field ([record 0015](../decisions/0015-api-access-and-privacy.md)).
+- `license(id)` and `license_by_reference(reference)` give a `LicenseView`: the stored state (record, events, devices, recorded certificate fingerprint), the status now with `expired` derived, and `updated.status`. `list_licenses(filter, after, limit)` gives a page of `LicenseSummary`, each with its status now. An id that is not a lower-case UUID is `NotFound { License }` without a lookup, as is an unknown one.
+- `license_document(id)` (the operator's) and `fresh_license(id)` (the reader's `GET /licenses/{id}`, LSD §3.2) render the licence in its default profile. The reader's errors are a 404 `about:blank` for a malformed or unknown id, a 503 with the LSD `server` type when the database is unavailable or no credential covers the licence, and a 500 otherwise.
+- The signer is chosen as record 0010 says, among the active credentials first: one valid at `issued` and `updated`, else one valid at `updated` (`CredentialChoice::UpdatedOnly`, which the caller logs with the record version and the certificate fingerprint). Only when no active credential covers the licence are the retired ones tried, by the same choice ([record 0025](../decisions/0025-retired-signing-credentials.md)); `RenderedDocument::retired` says so. With none covering, the admin call is `Unavailable { what: "signing" }` and the reader's a 503. The record is never changed to make it signable.
+- When the certificate that signed differs from the one recorded, `Store::record_certificate` keeps its fingerprint.
+- Renderings are cached in memory, keyed by licence id, profile and record `version`, at most `rendered_cache_entries` of them, least recently used evicted. A transition raises `version`, so a stale entry is never served; `RenderedDocument::cached` says a document came from the cache. Rendering is deterministic, so two renders of one state that race cost a signature and give the same bytes.
 
 ## Lifecycle and maintenance
 
