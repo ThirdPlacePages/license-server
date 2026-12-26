@@ -12,13 +12,16 @@ publish = false
 [workspace.dependencies]
 aes = { version = "0.9.4", features = ["zeroize"] }
 aws-lc-rs = "1.20.0"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "json", "matched-path"] }
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 cbc = { version = "0.2.1", default-features = false, features = ["zeroize"] }
 clap = { version = "4.6.10", features = ["derive"] }
 crc32fast = "1.5.6"
 flate2 = "1.1.11"
 getrandom = "0.4.4"
+governor = { version = "0.10.4", default-features = false, features = ["std", "dashmap", "quanta"] }
 hex = "0.4.3"
+http-body-util = "0.1.5"
 iri-string = "0.7.16"
 jsonschema = { version = "0.67.0", default-features = false }
 lcp-crypto = { path = "crates/lcp-crypto" }
@@ -48,6 +51,10 @@ thiserror = "2.0.24"
 time = { version = "0.3.55", features = ["parsing"] }
 tokio = { version = "1.55.0", default-features = false }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", default-features = false, features = ["fs", "catch-panic"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "std", "json"] }
 unicase = "2.10.0"
 unicode-normalization = "0.1.26"
 x509-cert = { version = "0.3.2", features = ["pem"] }

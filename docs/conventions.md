@@ -19,7 +19,9 @@ What every crate of the workspace follows. `AGENTS.md` holds the rules for all w
 
 - Libraries emit no logs. A parsing library has nothing to log that its error does not say.
 - `lcp-protocol` enforces this by denying `clippy::print_stdout` and `clippy::print_stderr`.
-- Logging belongs to the applications of Phase 5.
+- Logging belongs to the applications. `lcp-service` returns what an operator must see as part of a call's value, and `lcp-api` logs it.
+- `lcp-api` logs each request's method, route template, status and duration; the facts of its start; and the warnings of records [0010](decisions/0010-canonical-form-and-signing.md) and [0025](decisions/0025-retired-signing-credentials.md), with a record version and a certificate fingerprint.
+- No log holds a licence id, a path, a query string, a header, a body, a key, a token, the database URL or a reader's personal data ([record 0026](decisions/0026-reader-facing-http.md)).
 
 ## Dependencies
 

@@ -1,0 +1,46 @@
+[package]
+name = "lcp-api"
+description = "The LCP server's HTTP API: the reader-facing routes of LCP and LSD and the admin API, on two listeners."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "lcp-api"
+path = "src/main.rs"
+
+[dependencies]
+axum.workspace = true
+clap.workspace = true
+governor.workspace = true
+hex.workspace = true
+http-body-util.workspace = true
+lcp-crypto.workspace = true
+lcp-license.workspace = true
+lcp-protocol.workspace = true
+lcp-service.workspace = true
+lcp-store.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "signal", "macros", "fs", "time"] }
+tower.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+jsonschema.workspace = true
+lcp-test-support = { workspace = true, features = ["postgres"] }
+proptest.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

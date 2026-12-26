@@ -217,3 +217,22 @@ The message names the setting, the variable or the line of the file, never a val
 
 - `public_base_url` is an `http` URL: the Status Document should not be served over an insecure connection (LSD-2.1-5).
 - `admin_address` is not a loopback address: put a firewall and TLS in front of it.
+
+## Behind a reverse proxy
+
+`lcp-api` speaks plain HTTP/1.1 ([record 0026](../decisions/0026-reader-facing-http.md)). In front of it:
+
+- Terminate TLS before both listeners. Reading apps reach the reader listener at `public_base_url`; the admin listener is for the operator's platform only.
+- List the proxy's address in `server.trusted_proxies`. From a listed address, the client is the right-most `X-Forwarded-For` address that is not itself listed; from any other address the header is ignored. Without the proxy in the list, every reader shares the proxy's rate-limit bucket. The proxy must append the address it saw to `X-Forwarded-For`, not pass the client's header through alone.
+- Keep the paths and query strings of `/lsd/` and `/licenses/` requests out of the proxy's logs: the licence id is a capability and the query holds device data ([record 0015](../decisions/0015-api-access-and-privacy.md)). Log the route, not the URL.
+- Cut slow and idle clients, and bound connections per client: the server sets no header-read timeout, and its rate limit counts requests, not connections.
+- Rate limits are per instance: with several instances behind one proxy, a client may make the limit's requests at each.
+
+## Logs
+
+- `lcp-api` writes to standard error, without ANSI escapes. `log.format = "text"` gives a line for a person; `"json"` one JSON object a line, with `timestamp`, `level`, `target` and `fields`.
+- `log.level` sets what `lcp-api` logs: `error`, `warn`, `info` (each request and the start) or `debug`. Other crates log warnings and errors only; the database driver logs nothing.
+- A request line holds the method, the route template (`/lsd/{license_id}`, or `unmatched`), the status and the duration in milliseconds.
+- At the start: the reader and admin addresses, each [warning](#warnings), the key-encryption key IDs, and each active signing credential's certificate fingerprint, end of validity and days left.
+- A warning names the record version and certificate fingerprint of a licence signed by a credential valid only at its `updated` time; an information line those of one signed by a retired credential.
+- No line holds a licence id, a path, a query string, a header, a body, a key, a token, the database URL or a reader's data.
