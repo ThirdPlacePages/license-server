@@ -46,3 +46,4 @@ Where Phases 3 and 4 were built or reviewed differently from what the section pl
 ## Checks
 | Date | Commit | Result |
 |---|---|---|
+| 2026-12-26 | 6747339 | Checkpoint after section 06: `check.sh` passed, 810 tests, 0 failed, 6 interop tests ignored. |
