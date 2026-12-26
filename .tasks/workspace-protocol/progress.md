@@ -8,7 +8,7 @@ Integration branch: task/workspace-protocol/integration
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
 | 01 | workspace-conventions | - | 35f7aa7 | landed | check.sh and per-crate fmt, clippy, test green (0 tests, no code yet). |
-| 02 | json-parsing | 01 | - | planned | |
+| 02 | json-parsing | 01 | b9fd231 | landed | per-crate fmt, clippy, test green (23 + 3), doc clean. Public API: lcp_protocol::json. New deps: serde, serde_json, thiserror, proptest. |
 | 03 | canonical-form | 02 | - | planned | |
 | 04 | reading-engine-links | 03 | - | planned | |
 | 05 | status-reading | 04 | - | planned | |
@@ -20,7 +20,8 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
-None.
+- 02: the canonical-form gap is narrower than proposal D6 and plan E2 say: verification fails only when the signed strings hold both a short-escape control (U+0008, 9, A, C, D) and U+2028/9 or U+000B, E, F, 1A-1F. Record 0017 has the narrow statement; 03 documents that one.
+- 02: the timing test used 1 KB names and did not catch a per-element pointer; names are now about 16 KB. 03 uses the same size.
 
 ## Checks
 | Date | Commit | Result |
