@@ -66,7 +66,7 @@ Several licence rows are locked in ascending id order. Every write that changes 
 
 ## Publications
 
-Filled when built.
+`publication` holds `PublicationKind` (`Epub`, `Pdf`), `NewPublication` and `PublicationRecord`, and five methods of `Store`. `add_publication(new, &content_key, now)` checks the admin strings (`reference` and `media_type` up to 255 characters, `title` and `file_key` up to 2048), makes the id, a random UUID version 4, and writes the row; a reference another publication has is `PublicationReferenceTaken`. `publication(id)` and `publication_by_reference(reference)` read a record, `None` when there is none. `publication_content_key(id)` opens the Content Key, for the service only. `withdraw_publication(id, now)` locks the publication row (`SELECT … FOR UPDATE` on PostgreSQL, `BEGIN IMMEDIATE` on SQLite), the lock Issue takes, and sets `withdrawn_at` once: withdrawing again keeps the first time; an unknown id is `PublicationNotFound`. The Content Key is sealed under the current key-encryption key with AES-256-GCM, its associated data the bytes `lcp-store content-key v1`, a zero byte and the publication id, so a sealed key copied to another row does not open ([record 0022](../decisions/0022-storage-at-rest.md)). No record holds the Content Key, and the `Debug` of `NewPublication` and `PublicationRecord` shows neither the reference, the title nor the file key.
 
 ## Licences
 
