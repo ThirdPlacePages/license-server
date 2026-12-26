@@ -1,0 +1,37 @@
+{
+  "zz_extension": {
+    "signature": { "b": 2, "a": 1 },
+    "list": [{ "d": true, "c": null }]
+  },
+  "provider": "https://example.org",
+  "signature": {
+    "value": "c2ln",
+    "certificate": "Y2VydA==",
+    "algorithm": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
+  },
+  "id": "licence-1",
+  "issued": "2026-01-02T03:04:05Z",
+  "encryption": {
+    "user_key": {
+      "text_hint": "Hint",
+      "key_check": "Y2hlY2s=",
+      "algorithm": "http://www.w3.org/2001/04/xmlenc#sha256"
+    },
+    "profile": "http://readium.org/lcp/basic-profile",
+    "encryption_extension": "e",
+    "content_key": {
+      "encrypted_value": "a2V5",
+      "algorithm": "http://www.w3.org/2001/04/xmlenc#aes256-cbc"
+    }
+  },
+  "links": [
+    {
+      "rel": "publication",
+      "link_extension": { "z": 1, "a": 2 },
+      "href": "https://example.org/p"
+    },
+    { "rel": "hint", "href": "https://example.org/h" }
+  ],
+  "user": { "user_extension": "u", "id": "user-1" },
+  "rights": { "rights_extension": -5, "print": 1 }
+}

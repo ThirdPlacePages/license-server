@@ -1,0 +1,10 @@
+{
+  "links": [
+    {
+      "rel": "renew",
+      "href": "https://example.org/license/aaa-bbbb-ccc/renew{?end,id,name}",
+      "type": "application/vnd.readium.license.status.v1.0+json",
+      "templated": true
+    }
+  ]
+}

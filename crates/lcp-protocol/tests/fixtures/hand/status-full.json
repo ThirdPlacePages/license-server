@@ -1,0 +1,38 @@
+{
+  "id": "b0f4a1d2-5c1e-4a7e-9d3b-2f6c8e1a4b70",
+  "status": "active",
+  "message": "The license is active.",
+  "updated": {
+    "license": "2026-01-10T09:00:00Z",
+    "status": "2026-01-12T17:30:00Z"
+  },
+  "links": [
+    {
+      "rel": "license",
+      "href": "https://lsd.example.org/licenses/b0f4a1d2-5c1e-4a7e-9d3b-2f6c8e1a4b70",
+      "type": "application/vnd.readium.lcp.license.v1.0+json",
+      "title": "Licence",
+      "templated": false,
+      "profile": "http://readium.org/lcp/basic-profile"
+    },
+    {
+      "rel": "register",
+      "href": "https://lsd.example.org/licenses/b0f4a1d2-5c1e-4a7e-9d3b-2f6c8e1a4b70/register{?id,name}",
+      "type": "application/vnd.readium.license.status.v1.0+json",
+      "templated": true,
+      "title": "Register",
+      "profile": "http://readium.org/lcp/basic-profile"
+    }
+  ],
+  "potential_rights": {
+    "end": "2026-03-01T00:00:00Z"
+  },
+  "events": [
+    {
+      "type": "register",
+      "name": "Test reader",
+      "id": "device-0001",
+      "timestamp": "2026-01-12T17:30:00Z"
+    }
+  ]
+}

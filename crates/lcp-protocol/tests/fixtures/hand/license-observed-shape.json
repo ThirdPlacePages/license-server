@@ -1,0 +1,50 @@
+{
+  "provider": "https://example.org",
+  "id": "6f1c2a9e-3b7d-4c15-9a0e-8d2f4b6a1c33",
+  "issued": "2026-12-25T21:34:49.152494796Z",
+  "updated": "2026-12-25T21:37:41Z",
+  "encryption": {
+    "profile": "http://readium.org/lcp/basic-profile",
+    "content_key": {
+      "algorithm": "http://www.w3.org/2001/04/xmlenc#aes256-cbc",
+      "encrypted_value": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9gYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+fw=="
+    },
+    "user_key": {
+      "algorithm": "http://www.w3.org/2001/04/xmlenc#sha256",
+      "text_hint": "The passphrase you chose at the library",
+      "key_check": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp+goaKjpKWmp6ipqqusra6vsLGys7S1tre4ubq7vL2+vw=="
+    }
+  },
+  "links": [
+    {
+      "rel": "publication",
+      "href": "https://example.org/publications/2b9d7c41",
+      "type": "application/epub+zip",
+      "title": "A Sample Publication",
+      "length": 4821,
+      "hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "rel": "status",
+      "href": "https://example.org/status/6f1c2a9e-3b7d-4c15-9a0e-8d2f4b6a1c33",
+      "type": "application/vnd.readium.license.status.v1.0+json"
+    },
+    {
+      "rel": "hint",
+      "href": "https://example.org/hint/6f1c2a9e-3b7d-4c15-9a0e-8d2f4b6a1c33",
+      "type": "text/html"
+    }
+  ],
+  "user": {
+    "id": "user-0001",
+    "email": "wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v",
+    "name": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8=",
+    "encrypted": ["email", "name"]
+  },
+  "rights": {},
+  "signature": {
+    "certificate": "MDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6P",
+    "value": "YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eXw==",
+    "algorithm": "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "id": "3c1f9a52-7b0d-4e8a-a1f6-0d2c5b9e4f13",
+  "status": "active",
+  "message": "The license is in active state",
+  "updated": {
+    "license": "2026-12-01T10:15:30.123456789Z",
+    "status": "2026-12-03T08:00:05.987654321Z"
+  },
+  "links": [
+    {
+      "rel": "license",
+      "href": "https://lsd.example.org/licenses/3c1f9a52-7b0d-4e8a-a1f6-0d2c5b9e4f13",
+      "type": "application/vnd.readium.lcp.license.v1.0+json",
+      "templated": true
+    },
+    {
+      "rel": "register",
+      "href": "https://lsd.example.org/register/3c1f9a52-7b0d-4e8a-a1f6-0d2c5b9e4f13{?id,name}",
+      "type": "application/vnd.readium.license.status.v1.0+json",
+      "templated": true
+    },
+    {
+      "rel": "renew",
+      "href": "https://lsd.example.org/renew/3c1f9a52-7b0d-4e8a-a1f6-0d2c5b9e4f13{?end,id,name}",
+      "type": "application/vnd.readium.license.status.v1.0+json",
+      "templated": true
+    },
+    {
+      "rel": "return",
+      "href": "https://lsd.example.org/return/3c1f9a52-7b0d-4e8a-a1f6-0d2c5b9e4f13{?id,name}",
+      "type": "application/vnd.readium.license.status.v1.0+json",
+      "templated": true
+    }
+  ],
+  "potential_rights": {
+    "end": "2027-01-28T10:15:30Z"
+  },
+  "events": [
+    {
+      "timestamp": "2026-12-01T11:00:00Z",
+      "type": "register",
+      "device_name": "Test reader",
+      "device_id": "device-0001"
+    },
+    {
+      "timestamp": "2026-12-03T08:00:05Z",
+      "type": "renew",
+      "device_name": "Test reader",
+      "device_id": "device-0001"
+    }
+  ]
+}
