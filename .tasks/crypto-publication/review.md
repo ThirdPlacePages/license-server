@@ -25,15 +25,15 @@ Verdict: approve with minor suggestions.
 
 | # | Sev | Where (crates/lcp-crypto) | Finding | Outcome |
 |---|---|---|---|---|
-| C1 | Should | Cargo.toml (aes) | aes is built without `zeroize`: AES key schedules (Content and licence keys) stay in freed memory. | |
-| C2 | Should | src/seal.rs:127 | Associated data encoding is left to callers, with no domain separation or framing. | |
-| C3 | Should | src/resource.rs:233 | ResourceDecryptor is never tested with short or interrupted reads, the paths production uses. | |
-| C4 | Nit | src/value.rs:28 | `encrypted_value_len` can overflow. | |
-| C5 | Nit | src/resource.rs:134 | After a failed write the encryptor is unusable; undocumented. | |
-| C6 | Nit | src/profile.rs:41 | `legacy` and `experimental` can both be true; `spec()` is re-read after validation. | |
-| C7 | Nit | src/seal.rs:107 | Pointless copy in `from_slice`. | |
-| C8 | Nit | src/signing.rs:115 | Certificate parsed twice; a catch-all error mapping. | |
-| C9 | Nit | padding.rs, resource.rs, value.rs | Comments on private items and in tests. | |
+| C1 | Should | Cargo.toml (aes) | aes is built without `zeroize`: AES key schedules (Content and licence keys) stay in freed memory. | fixed in b477ab0 |
+| C2 | Should | src/seal.rs:127 | Associated data encoding is left to callers, with no domain separation or framing. | rejected: lcp-store record 0022 (Phase 4) labels and versions the associated data; its ids are fixed-length UUIDs |
+| C3 | Should | src/resource.rs:233 | ResourceDecryptor is never tested with short or interrupted reads, the paths production uses. | fixed in b477ab0 |
+| C4 | Nit | src/value.rs:28 | `encrypted_value_len` can overflow. | fixed in b477ab0 |
+| C5 | Nit | src/resource.rs:134 | After a failed write the encryptor is unusable; undocumented. | fixed in b477ab0 |
+| C6 | Nit | src/profile.rs:41 | `legacy` and `experimental` can both be true; `spec()` is re-read after validation. | fixed in b477ab0 (the stored spec; the two booleans stay, register rejects both true) |
+| C7 | Nit | src/seal.rs:107 | Pointless copy in `from_slice`. | fixed in b477ab0 |
+| C8 | Nit | src/signing.rs:115 | Certificate parsed twice; a catch-all error mapping. | fixed in b477ab0 |
+| C9 | Nit | padding.rs, resource.rs, value.rs | Comments on private items and in tests. | fixed in b477ab0 |
 
 ## 04-publication-crate, 06-xml-paths-pipeline
 

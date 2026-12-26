@@ -7,15 +7,15 @@ Integration branch: task/crypto-publication/integration
 ## Sections
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
-| 01 | crypto-values | - | 4347423 | landed | per-crate fmt, clippy, test green (NIST, OpenSSL vectors). Public API: lcp-crypto. New deps: aes, cbc, sha2, zeroize, getrandom, aws-lc-rs. |
+| 01 | crypto-values | - | 4347423 | reviewed | per-crate fmt, clippy, test green (NIST, OpenSSL vectors). Public API: lcp-crypto. New deps: aes, cbc, sha2, zeroize, getrandom, aws-lc-rs. |
 | 02 | test-support | 01 | 361a1b7 | landed | per-crate fmt, clippy, test green (5); workspace check green after the pick. New test-only deps. |
-| 03 | crypto-resources-profiles | 01 | 2c36c00 | landed | per-crate fmt, clippy, test green. Public API: resource, profile, license_values. |
+| 03 | crypto-resources-profiles | 01 | 2c36c00 | reviewed | per-crate fmt, clippy, test green. Public API: resource, profile, license_values. |
 | 04 | publication-crate | 02, 03 | - | planned | writes record 0018 |
 | 05 | zip-reader | 04 | c2cdd80 | landed | per-crate fmt, clippy, test green (23); workspace check green after the pick. Raw checks run before zip (deviation from the plan's order). |
 | 06 | xml-paths-pipeline | 05 | ad306ad | landed | per-crate fmt, clippy, test green (43). Signature change for 07, 10, 11 (see Decisions). |
 | 07 | pdf-package | 06 | de8efd2 | landed | per-crate fmt, clippy, test green; crate tests green after the pick. |
 | 08 | epub-structure | 06 | 6fce1c2 | landed | per-crate fmt, clippy, epub tests green (15). Record 0013 amended (Adobe fonts). |
-| 09 | crypto-signing | 02, 07 | 4a2227f | landed | per-crate fmt, clippy, test green. Public API: signing. Ran ahead of 07 (only Cargo.toml was shared). Added the lcp-test-support workspace row. |
+| 09 | crypto-signing | 02, 07 | 4a2227f | reviewed | per-crate fmt, clippy, test green. Public API: signing. Ran ahead of 07 (only Cargo.toml was shared). Added the lcp-test-support workspace row. |
 | 10 | epub-protect | 07, 08 | 210647d | landed | per-crate fmt, clippy, tests green. Refuses case variants of the names it writes. |
 | 11 | epub-decrypt-inspect | 10 | 5c459f5 | landed | per-crate fmt, clippy, tests green. |
 | 12 | interop-detection | 07, 09, 11 | 983304b | landed | 87 + 38 tests green; interop run PASS both ways (lcpencrypt 2.1.0, OpenSSL 3.5.10). |
