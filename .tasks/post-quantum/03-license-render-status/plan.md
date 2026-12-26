@@ -27,6 +27,7 @@ Owns:
 - `crates/lcp-license/src/status_document.rs`: modify
 - `crates/lcp-license/tests/hybrid_render.rs`: create
 - `crates/lcp-license/tests/status_profiles.rs`: create
+- `crates/lcp-license/tests/render_default_build.rs`: create (`#![cfg(not(feature = "experimental-pq"))]`)
 - `docs/crates/lcp-license.md`: modify, `## Rendering` and `## Status Document` only
 
 Must not touch:
@@ -38,7 +39,7 @@ Must not touch:
 
 1. Read record 0028, `crates/lcp-license/src/{record,issue,render,status_document,lifecycle}.rs`, `tests/common/mod.rs`, `tests/lifecycle_common/mod.rs`, `tests/status_document.rs`, `crates/lcp-crypto/src/{hybrid,profile,ml_dsa}.rs`, `crates/lcp-protocol/src/link.rs` (`NewLink::profile`), `docs/crates/lcp-license.md`.
 2. `src/render.rs`:
-   - Under the feature, at the top of `render_license`: `profile == EXPERIMENTAL_HYBRID_PROFILE_URI` → `Err(RenderError::NeedsMlDsaKey)` (new variant `#[cfg(feature = "experimental-pq")]`, message "the experimental profile is signed only by render_hybrid_license"). The rest of `render_license` is unchanged.
+   - In every build (no feature), at the top of `render_license`: `profile == EXPERIMENTAL_HYBRID_PROFILE_URI` → `Err(RenderError::NeedsMlDsaKey)` (new variant, no `cfg`; message "the experimental profile is never signed with RSA alone"), so no build can write an RSA-only licence of the profile (record 0028). The rest of `render_license` is unchanged.
    - `#[cfg(feature = "experimental-pq")] pub fn render_hybrid_license(record: &LicenseRecord, credentials: &[SigningCredential], ml_dsa: &MlDsaSigningKey) -> Result<RenderedLicense, RenderError>`: `choose_credential` as `render_license`; `record.unsigned(EXPERIMENTAL_HYBRID_PROFILE_URI)?` (a record without that material is `RenderError::Record`); canonical bytes of `CanonicalForm::Specification`; `lcp_crypto::hybrid::sign_hybrid(credential, ml_dsa, &canonical)?`; `NewSignature { algorithm: HYBRID_SIGNATURE_URI, certificate: credential.certificate_der(), value }`; `RenderedLicense` as `render_license` fills it. Share the common steps with `render_license` through a private function taking the profile and a signing closure rather than copying them. Rustdoc: record 0028; the bytes differ at each call (hedged ML-DSA) while everything but `signature.value` is the same.
 3. `src/status_document.rs` (no feature):
    - `pub fn profile_query(profile: &str) -> String`: `profile=<URI>`, the query of a further profile's licence URL (rustdoc: the reader route compares the raw query to it, plan E5 and record 0028).
@@ -54,6 +55,7 @@ New:
   - `further_profile_listed_second`: with the second URI, links are `license` (with the default `profile`, href `/licenses/<id>`), `license` (profile the second URI, href `/licenses/<id>?profile=https://profile.example/second`, the License Document type), then `register`, `renew`, `return` as before; valid against `status.schema.json`.
   - `no_link_without_material`: a record issued with `BasicProfile` alone and `further_profiles` naming the second URI → one `license` link (with its `profile`), no second link.
   - `unsafe_profile_uri_refused`: a further URI with a space, `&`, `#`, `%` or `?` → `ProfileNotQuerySafe`.
+- `crates/lcp-license/tests/render_default_build.rs` (no feature): a record whose material names the experimental profile URI (built by hand from an issued basic record, its material copied with `profile` changed) → `render_license(.., EXPERIMENTAL_HYBRID_PROFILE_URI, ..)` is `NeedsMlDsaKey`.
 - `crates/lcp-license/tests/hybrid_render.rs`, `#![cfg(feature = "experimental-pq")]`, issuing with `Profiles` holding `BasicProfile` and `HybridProfile`:
   - `renders_a_hybrid_licence` (AC2): valid against `license.schema.json`; `encryption.profile` is the experimental URI; `signature.algorithm` is `HYBRID_SIGNATURE_URI`; the Base64-decoded value splits by hand into 3309 bytes that verify with the key's `MlDsaPublicKey` over the canonical form computed by the independent canonicaliser of `tests/common/mod.rs`, and the rest that verifies with `aws-lc-rs` RSA and the certificate's key read by `x509-cert` (as the existing render tests do).
   - `legacy_bytes_unchanged` (AC1): `render_license(&record, BASIC_PROFILE_URI, ..)` of a record issued with both profiles, and of the same record with the hybrid material removed from `materials`, are identical bytes (the hybrid material changes nothing of the legacy licence).
