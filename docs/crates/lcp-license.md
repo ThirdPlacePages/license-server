@@ -96,4 +96,4 @@ Among several credentials that meet a step, the first in the caller's order is t
 
 ## Verification
 
-Filled when built.
+`verify::verify_license` checks a licence from any server against the caller's roots, CRLs and User Key and reports each check apart; [Verifying licences](lcp-license-verification.md) describes the checks, their results and what makes a licence valid.
