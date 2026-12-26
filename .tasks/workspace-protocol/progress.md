@@ -10,7 +10,7 @@ Integration branch: task/workspace-protocol/integration
 | 01 | workspace-conventions | - | 35f7aa7 | landed | check.sh and per-crate fmt, clippy, test green (0 tests, no code yet). |
 | 02 | json-parsing | 01 | b9fd231 | landed | per-crate fmt, clippy, test green (23 + 3), doc clean. Public API: lcp_protocol::json. New deps: serde, serde_json, thiserror, proptest. |
 | 03 | canonical-form | 02 | 809256d | landed | per-crate fmt, clippy, test green (18 + 4 + 23 + 3). Public API: lcp_protocol::canonical, Value::to_json_bytes. |
-| 04 | reading-engine-links | 03 | - | planned | |
+| 04 | reading-engine-links | 03 | 99480dc | landed | per-crate fmt, clippy, test green (33 unit + earlier). Public API: violation, link::Link. New deps: time, base64, hex, iri-string. |
 | 05 | status-reading | 04 | - | planned | |
 | 06 | license-reading | 05 | - | planned | |
 | 07 | license-building | 06 | - | planned | |
