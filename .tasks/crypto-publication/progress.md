@@ -16,7 +16,7 @@ Integration branch: task/crypto-publication/integration
 | 07 | pdf-package | 06 | de8efd2 | landed | per-crate fmt, clippy, test green; crate tests green after the pick. |
 | 08 | epub-structure | 06 | 6fce1c2 | landed | per-crate fmt, clippy, epub tests green (15). Record 0013 amended (Adobe fonts). |
 | 09 | crypto-signing | 02, 07 | 4a2227f | landed | per-crate fmt, clippy, test green. Public API: signing. Ran ahead of 07 (only Cargo.toml was shared). Added the lcp-test-support workspace row. |
-| 10 | epub-protect | 07, 08 | - | planned | |
+| 10 | epub-protect | 07, 08 | 210647d | landed | per-crate fmt, clippy, tests green. Refuses case variants of the names it writes. |
 | 11 | epub-decrypt-inspect | 10 | - | planned | |
 | 12 | interop-detection | 07, 09, 11 | - | planned | runs Docker |
 
@@ -24,6 +24,7 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
+- 10, for Review: protect can write output our readers refuse under the same limits (max_entries plus the added encryption.xml, an entry or output over the size limits, a stored entry compressing past 200:1, very long names past max_document_bytes).
 - 07: decrypt refuses a PDF link with encrypted.compression other than none (UnsupportedEncryption) instead of writing deflated bytes.
 - 07, for Review: protect can write a package our readers refuse under the same limits (PDF within 32 bytes of max_entry_bytes, huge title past max_document_bytes); max_xml_depth rustdoc does not say manifest.json is capped at 100.
 - 08, for Review: a second manifest element in a package document is ignored, so what only it lists ships clear and is counted as unlisted.
