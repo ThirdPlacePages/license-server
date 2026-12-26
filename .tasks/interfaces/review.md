@@ -82,14 +82,14 @@ Verdict: request changes.
 
 Verdict: approve with minor suggestions. All live.
 
-1. Should fix (10). `.agents/scripts/interop-server.sh:100`: a failing step exits with the command's status (101, 125), not the promised 1.
-2. Should fix (10). `interop-server.sh:109`: a failed image build exits 2, "not run".
-3. Should fix (10). `interop/server_report.py:81`: an unmatched `info` line of `lcpchecker` is dropped; report it as `INFO`.
-4. Nit (10). `interop-server.sh:203`: the log check leaves out the User Key and the passphrase.
-5. Nit (10). `interop-server.sh:204`: `python3` is used on the host and not listed.
-6. Nit (10). `interop-server.sh:118`: the build container sees the repository's `.dev/`.
-7. Should fix (11). `.agents/scripts/dev-setup.sh:46`: `--down` removes the PostgreSQL container of another checkout.
-8. Nit (11). `dev-setup.sh:125`: a checkout path with special characters breaks the SQLite URL.
+1. Should fix (10). `.agents/scripts/interop-server.sh:100`: a failing step exits with the command's status (101, 125), not the promised 1. Fixed in 92624b1.
+2. Should fix (10). `interop-server.sh:109`: a failed image build exits 2, "not run". Fixed in 92624b1.
+3. Should fix (10). `interop/server_report.py:81`: an unmatched `info` line of `lcpchecker` is dropped; report it as `INFO`. Fixed in 92624b1.
+4. Nit (10). `interop-server.sh:203`: the log check leaves out the User Key and the passphrase. Fixed in 92624b1.
+5. Nit (10). `interop-server.sh:204`: `python3` is used on the host and not listed. Fixed in 92624b1.
+6. Nit (10). `interop-server.sh:118`: the build container sees the repository's `.dev/`. Fixed in 92624b1.
+7. Should fix (11). `.agents/scripts/dev-setup.sh:46`: `--down` removes the PostgreSQL container of another checkout. Fixed in 92624b1.
+8. Nit (11). `dev-setup.sh:125`: a checkout path with special characters breaks the SQLite URL. Fixed in 92624b1.
 9. Nit (11). `docs/crates/lcp-api.md`: states the ignored renew body as designed; goes with the fix of 09.1.
 
 ## 03-cli-offline
