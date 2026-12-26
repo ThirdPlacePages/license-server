@@ -62,24 +62,33 @@ Tests that touch storage run on real database engines: SQLite files and PostgreS
 - A test of concurrency forces the overlap rather than hoping for it: it holds the lock past the store (the row with `SELECT … FOR UPDATE` on PostgreSQL, the write lock with `BEGIN IMMEDIATE` on SQLite), spawns the tasks, and on PostgreSQL releases the lock only once `pg_stat_activity` shows every task waiting on a lock (`crates/lcp-store/tests/concurrency.rs`).
 - Testcontainers' watchdog is off, so a run interrupted before its containers drop leaves them behind. Remove them with `docker ps -aq --filter name=tpp-lcp-test- | xargs docker rm -f`, only when that list is not empty.
 
+## Service, API and CLI tests
+
+The tests of `lcp-service`, `lcp-api` and `lcp-cli` that touch storage are written once, as `async fn name(engine: Engine)`, and listed in the file's `common::on_both_engines!(name, …)`, written like the store's: it makes `sqlite::name` and `postgres::name`.
+
+- In `crates/lcp-service/tests/common/mod.rs`, `TestService::new(engine)` is a service on a migrated database (a SQLite file in a fresh temporary directory, or a PostgreSQL container of its own), with a storage directory `files/` in the same directory, a random key-encryption key, a fresh test chain whose provider certificate is the one active credential, the basic profile, and settings with base `https://lcp.example.org`, provider `https://provider.example`, `allow_test_profile` on and the defaults of the rest. `with_settings(engine, edit)` changes the settings first. `TestSetup` is the same before the service is opened, unmigrated, for the start-up tests.
+- Without Docker, `cargo test -p lcp-service -- --skip postgres` runs every test but the PostgreSQL half, and `sqlite::` runs only the SQLite half of the shared tests.
+
 ## Interoperability
 
-Two scripts check our code against implementations that are not ours, in containers; what they check and their results are in [interoperability](implementation/interoperability.md). Neither is part of `cargo test` or the workspace checks.
+Three scripts check our code against implementations that are not ours, in containers; what they check and their results are in [interoperability](implementation/interoperability.md). None is part of `cargo test` or the workspace checks.
 
 | Script | Checks | Run it after a change to |
 |---|---|---|
 | `.agents/scripts/interop-lcpencrypt.sh` | our publications and signatures against OpenSSL and EDRLab's `lcpencrypt` | encryption, signing, or the reading or writing of publications |
 | `.agents/scripts/interop-licensing.sh` | our licences against OpenSSL and EDRLab's `lcpchecker`, and our verifier against licences EDRLab's `lcpserver` signs ([Licences](implementation/interoperability.md#licences)) | issuing, rendering or verifying licences, certificate checks or the canonical form |
+| `.agents/scripts/interop-server.sh` | our running server, its licences, Status Documents and interactions, against EDRLab's `lcpchecker` at level 4 ([Server](implementation/interoperability.md#server)) | the reader routes, the admin licence and publication routes, the Status Document or the lifecycle |
 
 They need:
 
-- Docker, with access to the network for the first build of the runtime image and, on each run, to build the Go tools (Go modules stay in the volume `tpp-interop-gomod`);
+- Docker, with access to the network for the first build of the runtime image and, on each run, to build the Go tools (Go modules stay in the volume `tpp-interop-gomod`); the server script also builds our binaries in a Rust container, with the toolchain, the crates and the target directory in the volumes `tpp-interop-srv-cargo` and `tpp-interop-srv-target`;
 - `cargo`;
+- for the server script, `python3` on the host;
 - a clone of [edrlab/lcp-server](https://github.com/edrlab/lcp-server) at tag `v2.1.0`, outside the repository ([record 0016](decisions/0016-clean-room-and-test-material.md)), at `$LCP_SERVER_SRC` or `../tpp_drm_refs/lcp-server` beside the main checkout. Without it or without Docker a script says "not run" and its checks are reported as such.
 
-Their containers, network and image are named `tpp-interop-*`; they publish no port, and only one run of each at a time is possible.
+Their containers, networks, volumes and image are named `tpp-interop-*`; they publish no port, and only one run of each at a time is possible. The server script's network is internal, with no route out.
 
-The tests they drive are `#[ignore]`d, since they need the directory `LCP_INTEROP_DIR` names, which the script makes and removes: `cargo test` skips them, and `cargo test -- --ignored` without that directory fails them. For licences they are `write_licences` and `verify_observed_licences` in `crates/lcp-license/tests/interop.rs`. Nothing a script or a Go tool writes is committed, except the row `--record` adds.
+The tests they drive are `#[ignore]`d, since they need the directory `LCP_INTEROP_DIR` names, which the script makes and removes: `cargo test` skips them, and `cargo test -- --ignored` without that directory fails them. For licences they are `write_licences` and `verify_observed_licences` in `crates/lcp-license/tests/interop.rs`; for the server, `write_server_material` in `crates/lcp-api/tests/interop.rs`, which writes the throwaway keys, admin token and configuration the server runs with. Nothing a script or a Go tool writes is committed, except the row `--record` adds.
 
 ## Known flaky tests
 

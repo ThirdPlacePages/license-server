@@ -20,6 +20,7 @@
 pub mod admin;
 mod engine;
 pub mod error;
+pub mod files;
 pub mod keys;
 pub mod license;
 pub mod options;

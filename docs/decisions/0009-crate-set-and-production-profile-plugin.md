@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-25
+- Amended: 2026-12-26 by [record 0024](0024-service-configuration.md) (the configuration loader is in `lcp-service`)
 
 ## Context
 

@@ -1,0 +1,2176 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "LCP server admin API",
+    "description": "The operator's API of the LCP server: publications, licences and users. Every operation needs a bearer token. Problems are RFC 9457 Problem Details whose types are under https://lcp-server.invalid/problems/.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "1"
+  },
+  "paths": {
+    "/admin/v1/licenses": {
+      "get": {
+        "tags": [
+          "licences"
+        ],
+        "summary": "A page of licences in ascending id order, filtered by user, publication\nand status; or, with `reference`, the page of the licence that has it.",
+        "operationId": "list_licenses",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "query",
+            "description": "The operator's reference: the page holds the licence that has it, if\nany. Not with any other parameter.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "user",
+            "in": "query",
+            "description": "The licences of this `user.id`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "publication",
+            "in": "query",
+            "description": "The licences of this publication.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "The licences with this status now.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StatusJson"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The id the page starts after.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most licences of the page, 1 to 500; 100 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 500,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of licences.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicensePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed query, or a value refused.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "licences"
+        ],
+        "summary": "Issues a licence and answers its License Document.",
+        "operationId": "issue_license",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueLicenseJson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "A repeat of `reference` with the same publication and `user.id`: the existing licence's License Document (LCP §3). Every other member of the request is ignored.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the licence."
+              }
+            },
+            "content": {
+              "application/vnd.readium.lcp.license.v1.0+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The licence was issued: its License Document (LCP §3), signed now.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the licence."
+              }
+            },
+            "content": {
+              "application/vnd.readium.lcp.license.v1.0+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body, a value refused, or a query parameter, which the route does not take.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No publication has the id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The publication is withdrawn, or the reference belongs to another licence.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or signing is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/v1/licenses/{id}": {
+      "get": {
+        "tags": [
+          "licences"
+        ],
+        "summary": "The licence with this id.",
+        "operationId": "get_license",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The licence id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The licence.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenseJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter, which the route does not take.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No licence has this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/v1/licenses/{id}/cancel": {
+      "post": {
+        "tags": [
+          "licences"
+        ],
+        "summary": "Cancels a licence no device has registered: `ready` becomes `cancelled`.",
+        "operationId": "cancel_license",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The licence id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The licence, cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenseJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter or a body, which the route does not take.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No licence has this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The licence is not ready.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/v1/licenses/{id}/document": {
+      "get": {
+        "tags": [
+          "licences"
+        ],
+        "summary": "The licence's License Document, signed now.",
+        "operationId": "license_document",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The licence id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The License Document (LCP §3), signed now.",
+            "content": {
+              "application/vnd.readium.lcp.license.v1.0+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter, which the route does not take.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No licence has this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or signing is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/v1/licenses/{id}/renew": {
+      "post": {
+        "tags": [
+          "licences"
+        ],
+        "summary": "Renews a loan: to `end`, or by its period without one. With\n`beyond_maximum` the end may pass the loan's maximum, which rises to it.",
+        "operationId": "renew_license",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The licence id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional: with an empty body, or `null`, the loan's period is added. A non-empty body is read as JSON when it has no `Content-Type`, and refused when its `Content-Type` is neither `application/json` nor a `+json` type.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RenewJson"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The licence, renewed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenseJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed body, a body that is not JSON, an `end` refused, or a query parameter, which the route does not take.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No licence has this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The licence refuses a renewal; the detail names the LSD failure type.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/v1/licenses/{id}/return": {
+      "post": {
+        "tags": [
+          "licences"
+        ],
+        "summary": "Returns a loan: `active` becomes `returned`, `ready` becomes `cancelled`.",
+        "operationId": "return_license",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The licence id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The licence, returned.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenseJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter or a body, which the route does not take.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No licence has this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The licence refuses a return; the detail names the LSD failure type.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/v1/licenses/{id}/revoke": {
+      "post": {
+        "tags": [
+          "licences"
+        ],
+        "summary": "Revokes a licence: `active` becomes `revoked`, `ready` becomes\n`cancelled`; revoking again changes nothing.",
+        "operationId": "revoke_license",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The licence id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The licence, revoked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenseJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter or a body, which the route does not take.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No licence has this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The licence is expired, returned or cancelled.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/v1/licenses/{id}/status": {
+      "get": {
+        "tags": [
+          "licences"
+        ],
+        "summary": "The licence's Status Document as a reading app gets it, and its stored\ndevices.",
+        "operationId": "license_status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The licence id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Status Document and the devices.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStatusJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter, which the route does not take.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No licence has this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/v1/publications": {
+      "get": {
+        "tags": [
+          "publications"
+        ],
+        "summary": "A page of publications in ascending id order, or, with `reference`, the\npage of the publication that has it.",
+        "operationId": "list_publications",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "query",
+            "description": "The operator's reference: the page holds the publication that has it,\nif any. Not with `after` or `limit`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The id the page starts after.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most publications of the page, 1 to 500; 100 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 500,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of publications.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed query, or a value refused.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "publications"
+        ],
+        "summary": "Adds a publication: the body is the EPUB or PDF, its format detected from\nits first bytes, whatever the `Content-Type`.",
+        "operationId": "add_publication",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "query",
+            "description": "The operator's reference, unique among publications.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "title",
+            "in": "query",
+            "description": "The title of a PDF; an EPUB's own title comes first.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "query",
+            "description": "The name of the uploaded file, the last source of a PDF's title.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The EPUB or PDF file. Its format is detected from its first bytes.",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The publication was protected and stored.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the publication."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed query, a value refused, or a body that sent nothing for the request timeout.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another publication has the reference; looked up before the body is read, and again once it is stored.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The publication is larger than the limit.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not an EPUB or a PDF, hostile, over another limit or unreadable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or the files are not available, or no permit to process a publication was obtained within the request timeout.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/v1/publications/{id}": {
+      "get": {
+        "tags": [
+          "publications"
+        ],
+        "summary": "The publication with this id.",
+        "operationId": "get_publication",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The publication id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The publication.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter, which the route does not take.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No publication has this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/v1/publications/{id}/withdraw": {
+      "post": {
+        "tags": [
+          "publications"
+        ],
+        "summary": "Withdraws a publication: it issues no new licence; its licences and file\nstay served. Withdrawing again changes nothing.",
+        "operationId": "withdraw_publication",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The publication id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The publication, withdrawn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter or a body, which the route does not take.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No publication has this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/v1/users/{id}/erase": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Erases a user's data from every licence of the user, ended or running:\ndevices and events are deleted, `user.id`, `user.name` and `user.email`\ncleared (record 0023). The licences still open with the passphrase.",
+        "operationId": "erase_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The user's `user.id`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What was erased.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErasureJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is empty, too long or holds a control character; or a query parameter or a body, which the route does not take.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than 64 KiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AdminStatusJson": {
+        "type": "object",
+        "description": "The Status Document as a reading app gets it, and the stored devices.",
+        "required": [
+          "status_document",
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceJson"
+            },
+            "description": "The registered devices, by first registration."
+          },
+          "status_document": {
+            "type": "object",
+            "description": "The Status Document (LSD §2)."
+          }
+        }
+      },
+      "DeviceJson": {
+        "type": "object",
+        "description": "A registered device.",
+        "required": [
+          "id",
+          "name",
+          "first_registered"
+        ],
+        "properties": {
+          "first_registered": {
+            "type": "string",
+            "description": "When it first registered, in RFC 3339."
+          },
+          "id": {
+            "type": "string",
+            "description": "The id the device gave."
+          },
+          "name": {
+            "type": "string",
+            "description": "The name the device gave."
+          }
+        }
+      },
+      "EncryptionJson": {
+        "type": "object",
+        "description": "What protecting a publication produced.",
+        "required": [
+          "encrypted_resources",
+          "clear_resources",
+          "unlisted_clear_resources"
+        ],
+        "properties": {
+          "clear_resources": {
+            "type": "integer",
+            "description": "The files copied in clear.",
+            "minimum": 0
+          },
+          "encrypted_resources": {
+            "type": "integer",
+            "description": "The resources encrypted.",
+            "minimum": 0
+          },
+          "number_of_pages": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The number of pages of a PDF.",
+            "minimum": 0
+          },
+          "unlisted_clear_resources": {
+            "type": "integer",
+            "description": "The clear files that are clear only because no manifest lists them.",
+            "minimum": 0
+          }
+        }
+      },
+      "ErasureJson": {
+        "type": "object",
+        "description": "What the erasure of a user's data removed (record 0023).",
+        "required": [
+          "licences",
+          "devices",
+          "events",
+          "wal_pending"
+        ],
+        "properties": {
+          "devices": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Device rows deleted.",
+            "minimum": 0
+          },
+          "events": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Event rows deleted.",
+            "minimum": 0
+          },
+          "licences": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Licences that lost their `user.id`, `user.name` and `user.email`.",
+            "minimum": 0
+          },
+          "wal_pending": {
+            "type": "boolean",
+            "description": "Whether the deleted values may remain in the SQLite WAL file until\nits next checkpoint."
+          }
+        }
+      },
+      "FieldError": {
+        "type": "object",
+        "description": "A refused field of a `validation` problem.",
+        "required": [
+          "field",
+          "reason"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "The field, as the request names it."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it was refused."
+          }
+        }
+      },
+      "IssueLicenseJson": {
+        "type": "object",
+        "description": "A licence to issue.",
+        "required": [
+          "publication_id",
+          "kind",
+          "user_key",
+          "text_hint",
+          "hint_url",
+          "user"
+        ],
+        "properties": {
+          "hint_url": {
+            "type": "string",
+            "description": "The URL of the hint page; `{license_id}` is expanded."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/KindJson",
+            "description": "`purchase` or `loan`."
+          },
+          "publication_id": {
+            "type": "string",
+            "description": "The id of a stored publication that is not withdrawn."
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The operator's reference: a repeated Issue with it, the same\npublication and the same `user.id` gives the same licence, and every\nother member of the repeated request is ignored."
+          },
+          "renewal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RenewalJson",
+                "description": "The limits of renewals: required for a loan, refused for a purchase."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rights": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RightsJson",
+                "description": "The rights; a loan needs `end`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text_hint": {
+            "type": "string",
+            "description": "The hint shown to the user for the passphrase."
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserJson",
+            "description": "The user."
+          },
+          "user_key": {
+            "type": "string",
+            "description": "The User Key: 32 bytes as 64 hexadecimal digits or padded Base64."
+          }
+        },
+        "additionalProperties": false
+      },
+      "KindJson": {
+        "type": "string",
+        "description": "Whether a licence is a sale or a loan.",
+        "enum": [
+          "purchase",
+          "loan"
+        ]
+      },
+      "LicenseJson": {
+        "type": "object",
+        "description": "A stored licence.",
+        "required": [
+          "id",
+          "publication_id",
+          "kind",
+          "status",
+          "issued",
+          "status_updated",
+          "rights",
+          "user",
+          "version"
+        ],
+        "properties": {
+          "certificate_sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The SHA-256 of the certificate that last signed it, in lower-case hex;\nnot in list items."
+          },
+          "devices": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The number of registered devices; not in list items.",
+            "minimum": 0
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it left `ready` and `active`."
+          },
+          "id": {
+            "type": "string",
+            "description": "The licence id, a random UUID."
+          },
+          "issued": {
+            "type": "string",
+            "description": "When it was issued, in RFC 3339."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/KindJson",
+            "description": "`purchase` or `loan`."
+          },
+          "publication_id": {
+            "type": "string",
+            "description": "The id of its publication."
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The operator's reference."
+          },
+          "renewal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LicenseRenewalJson",
+                "description": "The limits of a loan's renewals."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rights": {
+            "$ref": "#/components/schemas/RightsJson",
+            "description": "Its rights."
+          },
+          "status": {
+            "$ref": "#/components/schemas/StatusJson",
+            "description": "Its status now."
+          },
+          "status_updated": {
+            "type": "string",
+            "description": "When its status last changed, `updated.status` of LSD §2.4."
+          },
+          "updated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it last changed, in RFC 3339."
+          },
+          "user": {
+            "$ref": "#/components/schemas/LicenseUserJson",
+            "description": "Its user."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The record's version, which every change raises.",
+            "minimum": 0
+          }
+        }
+      },
+      "LicensePage": {
+        "type": "object",
+        "description": "A page of licences.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LicenseJson"
+            },
+            "description": "The licences, in ascending id order, without `devices` and\n`certificate_sha256`."
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `after` of the next page: the last id, when the page is full."
+          }
+        }
+      },
+      "LicenseRenewalJson": {
+        "type": "object",
+        "description": "The limits of a stored loan's renewals.",
+        "required": [
+          "max_end",
+          "period_days"
+        ],
+        "properties": {
+          "max_end": {
+            "type": "string",
+            "description": "The latest end a renewal may reach, in RFC 3339."
+          },
+          "period_days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What a renewal without an end adds, in whole days."
+          }
+        }
+      },
+      "LicenseUserJson": {
+        "type": "object",
+        "description": "The user of a stored licence: `name` and `email` appear only when in\nclear, and `encrypted` lists those the licence carries encrypted.",
+        "required": [
+          "encrypted"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The e-mail address, when in clear."
+          },
+          "encrypted": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserFieldName"
+            },
+            "description": "The fields the licence carries encrypted."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The operator's id of the user; erasure clears it."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name, when in clear."
+          }
+        }
+      },
+      "ProblemJson": {
+        "type": "object",
+        "description": "A Problem Details answer of the admin API (RFC 9457 §3.1).",
+        "required": [
+          "type",
+          "title",
+          "status"
+        ],
+        "properties": {
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What went wrong, in fixed text that names a field, a reason or a limit\nand never a value of the request."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            },
+            "description": "The fields refused, for a `validation` problem."
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The HTTP status.",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string",
+            "description": "A fixed sentence for the type."
+          },
+          "type": {
+            "type": "string",
+            "description": "The problem type, under `https://lcp-server.invalid/problems/`."
+          }
+        }
+      },
+      "PublicationJson": {
+        "type": "object",
+        "description": "A stored publication.",
+        "required": [
+          "id",
+          "kind",
+          "media_type",
+          "size",
+          "sha256",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "description": "When it was added, in RFC 3339."
+          },
+          "encryption": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EncryptionJson",
+                "description": "What protecting it produced; only in the answer to an upload."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "The publication id, a random UUID."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`epub` or `pdf`, detected from the bytes.",
+            "example": "epub"
+          },
+          "media_type": {
+            "type": "string",
+            "description": "The media type of the protected file."
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The operator's reference."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the protected file, in lower-case hex."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The size of the protected file, in bytes.",
+            "minimum": 0
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The title."
+          },
+          "withdrawn_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was withdrawn, in RFC 3339."
+          }
+        }
+      },
+      "PublicationPage": {
+        "type": "object",
+        "description": "A page of publications.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicationJson"
+            },
+            "description": "The publications, in ascending id order."
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `after` of the next page: the last id, when the page is full."
+          }
+        }
+      },
+      "RenewJson": {
+        "type": "object",
+        "description": "An operator's renewal.",
+        "properties": {
+          "beyond_maximum": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the new end may pass the loan's maximum, which then rises."
+          },
+          "end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The new end, in RFC 3339; without it the loan's period is added."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RenewalJson": {
+        "type": "object",
+        "description": "The limits of a loan's renewals.",
+        "required": [
+          "max_end",
+          "period_days"
+        ],
+        "properties": {
+          "max_end": {
+            "type": "string",
+            "description": "The latest end a renewal may reach, in RFC 3339."
+          },
+          "period_days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "What a renewal without an end adds, in days, 1 to 36 500.",
+            "maximum": 36500,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "RightsJson": {
+        "type": "object",
+        "description": "The rights of a licence (LCP §3.6); an absent right is unconstrained.",
+        "properties": {
+          "copy": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The most characters that can be copied.",
+            "minimum": 0
+          },
+          "end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the licence ends, in RFC 3339."
+          },
+          "print": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The most pages that can be printed.",
+            "minimum": 0
+          },
+          "start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the licence begins, in RFC 3339."
+          }
+        },
+        "additionalProperties": false
+      },
+      "StatusJson": {
+        "type": "string",
+        "description": "The status of a licence now, one of the six of LSD §2.3; `expired` is\nderived from the end of its rights.",
+        "enum": [
+          "ready",
+          "active",
+          "revoked",
+          "returned",
+          "cancelled",
+          "expired"
+        ]
+      },
+      "UserFieldName": {
+        "type": "string",
+        "description": "A user field that the licence may carry in clear.",
+        "enum": [
+          "name",
+          "email"
+        ]
+      },
+      "UserJson": {
+        "type": "object",
+        "description": "The user of a licence to issue. `name` and `email` are encrypted unless\n`clear` lists them.",
+        "properties": {
+          "clear": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserFieldName"
+            },
+            "description": "The fields to leave in clear."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The e-mail address."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The operator's opaque id of the user, always in clear."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "publications",
+      "description": "Protected publications."
+    },
+    {
+      "name": "licences",
+      "description": "Licences and their status."
+    },
+    {
+      "name": "users",
+      "description": "A user's data."
+    }
+  ]
+}

@@ -12,19 +12,27 @@ publish = false
 [workspace.dependencies]
 aes = { version = "0.9.4", features = ["zeroize"] }
 aws-lc-rs = "1.20.0"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "json", "matched-path"] }
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 cbc = { version = "0.2.1", default-features = false, features = ["zeroize"] }
+clap = { version = "4.6.10", features = ["derive"] }
 crc32fast = "1.5.6"
 flate2 = "1.1.11"
 getrandom = "0.4.4"
+governor = { version = "0.10.4", default-features = false, features = ["std", "dashmap", "quanta"] }
 hex = "0.4.3"
+http-body-util = "0.1.5"
 iri-string = "0.7.16"
 jsonschema = { version = "0.67.0", default-features = false }
 lcp-crypto = { path = "crates/lcp-crypto" }
 lcp-license = { path = "crates/lcp-license" }
 lcp-protocol = { path = "crates/lcp-protocol" }
+lcp-publication = { path = "crates/lcp-publication" }
+lcp-service = { path = "crates/lcp-service" }
+lcp-store = { path = "crates/lcp-store" }
 lcp-test-support = { path = "crates/lcp-test-support" }
 lopdf = { version = "0.48.0", default-features = false }
+lru = "0.19.2"
 percent-encoding = "2.3.2"
 pkcs8 = { version = "0.11.0", features = ["pem"] }
 proptest = "1.12.0"
@@ -36,13 +44,21 @@ serde = "1.0.230"
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 sha2 = { version = "0.11.3", features = ["zeroize"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "sqlite-bundled", "migrate", "macros"] }
+subtle = "2.6.1"
 testcontainers = { version = "0.29.2", default-features = false, features = ["aws-lc-rs"] }
 testcontainers-modules = { version = "0.16.0", default-features = false, features = ["postgres"] }
 thiserror = "2.0.24"
 time = { version = "0.3.55", features = ["parsing"] }
 tokio = { version = "1.55.0", default-features = false }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde"] }
+tower = { version = "0.5.3", features = ["util"] }
+tower-http = { version = "0.7.1", default-features = false, features = ["fs", "catch-panic"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "std", "json"] }
 unicase = "2.10.0"
 unicode-normalization = "0.1.26"
+utoipa = { version = "6.0.0", default-features = false, features = ["macros"] }
+utoipa-axum = "0.3.0"
 x509-cert = { version = "0.3.2", features = ["pem"] }
 zeroize = "1.9.2"
 zip = { version = "=9.10.1", default-features = false, features = ["deflate-flate2"] }

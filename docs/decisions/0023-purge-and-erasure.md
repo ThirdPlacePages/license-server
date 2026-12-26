@@ -65,6 +65,7 @@ A transaction that locks several rows selects them in ascending id order, with `
 - A purged expired licence's Status Document shows the purge in `updated.status`, which is the later of the stored time and `rights.end`.
 - On PostgreSQL the deleted values stay on disk until vacuum, and in WAL archives, replicas and backups until the operator's retention of each.
 - On SQLite a reader that holds a long snapshot can leave deleted values in the WAL until the next checkpoint; the result reports it.
+- Erasure empties the cache of renderings of the process that erases only. A rendering naming the user that another process holds, such as another instance or an `lcp` command, or that a render racing the erasure caches, stays in that process's memory until it is evicted or the process ends. It is never served, as the licence's raised `version` no longer matches it.
 
 ## Sources
 

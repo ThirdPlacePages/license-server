@@ -1,0 +1,37 @@
+[package]
+name = "lcp-service"
+description = "The use cases of the LCP server: its typed settings, the configuration loader, the admin tokens and the operations the HTTP API and the CLI call."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+hex.workspace = true
+iri-string.workspace = true
+lcp-crypto.workspace = true
+lcp-license.workspace = true
+lcp-protocol.workspace = true
+lcp-publication.workspace = true
+lcp-store.workspace = true
+lru.workspace = true
+serde = { workspace = true, features = ["derive"] }
+subtle.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
+toml.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+jsonschema.workspace = true
+lcp-test-support = { workspace = true, features = ["postgres"] }
+proptest.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

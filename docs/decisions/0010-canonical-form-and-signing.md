@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-25
+- Amended: 2026-12-26 by [record 0025](0025-retired-signing-credentials.md) (retired credentials load after expiry)
 
 ## Context
 

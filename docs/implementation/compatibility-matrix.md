@@ -148,6 +148,7 @@ All from the [provider steps][provider].
 
 - `lcpchecker`: for every integrator to check an integration before certification ([v2 README][v2]).
 - A compliance testing tool that EDRLab developed for DRM service providers to prepare certification ([FAQ][faq]). Open question: whether it is `lcpchecker`.
+- What `lcpchecker` 2.1.0, built with a throwaway root, reports at level 4 against our server, for the basic profile: [interoperability, Server](interoperability.md#server).
 
 ### Sample material
 
