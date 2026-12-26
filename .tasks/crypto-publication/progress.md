@@ -15,7 +15,7 @@ Integration branch: task/crypto-publication/integration
 | 06 | xml-paths-pipeline | 05 | - | planned | |
 | 07 | pdf-package | 06 | - | planned | |
 | 08 | epub-structure | 06 | - | planned | amends record 0013 |
-| 09 | crypto-signing | 02, 07 | - | planned | |
+| 09 | crypto-signing | 02, 07 | 4a2227f | landed | per-crate fmt, clippy, test green. Public API: signing. Ran ahead of 07 (only Cargo.toml was shared). Added the lcp-test-support workspace row. |
 | 10 | epub-protect | 07, 08 | - | planned | |
 | 11 | epub-decrypt-inspect | 10 | - | planned | |
 | 12 | interop-detection | 07, 09, 11 | - | planned | runs Docker |
