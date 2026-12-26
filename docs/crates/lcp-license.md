@@ -1,6 +1,6 @@
 # lcp-license
 
-`lcp-license` is the library for LCP licences ([architecture proposal, Crates](../architecture/architecture-proposal.md#crates)): the record that storage keeps for each licence, issuing one, rendering and signing its License Document, and verifying a licence from any server. It uses `lcp-crypto` and `lcp-protocol`. It takes no HTTP framework, database or async runtime, does no I/O and emits no logs, and the current time is an argument of whatever needs it. No key, licence id or personal data appears in its `Debug` output or errors.
+`lcp-license` is the library for LCP licences ([architecture proposal, Crates](../architecture/architecture-proposal.md#crates)): the record that storage keeps for each licence, issuing one, rendering and signing its License Document, verifying a licence from any server, and a licence's lifecycle and Status Document. It uses `lcp-crypto` and `lcp-protocol`. It takes no HTTP framework, database or async runtime, does no I/O and emits no logs, and the current time is an argument of whatever needs it. No key, licence id or personal data appears in its `Debug` output or errors.
 
 ## Modules
 
@@ -12,8 +12,12 @@ The modules are the API; the crate root re-exports nothing.
 | [`issue`](#issuing) | `issue`, `IssueRequest`, `UserRequest`, `UserField`, `IssueSettings`, `IssueError`, `LICENSE_ID_PLACEHOLDER` |
 | [`render`](#rendering) | `render_license`, `choose_credential`, `RenderedLicense`, `CredentialChoice`, `RenderError` |
 | [`verify`](#verification) | `verify_license`, `VerifyOptions`, `VerificationReport`, `DocumentCheck`, `SignatureCheck`, `CertificateProblem`, `PathCheck`, `DateCheck`, `RevocationCheck`, `RightsCheck`, `KeyCheck` |
+| [`lifecycle`](#lifecycle) | `status_at`, `status_updated_at`, `license_updated`, `ended_at`, `offers`, `Offers`, `potential_end`, `repeated_issue`, `ClientValue`, `ClientValueError`, `Client`, `LicenseEvent`, `Device`, `Registrations`, `Policy`, `Interaction`, `Refusal`, `Transition` |
+| [`transition`](#transitions) | `register`, `renew`, `return_license`, `revoke`, `cancel`, `RenewRequest` |
+| [`interaction`](#interaction-values) | `parse_query`, `InteractionQuery`, `QueryRefusal`, `MAX_QUERY_BYTES` |
+| [`status_document`](#status-document) | `render_status`, `status_url_template`, `status_message`, `StatusSettings`, `StatusError` |
 
-**Errors.** `record` has `RecordError`, `issue` has `IssueError` and `render` has `RenderError`, all `#[non_exhaustive]`. Their messages name the rule or the field and never hold a value given to them. `verify` has no error type: whatever it is given, it returns a report.
+**Errors.** `record` has `RecordError`, `issue` has `IssueError`, `render` has `RenderError` and `lifecycle` has `ClientValueError` and `Refusal`, all `#[non_exhaustive]`. Their messages name the rule or the field and never hold a value given to them. `verify` has no error type: whatever it is given, it returns a report.
 
 ## Records
 
@@ -97,3 +101,51 @@ Among several credentials that meet a step, the first in the caller's order is t
 ## Verification
 
 `verify::verify_license` checks a licence from any server against the caller's roots, CRLs and User Key and reports each check apart; [Verifying licences](lcp-license-verification.md) describes the checks, their results and what makes a licence valid.
+
+## Lifecycle
+
+`lifecycle` holds what follows from a record at a given time, and the types that the transitions, the Status Document and storage share ([records 0014](../decisions/0014-status-lifecycle.md), [0015](../decisions/0015-api-access-and-privacy.md) and [0021](../decisions/0021-lifecycle-details.md)). Its functions take the current time as an argument where they need one.
+
+| Function | What it gives |
+|---|---|
+| `status_at` | the status of LSD §2.3: the stored one, or `expired` for a `ready` or `active` licence from its `rights.end` on |
+| `license_updated` | `updated.license`: `updated`, else `issued` |
+| `status_updated_at` | `updated.status`: `status_updated`, or `rights.end` once expired |
+| `offers` | `Offers`: `register` in `ready` and `active`; on a loan in those, `return_license`, and `renew` while the end is before the maximum end |
+| `potential_end` | `potential_rights.end`: the loan's maximum end while `renew` is offered |
+| `ended_at` | when the licence ended, from which the retention period of device data runs: `ended_at` (else `status_updated`) once returned, revoked or cancelled, `rights.end` once expired, nothing while `ready` or `active` |
+| `repeated_issue` | whether an Issue repeating a `reference` is for the same licence, which it is when publication and `user.id` match; the caller then answers with that licence and does not issue |
+
+| Type | What it holds |
+|---|---|
+| `ClientValue` | the `id` or `name` of a client: not empty, at most 255 characters, no control character, U+2028 or U+2029 |
+| `Client` | what a client sent in an interaction: `id` and `name`, each optional |
+| `LicenseEvent` | an element of `events` (LSD §2.7): type, time and client; a provider's action has an empty client |
+| `Device` | a registered device: `id`, `name` and when it first registered |
+| `Registrations`, `Policy` | what a registration is decided on: how many devices are registered, whether this one is among them, and the cap |
+| `Interaction` | register, renew or return: `problem` gives its LSD type and `not_found` the 404 for a licence that does not exist |
+| `Refusal` | why an action was refused |
+| `Transition` | what an accepted action does: the record to store, the event, the new device and whether anything changed |
+
+A `Refusal` gives its HTTP status and its Problem Details body:
+
+| Refusal | Status | Body |
+|---|---|---|
+| `Interaction(problem)` | 400 for `registration`, `return` and `renew`; 403 for `return/already`, `return/expired` and `renew/date`; 500 for `server` | the LSD type |
+| `Conflict`: an action of the provider that the status forbids, or a `reference` that belongs to another licence | 409 | `about:blank` |
+
+`Debug` of these types shows which client values are present, never a value, an id or a user.
+
+**Tests.** Every stored status against an end ahead, now, past and absent; what each stage of a loan and of a purchase offers; the limits and forbidden characters of client values; and the codes and types of refusals, written from records 0014 and 0021.
+
+## Transitions
+
+Filled when built.
+
+## Interaction values
+
+Filled when built.
+
+## Status Document
+
+Filled when built.
