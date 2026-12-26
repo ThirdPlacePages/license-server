@@ -9,7 +9,7 @@ The modules are the API; the crate root re-exports nothing.
 | Module | Main items |
 |---|---|
 | [`json`](#json) | `parse`, `Limits`, `MAX_DEPTH_CEILING`, `Value`, `Object`, `Array`, `Number`, `JsonType`, `JsonPointer`, `JsonError` |
-| [`canonical`](#canonical) | `canonical_bytes`, `CanonicalForm`, `CanonicalError` |
+| [`canonical`](#canonical) | `canonical_bytes`, `CanonicalForm`, `CanonicalError`, `is_signable` |
 | [`violation`](#violation) | `ProtocolError`, `Violations`, `Violation`, `ViolationKind`, `MAX_VIOLATIONS` |
 | [`link`](#link) | `Link`, `NewLink`, `LinkRelation` |
 | [`status`](#status) | `parse_status`, `StatusDocument`, `Status`, `Updated`, `Event`, `EventType`, `STATUS_MEDIA_TYPE`, `NewStatusDocument`, `NewEvent` |

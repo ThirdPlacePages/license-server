@@ -2,10 +2,10 @@ use iri_string::template::UriTemplateStr;
 use iri_string::types::UriStr;
 
 use crate::build_error::{BuildError, Field};
+use crate::canonical::is_signable;
 
 pub(crate) fn check_text(value: &str, field: Field) -> Result<(), BuildError> {
-    let forbidden = |c| matches!(c, '\0'..='\u{1F}' | '\u{2028}' | '\u{2029}');
-    if value.contains(forbidden) {
+    if !is_signable(value) {
         return Err(BuildError::ForbiddenCharacter { field });
     }
     Ok(())
@@ -29,6 +29,16 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn refuses_what_is_not_signable() {
+        for value in ["", " ", "a\u{7f}\u{85}é\u{2027}\u{202a}𞹇\"\\"] {
+            assert!(is_signable(value), "{value:?}");
+        }
+        for c in ('\0'..='\u{1F}').chain(['\u{2028}', '\u{2029}']) {
+            assert!(!is_signable(&format!("a{c}b")), "{c:?}");
+        }
+    }
 
     #[test]
     fn recognises_uris() {

@@ -181,7 +181,8 @@ Also observed:
 * With a wrong passphrase, `lcpchecker -level 1` logs an error "key check failed" and stops; its exit status is still 0. Every run above also exited 0 despite the logged errors.
 * Without `-passphrase` it logs "the key_check property is not checked".
 * It did not report the `application/json` media types (OBS-2, OBS-18), the event member names (OBS-20), the `templated` licence link (OBS-19), nor the loan being shortened by a renew (OBS-22).
-* Inference: it does not download the publication or compare its `hash` and `length`, and does not validate the certificate chain or revocation, since its verbose output mentions neither.
+* Inference: it does not download the publication or compare its `hash` and `length`, since its verbose output mentions neither.
+* It validates the certificate chain against the EDRLab test root it embeds: built from this tag unchanged, it refused a licence signed under a throwaway chain, "failed to verify the certificate: x509: certificate signed by unknown authority" (seen 2026-12-26; [record 0016](../decisions/0016-clean-room-and-test-material.md#go-tools-with-a-throwaway-chain-amendment-2026-12-26)). Revocation was not observed.
 
 ## Findings
 

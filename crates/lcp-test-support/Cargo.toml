@@ -12,8 +12,9 @@ crc32fast.workspace = true
 flate2.workspace = true
 lopdf.workspace = true
 pkcs8.workspace = true
-rcgen.workspace = true
+rcgen = { workspace = true, features = ["x509-parser"] }
 time.workspace = true
+x509-cert.workspace = true
 zip.workspace = true
 
 [lints]
