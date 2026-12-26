@@ -8,7 +8,7 @@ Integration branch: task/crypto-publication/integration
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
 | 01 | crypto-values | - | 4347423 | landed | per-crate fmt, clippy, test green (NIST, OpenSSL vectors). Public API: lcp-crypto. New deps: aes, cbc, sha2, zeroize, getrandom, aws-lc-rs. |
-| 02 | test-support | 01 | - | planned | |
+| 02 | test-support | 01 | 361a1b7 | landed | per-crate fmt, clippy, test green (5); workspace check green after the pick. New test-only deps. |
 | 03 | crypto-resources-profiles | 01 | 2c36c00 | landed | per-crate fmt, clippy, test green. Public API: resource, profile, license_values. |
 | 04 | publication-crate | 02, 03 | - | planned | writes record 0018 |
 | 05 | zip-reader | 04 | - | planned | |
@@ -24,7 +24,7 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
-None.
+- 02: zip refuses a prefixed archive only when the offsets do not count the prefix; section 05's "first entry starts at 0" check must catch RawZip.prefix.
 
 ## Checks
 | Date | Commit | Result |
