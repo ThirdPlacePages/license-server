@@ -1,5 +1,6 @@
 //! Throwaway RSA certificate chains of the shape LCP §5.2.1 asks for: an X.509
-//! v3 provider certificate issued by a root.
+//! v3 provider certificate issued by a root, optionally through an
+//! intermediate, and CRLs signed at test time.
 
 use std::fmt;
 use std::sync::OnceLock;
@@ -7,14 +8,17 @@ use std::sync::OnceLock;
 use pkcs8::der::{Decode, pem};
 use pkcs8::{LineEnding, PrivateKeyInfoRef};
 use rcgen::{
-    BasicConstraints, Certificate, CertificateParams, DistinguishedName, DnType, IsCa, Issuer,
-    KeyPair, KeyUsagePurpose, PKCS_ECDSA_P256_SHA256, PKCS_RSA_SHA256, RsaKeySize,
+    BasicConstraints, Certificate, CertificateParams, CertificateRevocationListParams,
+    DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyIdMethod, KeyPair,
+    KeyUsagePurpose, PKCS_ECDSA_P256_SHA256, PKCS_RSA_SHA256, RevocationReason, RevokedCertParams,
+    RsaKeySize, SerialNumber,
 };
 use time::{Duration, OffsetDateTime};
 
 const ROOT_NAME: &str = "lcp-test-support throwaway root";
 const PROVIDER_NAME: &str = "lcp-test-support throwaway provider";
 const EC_NAME: &str = "lcp-test-support throwaway EC";
+const INTERMEDIATE_NAME: &str = "lcp-test-support throwaway intermediate";
 
 /// A generated certificate and its RSA private key, in every encoding a test
 /// may need. `Debug` prints no key bytes.
@@ -128,6 +132,164 @@ pub fn ec_certificate_der() -> Vec<u8> {
         .expect("the EC certificate is signed")
         .der()
         .to_vec()
+}
+
+/// What a test may choose about an [`ExtendedChain`].
+#[derive(Debug, Clone)]
+pub struct ExtendedChainOptions {
+    /// The provider certificate's validity.
+    pub validity: ChainOptions,
+    /// Whether an intermediate stands between the root and the provider.
+    pub intermediate: bool,
+    /// Whether the provider carries the extended key usage TLS Web Server
+    /// Authentication, as EDRLab's test provider certificate does.
+    pub server_auth: bool,
+}
+
+impl Default for ExtendedChainOptions {
+    /// The default validity, no intermediate, no extended key usage.
+    fn default() -> Self {
+        Self {
+            validity: ChainOptions::default(),
+            intermediate: false,
+            server_auth: false,
+        }
+    }
+}
+
+/// A root, an optional intermediate and the provider certificate at the end of
+/// the chain.
+#[derive(Debug)]
+pub struct ExtendedChain {
+    /// The root: `CA:TRUE`, path length 1 with an intermediate, else 0.
+    pub root: TestCertificate,
+    /// The intermediate, issued by the root: `CA:TRUE`, path length 0.
+    pub intermediate: Option<TestCertificate>,
+    /// The provider certificate, issued by the intermediate when there is one,
+    /// else by the root: `CA:FALSE`.
+    pub provider: TestCertificate,
+}
+
+/// A new chain with RSA 2048 keys, of the shape `options` say. The root is
+/// valid from yesterday for ten years, an intermediate from yesterday for five.
+pub fn extended_chain(options: &ExtendedChainOptions) -> ExtendedChain {
+    let now = OffsetDateTime::now_utc();
+
+    let root_key = rsa_key();
+    let mut root_params = params(ROOT_NAME);
+    root_params.is_ca = IsCa::Ca(BasicConstraints::Constrained(u8::from(
+        options.intermediate,
+    )));
+    root_params.key_usages = vec![
+        KeyUsagePurpose::KeyCertSign,
+        KeyUsagePurpose::CrlSign,
+        KeyUsagePurpose::DigitalSignature,
+    ];
+    root_params.not_before = now - Duration::days(1);
+    root_params.not_after = now + Duration::days(10 * 365);
+    let root = root_params
+        .self_signed(&root_key)
+        .expect("the root certificate is signed");
+    let root_issuer = Issuer::from_params(&root_params, &root_key);
+
+    let intermediate = options.intermediate.then(|| {
+        let key = rsa_key();
+        let mut intermediate_params = params(INTERMEDIATE_NAME);
+        intermediate_params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+        intermediate_params.key_usages =
+            vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+        intermediate_params.not_before = now - Duration::days(1);
+        intermediate_params.not_after = now + Duration::days(5 * 365);
+        let certificate = intermediate_params
+            .signed_by(&key, &root_issuer)
+            .expect("the intermediate certificate is signed");
+        (intermediate_params, key, certificate)
+    });
+
+    let provider_key = rsa_key();
+    let mut provider_params = params(PROVIDER_NAME);
+    provider_params.is_ca = IsCa::ExplicitNoCa;
+    provider_params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+    if options.server_auth {
+        provider_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+    }
+    provider_params.not_before = options.validity.provider_not_before;
+    provider_params.not_after = options.validity.provider_not_after;
+    let provider = match &intermediate {
+        Some((intermediate_params, key, _)) => provider_params.signed_by(
+            &provider_key,
+            &Issuer::from_params(intermediate_params, key),
+        ),
+        None => provider_params.signed_by(&provider_key, &root_issuer),
+    }
+    .expect("the provider certificate is signed");
+
+    ExtendedChain {
+        root: test_certificate(&root, &root_key),
+        intermediate: intermediate
+            .map(|(_, key, certificate)| test_certificate(&certificate, &key)),
+        provider: test_certificate(&provider, &provider_key),
+    }
+}
+
+/// The dates of a CRL built by [`crl`].
+#[derive(Debug, Clone, Copy)]
+pub struct CrlOptions {
+    /// The CRL's `thisUpdate`, also the revocation time of its entries.
+    pub this_update: OffsetDateTime,
+    /// The CRL's `nextUpdate`.
+    pub next_update: OffsetDateTime,
+}
+
+impl Default for CrlOptions {
+    /// Issued an hour ago, next update in seven days.
+    fn default() -> Self {
+        let now = OffsetDateTime::now_utc();
+        Self {
+            this_update: now - Duration::hours(1),
+            next_update: now + Duration::days(7),
+        }
+    }
+}
+
+/// The DER of a version 2 CRL signed by `issuer`, number 1, listing the serials
+/// of `revoked` with the reason key compromise.
+pub fn crl(
+    issuer: &TestCertificate,
+    revoked: &[&TestCertificate],
+    options: &CrlOptions,
+) -> Vec<u8> {
+    let key = KeyPair::try_from(issuer.private_key_pkcs8_der.as_slice())
+        .expect("the issuer's key is read");
+    let issuer = Issuer::from_ca_cert_der(&issuer.certificate_der.as_slice().into(), key)
+        .expect("the issuer's certificate is read");
+    let revoked_certs = revoked
+        .iter()
+        .map(|certificate| RevokedCertParams {
+            serial_number: serial_number(&certificate.certificate_der),
+            revocation_time: options.this_update,
+            reason_code: Some(RevocationReason::KeyCompromise),
+            invalidity_date: None,
+        })
+        .collect();
+    CertificateRevocationListParams {
+        this_update: options.this_update,
+        next_update: options.next_update,
+        crl_number: SerialNumber::from(1u64),
+        issuing_distribution_point: None,
+        revoked_certs,
+        key_identifier_method: KeyIdMethod::Sha256,
+    }
+    .signed_by(&issuer)
+    .expect("the CRL is signed")
+    .der()
+    .to_vec()
+}
+
+fn serial_number(certificate_der: &[u8]) -> SerialNumber {
+    let certificate =
+        x509_cert::Certificate::from_der(certificate_der).expect("a generated certificate is read");
+    SerialNumber::from_slice(certificate.tbs_certificate().serial_number().as_bytes())
 }
 
 fn rsa_key() -> KeyPair {

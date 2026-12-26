@@ -1,4 +1,4 @@
-//! Tests that the builders of `lcp-test-support` make what they say: the sample EPUBs, the hand-written ZIPs, the certificate chains and the PDFs.
+//! Tests that the builders of `lcp-test-support` make what they say: the sample EPUBs, the hand-written ZIPs, the certificate chains, the CRLs and the PDFs.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -10,7 +10,7 @@
 
 use std::io::{Cursor, Read};
 
-use lcp_test_support::certs::{self, ChainOptions};
+use lcp_test_support::certs::{self, ChainOptions, CrlOptions, ExtendedChainOptions};
 use lcp_test_support::epub::{EpubBuilder, Method, PACKAGE_PATH};
 use lcp_test_support::pdf::{
     aes256_empty_password_pdf, aes256_password_protected_pdf, empty_password_pdf,
@@ -18,7 +18,9 @@ use lcp_test_support::pdf::{
 };
 use lcp_test_support::png::{jpeg_stub, png_1x1};
 use lcp_test_support::raw_zip::{RawEntry, RawZip};
-use time::{Date, Month};
+use time::{Date, Duration, Month, OffsetDateTime};
+use x509_cert::der::Decode;
+use x509_cert::der::asn1::ObjectIdentifier;
 use zip::read::{ArchiveOffset, Config};
 use zip::result::ZipResult;
 use zip::{CompressionMethod, ZipArchive};
@@ -268,6 +270,108 @@ fn chain_shape() {
 
     assert!(std::ptr::eq(certs::shared_chain(), certs::shared_chain()));
     assert_eq!(certs::ec_certificate_der()[0], 0x30);
+}
+
+const EXTENDED_KEY_USAGE: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.5.29.37");
+const SERVER_AUTH: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.6.1.5.5.7.3.1");
+
+fn read_certificate(der: &[u8]) -> x509_cert::Certificate {
+    x509_cert::Certificate::from_der(der).unwrap()
+}
+
+#[test]
+fn extended_chains() {
+    let direct = certs::extended_chain(&ExtendedChainOptions::default());
+    assert!(direct.intermediate.is_none());
+    let root = read_certificate(&direct.root.certificate_der);
+    let provider = read_certificate(&direct.provider.certificate_der);
+    assert_eq!(
+        provider.tbs_certificate().issuer(),
+        root.tbs_certificate().subject()
+    );
+    assert!(
+        provider
+            .tbs_certificate()
+            .extensions()
+            .is_none_or(|extensions| {
+                extensions
+                    .iter()
+                    .all(|extension| extension.extn_id != EXTENDED_KEY_USAGE)
+            })
+    );
+
+    let through = certs::extended_chain(&ExtendedChainOptions {
+        intermediate: true,
+        server_auth: true,
+        ..ExtendedChainOptions::default()
+    });
+    let root = read_certificate(&through.root.certificate_der);
+    let intermediate = read_certificate(&through.intermediate.as_ref().unwrap().certificate_der);
+    let provider = read_certificate(&through.provider.certificate_der);
+    assert_eq!(
+        intermediate.tbs_certificate().issuer(),
+        root.tbs_certificate().subject()
+    );
+    assert_eq!(
+        provider.tbs_certificate().issuer(),
+        intermediate.tbs_certificate().subject()
+    );
+    assert_ne!(
+        intermediate.tbs_certificate().subject(),
+        root.tbs_certificate().subject()
+    );
+    let eku = provider
+        .tbs_certificate()
+        .extensions()
+        .unwrap()
+        .iter()
+        .find(|extension| extension.extn_id == EXTENDED_KEY_USAGE)
+        .unwrap();
+    let server_auth = SERVER_AUTH.as_bytes();
+    assert!(
+        eku.extn_value
+            .as_bytes()
+            .windows(server_auth.len())
+            .any(|window| window == server_auth)
+    );
+}
+
+#[test]
+fn crls() {
+    let chain = certs::chain();
+    let next_update = OffsetDateTime::from_unix_timestamp(
+        (OffsetDateTime::now_utc() + Duration::days(3)).unix_timestamp(),
+    )
+    .unwrap();
+    let options = CrlOptions {
+        next_update,
+        ..CrlOptions::default()
+    };
+    let der = certs::crl(&chain.root, &[&chain.provider], &options);
+    let list = <x509_cert::crl::CertificateList>::from_der(&der).unwrap();
+    let root = read_certificate(&chain.root.certificate_der);
+    assert_eq!(&list.tbs_cert_list.issuer, root.tbs_certificate().subject());
+    let provider = read_certificate(&chain.provider.certificate_der);
+    let revoked = list.tbs_cert_list.revoked_certificates.unwrap();
+    assert_eq!(revoked.len(), 1);
+    assert_eq!(
+        revoked[0].serial_number.as_bytes(),
+        provider.tbs_certificate().serial_number().as_bytes()
+    );
+    let read_next_update = list.tbs_cert_list.next_update.unwrap().to_unix_duration();
+    assert_eq!(
+        i64::try_from(read_next_update.as_secs()).unwrap(),
+        next_update.unix_timestamp()
+    );
+
+    let empty = certs::crl(&chain.root, &[], &CrlOptions::default());
+    let empty = <x509_cert::crl::CertificateList>::from_der(&empty).unwrap();
+    assert!(
+        empty
+            .tbs_cert_list
+            .revoked_certificates
+            .is_none_or(|revoked| revoked.is_empty())
+    );
 }
 
 #[test]
