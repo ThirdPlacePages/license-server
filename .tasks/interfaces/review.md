@@ -96,28 +96,28 @@ Verdict: approve with minor suggestions. All live.
 
 Verdict: approve with minor suggestions. All live.
 
-1. Should fix. `lcp-cli/src/offline.rs:155`: a failed removal is reported as a failed write, of "the output" even when the key file is left.
-2. Should fix. `lcp-cli/src/keys.rs:109`, `lcp-api/src/serve.rs:429`: the text of `ConfigWarning` is written twice and differs. Give `ConfigWarning` a `Display` in `lcp-service`.
-3. Nit. `offline.rs:53`, `:144`: neither the output nor the key file is synced, and a failed summary write leaves both files with exit 1.
-4. Nit. `keys.rs:49`: a truncated hex User Key is reported as bad Base64.
-5. Nit. `offline.rs:47`: `--title` on an EPUB is silently ignored.
-6. Nit. `offline.rs:204`, `:449`: `--cover`, `--root`, `--intermediate` and `--crl` are read without a bound.
-7. Nit. `lcp-cli/src/lib.rs:11`: a crate-wide test allow (the other library crates have the same line).
-8. Nit (test). `inspect` of a hostile ZIP is barely tested.
-9. Nit. `offline.rs:252`: a document is parsed twice.
-10. Nit. `output.rs:16`: U+200E, U+200F and U+061C are not escaped.
+1. Should fix. `lcp-cli/src/offline.rs:155`: a failed removal is reported as a failed write, of "the output" even when the key file is left. Fixed in c8aa67f.
+2. Should fix. `lcp-cli/src/keys.rs:109`, `lcp-api/src/serve.rs:429`: the text of `ConfigWarning` is written twice and differs. Give `ConfigWarning` a `Display` in `lcp-service`. Fixed in c8aa67f.
+3. Nit. `offline.rs:53`, `:144`: neither the output nor the key file is synced, and a failed summary write leaves both files with exit 1. Fixed in c8aa67f.
+4. Nit. `keys.rs:49`: a truncated hex User Key is reported as bad Base64. Fixed in c8aa67f.
+5. Nit. `offline.rs:47`: `--title` on an EPUB is silently ignored. Fixed in c8aa67f.
+6. Nit. `offline.rs:204`, `:449`: `--cover`, `--root`, `--intermediate` and `--crl` are read without a bound. Fixed in c8aa67f.
+7. Nit. `lcp-cli/src/lib.rs:11`: a crate-wide test allow (the other library crates have the same line). Rejected: every library crate has the same line; a change belongs to all of them.
+8. Nit (test). `inspect` of a hostile ZIP is barely tested. Fixed in c8aa67f.
+9. Nit. `offline.rs:252`: a document is parsed twice. Rejected: `lcp-protocol` parses from bytes only, and a document is at most 1 MiB.
+10. Nit. `output.rs:16`: U+200E, U+200F and U+061C are not escaped. Fixed in c8aa67f.
 
 ## 07-cli-admin
 
 Verdict: approve with minor suggestions. All live.
 
-1. Should fix. `lcp-cli/src/admin.rs:56`: every "cannot open" of SQLite is reported as a missing file, and the cause is dropped.
-2. Should fix. `admin.rs:105`, `lcp-service/src/error.rs:57`: a failed service call loses its cause, so the operator cannot tell why. Keep the source in `Internal` and `Unavailable` without changing their text.
-3. Should fix (docs). `docs/crates/lcp-cli.md:146`: "removable kek" covers the live database only; backups still need the key.
-4. Nit. `admin.rs:471`: the `--out` licence file is not restricted to its owner.
-5. Nit. `admin.rs:651`: clear and absent user fields read alike.
-6. Nit. `admin.rs:297`, `:333`, `:609`: free text in `k=v` lines is not quoted.
-7. Nit. `admin.rs:328`: `license status` mixes JSON and device lines on standard output.
-8. Nit. `admin.rs:503`: a failed removal is reported as a failed write.
-9. Nit. `admin.rs:154`: a catch-all arm hides a missing command.
-10. Nit (docs). `docs/crates/lcp-cli.md:49`: shell history and user id arguments are not mentioned.
+1. Should fix. `lcp-cli/src/admin.rs:56`: every "cannot open" of SQLite is reported as a missing file, and the cause is dropped. Fixed in c8aa67f.
+2. Should fix. `admin.rs:105`, `lcp-service/src/error.rs:57`: a failed service call loses its cause, so the operator cannot tell why. Keep the source in `Internal` and `Unavailable` without changing their text. Fixed in c8aa67f.
+3. Should fix (docs). `docs/crates/lcp-cli.md:146`: "removable kek" covers the live database only; backups still need the key. Fixed in c8aa67f.
+4. Nit. `admin.rs:471`: the `--out` licence file is not restricted to its owner. Fixed in c8aa67f.
+5. Nit. `admin.rs:651`: clear and absent user fields read alike. Fixed in c8aa67f.
+6. Nit. `admin.rs:297`, `:333`, `:609`: free text in `k=v` lines is not quoted. Fixed in c8aa67f.
+7. Nit. `admin.rs:328`: `license status` mixes JSON and device lines on standard output. Fixed in c8aa67f.
+8. Nit. `admin.rs:503`: a failed removal is reported as a failed write. Fixed in c8aa67f.
+9. Nit. `admin.rs:154`: a catch-all arm hides a missing command. Fixed in c8aa67f.
+10. Nit (docs). `docs/crates/lcp-cli.md:49`: shell history and user id arguments are not mentioned. Fixed in c8aa67f.

@@ -9,17 +9,17 @@ Tasks `crypto-publication`, `licensing` and `status-lifecycle` are merged into `
 ## Sections
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
-| 01 | service-config | - | 99fbfbe | landed | 38 lcp-service tests, clippy and workspace check green. Records 0024, 0025. New dependencies toml, lru. |
-| 02 | service-publications | 01 | 14b1868 | landed | lcp-store files and 81 lcp-service tests on both engines, clippy and workspace check green. |
-| 03 | cli-offline | 01, 02 | b7af516 | landed | 10 lcp-cli tests, clippy and workspace check green. New dependency clap. |
-| 04 | service-licences | 02 | bbe8693 | landed | lcp-service tests on both engines, clippy and workspace check green. |
-| 05 | service-lifecycle | 04 | 15fab09 | landed | lcp-service tests on both engines, clippy and workspace check green. |
-| 06 | api-reader | 05 | c7cbc01 | landed | 33 lcp-api tests, clippy and workspace check green. Record 0026. New dependencies axum, tower, tower-http, governor, tracing, tracing-subscriber, http-body-util. |
-| 07 | cli-admin | 03, 05 | 164a9a3 | landed | 26 lcp-cli tests (database commands on both engines), clippy and workspace check green. |
-| 08 | api-admin-publications | 06 | 1a55c4b | landed | 50 lcp-api tests, clippy and workspace check green. Record 0027. New dependencies utoipa, utoipa-axum. |
-| 09 | api-admin-licences | 08 | ae9378e | landed | Whole lcp-api crate on both engines, clippy and workspace check green. |
-| 10 | interop-server | 07, 09 | dc61200 | landed | lcpchecker 2.1.0 (throwaway root) at level 4: no failure, loan and purchase, basic profile, SQLite. |
-| 11 | local-setup | 07, 09 | f39ec96 | landed | Walk-through passed from a clean checkout on SQLite and PostgreSQL; cargo doc clean. |
+| 01 | service-config | - | 99fbfbe | reviewed | 38 lcp-service tests, clippy and workspace check green. Records 0024, 0025. New dependencies toml, lru. |
+| 02 | service-publications | 01 | 14b1868 | reviewed | lcp-store files and 81 lcp-service tests on both engines, clippy and workspace check green. |
+| 03 | cli-offline | 01, 02 | b7af516 | reviewed | 10 lcp-cli tests, clippy and workspace check green. New dependency clap. |
+| 04 | service-licences | 02 | bbe8693 | reviewed | lcp-service tests on both engines, clippy and workspace check green. |
+| 05 | service-lifecycle | 04 | 15fab09 | reviewed | lcp-service tests on both engines, clippy and workspace check green. |
+| 06 | api-reader | 05 | c7cbc01 | reviewed | 33 lcp-api tests, clippy and workspace check green. Record 0026. New dependencies axum, tower, tower-http, governor, tracing, tracing-subscriber, http-body-util. |
+| 07 | cli-admin | 03, 05 | 164a9a3 | reviewed | 26 lcp-cli tests (database commands on both engines), clippy and workspace check green. |
+| 08 | api-admin-publications | 06 | 1a55c4b | reviewed | 50 lcp-api tests, clippy and workspace check green. Record 0027. New dependencies utoipa, utoipa-axum. |
+| 09 | api-admin-licences | 08 | ae9378e | reviewed | Whole lcp-api crate on both engines, clippy and workspace check green. |
+| 10 | interop-server | 07, 09 | dc61200 | reviewed | lcpchecker 2.1.0 (throwaway root) at level 4: no failure, loan and purchase, basic profile, SQLite. |
+| 11 | local-setup | 07, 09 | f39ec96 | reviewed | Walk-through passed from a clean checkout on SQLite and PostgreSQL; cargo doc clean. |
 
 Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
