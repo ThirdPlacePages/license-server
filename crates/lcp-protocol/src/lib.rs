@@ -11,6 +11,7 @@ pub mod canonical;
 pub mod json;
 pub mod license;
 pub mod link;
+pub mod problem;
 pub mod status;
 pub mod timestamp;
 pub mod violation;

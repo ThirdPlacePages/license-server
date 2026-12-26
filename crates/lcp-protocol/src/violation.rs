@@ -1,4 +1,4 @@
-//! What is wrong with a License or Status Document, and why one is refused.
+//! What is wrong with a document this crate reads, and why one is refused.
 //!
 //! An *error* refuses the document: [`ProtocolError::Invalid`] holds them all. A *warning* keeps
 //! it: the document records it. Which breach is which is recorded in decision record 0017
@@ -47,7 +47,7 @@ pub enum ViolationKind {
     /// A number is not an integer.
     #[error("not an integer")]
     NotInteger,
-    /// A number is outside the range its member takes.
+    /// Warning: a number is outside the range its member takes.
     #[error("number out of range")]
     OutOfRange,
     /// A date is not an RFC 3339 `date-time`.

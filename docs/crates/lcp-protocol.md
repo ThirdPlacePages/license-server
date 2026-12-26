@@ -4,6 +4,20 @@
 
 ## Modules
 
+The modules are the API; the crate root re-exports nothing.
+
+| Module | Main items |
+|---|---|
+| [`json`](#json) | `parse`, `Limits`, `MAX_DEPTH_CEILING`, `Value`, `Object`, `Array`, `Number`, `JsonType`, `JsonPointer`, `JsonError` |
+| [`canonical`](#canonical) | `canonical_bytes`, `CanonicalForm`, `CanonicalError` |
+| [`violation`](#violation) | `ProtocolError`, `Violations`, `Violation`, `ViolationKind`, `MAX_VIOLATIONS` |
+| [`link`](#link) | `Link`, `NewLink`, `LinkRelation` |
+| [`status`](#status) | `parse_status`, `StatusDocument`, `Status`, `Updated`, `Event`, `EventType`, `STATUS_MEDIA_TYPE`, `NewStatusDocument`, `NewEvent` |
+| [`license`](#license) | `parse_license`, `LicenseDocument`, `Encryption`, `ContentKey`, `UserKey`, `Rights`, `User`, `Signature`, `LICENSE_MEDIA_TYPE`, `NewLicense`, `NewEncryption`, `NewRights`, `NewUser`, `UserValue`, `NewSignature`, `UnsignedLicense` |
+| [`problem`](#problem) | `parse_problem_details`, `ProblemDetails`, `ProblemType`, `LsdProblem`, `PROBLEM_MEDIA_TYPE` |
+| [`timestamp`](#building-documents) | `Timestamp` |
+| [`build_error`](#building-documents) | `BuildError`, `Field` |
+
 ### json
 
 Strict, bounded parsing of bytes into our own value tree ([record 0017](../decisions/0017-reading-and-canonicalising-documents.md)). `parse(input, limits)` returns a `Value` or a `JsonError`.
@@ -48,10 +62,9 @@ With only one of the two groups, one of the forms gives the same bytes. No produ
 
 **Compact JSON.** `Value::to_json_bytes` is the same writer for serialising a document: it keeps member order, escapes as `ObservedServer` and cannot fail. A number that is not an integer is written from its `f64` value (`1E2` as `100.0`), so its text can differ from the input's. The output reads back to an equal tree, but it can be longer than the input it came from, so reading it back may need a larger `Limits::max_bytes`.
 
-
 ### violation
 
-What is wrong with a License or Status Document ([record 0017](../decisions/0017-reading-and-canonicalising-documents.md)). Which breaches are errors and which are warnings is decided by that record.
+What is wrong with a License Document, a Status Document or a Problem Details body ([record 0017](../decisions/0017-reading-and-canonicalising-documents.md)). Which breaches are errors and which are warnings is decided by that record.
 
 - An **error** refuses the document. `ProtocolError::Invalid` holds the errors; `ProtocolError::Json` holds a `JsonError` for input that is not JSON within the limits.
 - A **warning** keeps the document and is recorded on it.
@@ -70,7 +83,7 @@ No message holds a value from the input.
 | `WrongType` | error | A member is not of the JSON type it takes, whether required or optional. |
 | `RelNotStrings` | error | A link's `rel` is neither a string nor a non-empty array of strings. |
 | `NotInteger` | error | A number is not an integer. |
-| `OutOfRange` | error | A number is outside the range of its member. |
+| `OutOfRange` | warning | A number is outside the range of its member: a Problem Details `status`. |
 | `NotRfc3339` | error | A date is not one the [dates of record 0017](../decisions/0017-reading-and-canonicalising-documents.md#dates) accept. |
 | `NotBase64` | error | Key material is not standard padded Base64. |
 | `UnknownValue` | error | A value is outside an enumeration. |
@@ -82,6 +95,8 @@ No message holds a value from the input.
 | `ExtraMember` | warning | A member that is not allowed there, ignored. |
 | `DuplicateLink` | warning | A link identical to an earlier one. |
 | `TemplatedLink` | warning | A templated link where the specification expects none. |
+
+A [Problem Details](#problem) body is refused only for its root: there `MissingMember` and `WrongType` are warnings about its members.
 
 **The cap.** `Violations` keeps the first `MAX_VIOLATIONS` (100) errors, and likewise the first 100 warnings; `omitted()` counts the rest.
 
@@ -110,14 +125,14 @@ A link with an error is left out of the links read; its document is refused. A l
 
 ### Building documents
 
-The builders write only what decision records [0010](../decisions/0010-canonical-form-and-signing.md) and [0011](../decisions/0011-license-wire-format.md) allow, and refuse the rest with a `BuildError` (module `build_error`). The [License Document builder](#license) is the one there is.
+The builders write only what decision records [0010](../decisions/0010-canonical-form-and-signing.md) and [0011](../decisions/0011-license-wire-format.md) allow, and refuse the rest with a `BuildError` (module `build_error`). There is one for [License Documents](#license) and one for [Status Documents](#status).
 
 | Rule | What happens otherwise |
 |---|---|
 | No string holds U+0000 to U+001F, U+2028 or U+2029. U+007F and every other character are allowed. | `ForbiddenCharacter` |
 | A value the specification requires is not empty. | `Empty` |
 | A URI is an RFC 3986 URI with a scheme. A templated `href` is an RFC 6570 URI Template. | `NotUri`, `NotUriTemplate` |
-| A document that allows no template has no templated link. | `Templated` |
+| No link is templated where no template is allowed: none in a License Document, not the `license` link in a Status Document. | `Templated` |
 | The required links are there, and no two links are identical. | `MissingLink`, `DuplicateLink` |
 | Numbers are non-negative integers. | By type: `u64` |
 | Dates are `YYYY-MM-DDTHH:MM:SSZ`, UTC, to the second. | By type: `Timestamp` |
@@ -162,6 +177,33 @@ A `license` link that is refused for another member is not also reported missing
 **Warnings.** Those of [`link`](#link), and the templated `license` link: the observed server marks its `license` link `templated: true` although its `href` holds no template ([OBS-19](../implementation/observed-lcp-server.md)).
 
 **Against the schema.** Three breaches that the Readium status schema refuses are warnings here: an `href` that is not a URI or URI Template, identical links, and a `length` that is not an integer.
+
+**Building.** `NewStatusDocument { .. }.build()` checks every value, writes the document and reads it back with the reader above, so it returns a `StatusDocument` without warnings, under the rules of [Building documents](#building-documents). Every document it builds is valid against the Readium status schema. `to_json_bytes` writes a `StatusDocument`, built or read, as [compact JSON](#canonical).
+
+The members are written in this order:
+
+- `id`, `status`, `message`;
+- `updated`, with `license` and `status`;
+- `links`;
+- `potential_rights`, with `end`, left out when `potential_rights_end` is `None`;
+- `events`, left out when there is none, each with `type`, `name`, `id` and `timestamp`, `name` and `id` only when set.
+
+What the builder adds to the common rules:
+
+- `id` is not empty; `message` and the `name` and `id` of an event are checked like every string.
+- At least one link has the relation `license` (LSD-2.5-8), and no `license` link is templated (LSD-2.5-9).
+
+The links of LSD §2.5 and §3, as the specification describes them:
+
+| Relation | Required | Templated | `type` |
+|---|---|---|---|
+| `license` | yes | no | the License Document's |
+| `register` (§3.3) | no | yes, `{?id,name}` | the Status Document's |
+| `return` (§3.4) | no | yes, `{?id,name}` | the Status Document's |
+| `renew`, programmatic (§3.5) | no | yes, `{?end,id,name}` | the Status Document's |
+| `renew`, interactive (§3.5) | no | no | `text/html` |
+
+The builder enforces the `license` row, except for its `type`. For the others it checks only that a templated `href` is a URI Template and any other a URI: which of them a document offers, how, and with which `type` is the caller's, as it follows the state of the licence ([record 0014](../decisions/0014-status-lifecycle.md)).
 
 ### license
 
@@ -241,3 +283,65 @@ What the builder adds to the common rules:
 - A right that is `None` is left out; `rights` is left out when all four are.
 - A user field is a `UserValue`: `Clear`, or `Encrypted` with the IV followed by the ciphertext, written in Base64 and listed in `encrypted`. `user.id` is always in clear. `user` is left out when it has no field, and `encrypted` when no field is.
 - No provider extension can be written.
+
+### problem
+
+Problem Details, the error body LSD §3.1 requires, read and written as [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) says, which replaces the RFC 7807 that LSD cites. `PROBLEM_MEDIA_TYPE` is `application/problem+json`.
+
+**The failure types of LSD §3.3 to §3.5** are `LsdProblem`. Each `type` is `http://readium.org/license-status-document/error/` followed by the name below, and the titles are those of the specification.
+
+| `LsdProblem` | Name | Title | Default status | `allows_status` |
+|---|---|---|---|---|
+| `Registration` | `registration` | Your device could not be registered properly. | 400 | 400, 404 |
+| `Return` | `return` | Your publication could not be returned properly. | 400 | 400, 404 |
+| `ReturnAlready` | `return/already` | Your publication has already been returned before. | 403 | 403 |
+| `ReturnExpired` | `return/expired` | Your publication has already expired. | 403 | 403 |
+| `Renew` | `renew` | Your publication could not be renewed properly. | 400 | 400 to 499 |
+| `RenewDate` | `renew/date` | Incorrect renewal period, your publication could not be renewed. | 403 | 403 |
+| `Server` | `server` | An unexpected error has occurred. | 500 | 500 to 599 |
+
+An unknown licence on an interaction is a 404 with that interaction's type ([record 0014](../decisions/0014-status-lifecycle.md)).
+
+**Making one.**
+
+- `ProblemDetails::lsd(problem)` has the type, the title and the default status.
+- `ProblemDetails::about_blank(status)` has the type `about:blank` and, as RFC 9457 §4.2.1 asks, the reason phrase of the status as title. It knows 400, 401, 403, 404, 405, 409, 413, 414, 422, 429 and 503, and returns `None` for any other.
+- `with_status(status)` replaces the status of an LSD problem; it returns `None` when the type does not allow that status, and for any other type.
+- `with_detail(detail)` sets `detail`, and refuses U+0000 to U+001F, U+2028 and U+2029 with `BuildError::ForbiddenCharacter`.
+
+The members are written in the order `type`, `title`, `status`, `detail`. `with_status` and `with_detail` replace their member where it is, or append it, and keep every other one. The titles are in English ([record 0014](../decisions/0014-status-lifecycle.md)). Problem Details are not signed, so they have no canonical form.
+
+**Reading.** `parse_problem_details(input, limits)` returns a `ProblemDetails` or a `ProtocolError`. It parses as [`json`](#json) does, and refuses only input that is not JSON within the limits, or whose root is not an object (LSD-3.1-1). A member of the wrong type is ignored, with a warning ([record 0017](../decisions/0017-reading-and-canonicalising-documents.md#problem-details)):
+
+| Member | Read as | Warning | Requirement |
+|---|---|---|---|
+| `type` | a `ProblemType`: `AboutBlank`, `Lsd` for one of the seven URIs, else `Other`; `AboutBlank` when there is no string | `MissingMember`, `WrongType` | LSD-3.1-2 |
+| `title` | a string | `MissingMember`, `WrongType` | LSD-3.1-2 |
+| `status` | an integer from 100 to 599 | `WrongType` for what is not a number, `OutOfRange` for any other number | LSD-3.1-1 |
+| `detail` | a string | `WrongType` | LSD-3.1-1 |
+| `instance` | no accessor, kept in the tree | `WrongType` when not a string | LSD-3.1-1 |
+
+`type` and `instance` are not checked to be URI references. `ProblemDetails` gives `problem_type`, `title`, `status`, `detail`, `warnings` and, through `as_json`, the whole tree, extension members included. The observed server sends no `status`, and titles of its own ([OBS-27](../implementation/observed-lcp-server.md)).
+
+## Dependencies
+
+| Crate | Used for |
+|---|---|
+| `base64` | standard padded Base64 |
+| `hex` | a link `hash` written in hex ([record 0011](../decisions/0011-license-wire-format.md)) |
+| `iri-string` | the RFC 3986 URI and RFC 6570 URI Template checks; version 0.7.16 panics on some `%` signs in a template, so they are checked first |
+| `serde` | the visitor traits of the JSON parser |
+| `serde_json` | tokenising JSON input |
+| `thiserror` | the error types |
+| `time` | RFC 3339 dates; `OffsetDateTime` in the API |
+
+For tests only: `jsonschema`, which checks documents against the Readium schemas offline, and `proptest`. None of the dependencies is an HTTP framework, a database or an async runtime, and `tests/dependencies.rs` pins the list of the normal ones.
+
+## Not in this crate
+
+These come with later phases:
+
+- signing and verifying signatures;
+- encryption, key derivation and encryption profiles;
+- lifecycle rules: which transition is allowed, and which links a status offers;
+- HTTP: routes, response headers and localisation.

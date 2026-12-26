@@ -3,6 +3,7 @@
 //! [`parse_status`] reads one into a [`StatusDocument`], which keeps the whole tree as read,
 //! unknown members included. What refuses a document and what only warns is recorded in decision
 //! record 0017 (`docs/decisions/0017-reading-and-canonicalising-documents.md`).
+//! [`NewStatusDocument`] builds one.
 
 use time::OffsetDateTime;
 
@@ -10,8 +11,10 @@ use crate::json::Object;
 use crate::link::Link;
 use crate::violation::Violations;
 
+mod build;
 mod parse;
 
+pub use build::{NewEvent, NewStatusDocument};
 pub use parse::parse_status;
 
 /// The media type of a Status Document (LSD §2.1).
