@@ -1,12 +1,18 @@
 //! Sample PDFs, written with `lopdf`.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use lopdf::content::{Content, Operation};
+use lopdf::encryption::crypt_filters::{Aes256CryptFilter, CryptFilter};
 use lopdf::{
     Document, EncryptionState, EncryptionVersion, Object, Permissions, Stream, StringFormat,
     dictionary, text_string,
 };
 
 const FILE_ID: &[u8; 16] = b"lcp-test-support";
+const FILE_ENCRYPTION_KEY: [u8; 32] = [0x42; 32];
+const CRYPT_FILTER: &[u8] = b"StdCF";
 
 /// A PDF 1.7 of `pages` pages, each showing `Page n` in Helvetica, with `title`
 /// in its Info dictionary.
@@ -15,19 +21,29 @@ pub fn sample_pdf(pages: u32, title: Option<&str>) -> Vec<u8> {
 }
 
 /// A one-page PDF that the standard security handler locks with a user
-/// password.
+/// password, under RC4.
 pub fn password_protected_pdf() -> Vec<u8> {
     encrypted_pdf("user")
 }
 
-/// A one-page PDF encrypted with an empty user password, which readers open
-/// without asking.
+/// A one-page PDF encrypted under RC4 with an empty user password, which
+/// readers open without asking.
 pub fn empty_password_pdf() -> Vec<u8> {
     encrypted_pdf("")
 }
 
+/// Like [`password_protected_pdf`], under AES-256 (`V` 5, revision 6).
+pub fn aes256_password_protected_pdf() -> Vec<u8> {
+    aes256_encrypted_pdf("user")
+}
+
+/// Like [`empty_password_pdf`], under AES-256 (`V` 5, revision 6).
+pub fn aes256_empty_password_pdf() -> Vec<u8> {
+    aes256_encrypted_pdf("")
+}
+
 fn encrypted_pdf(user_password: &str) -> Vec<u8> {
-    let mut document = document(1, None);
+    let document = document(1, None);
     let state = EncryptionState::try_from(EncryptionVersion::V2 {
         document: &document,
         owner_password: "owner",
@@ -36,7 +52,27 @@ fn encrypted_pdf(user_password: &str) -> Vec<u8> {
         permissions: Permissions::all(),
     })
     .expect("the security handler is set up");
-    document.encrypt(&state).expect("the document is encrypted");
+    encrypt_and_save(document, &state)
+}
+
+fn aes256_encrypted_pdf(user_password: &str) -> Vec<u8> {
+    let filter: Arc<dyn CryptFilter> = Arc::new(Aes256CryptFilter);
+    let state = EncryptionState::try_from(EncryptionVersion::V5 {
+        encrypt_metadata: true,
+        crypt_filters: BTreeMap::from([(CRYPT_FILTER.to_vec(), filter)]),
+        file_encryption_key: &FILE_ENCRYPTION_KEY,
+        stream_filter: CRYPT_FILTER.to_vec(),
+        string_filter: CRYPT_FILTER.to_vec(),
+        owner_password: "owner",
+        user_password,
+        permissions: Permissions::all(),
+    })
+    .expect("the security handler is set up");
+    encrypt_and_save(document(1, None), &state)
+}
+
+fn encrypt_and_save(mut document: Document, state: &EncryptionState) -> Vec<u8> {
+    document.encrypt(state).expect("the document is encrypted");
     save(document)
 }
 

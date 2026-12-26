@@ -94,6 +94,22 @@ fn detects_formats() {
             entry: None,
         })
     ));
+    let audiobook = RawZip {
+        entries: vec![RawEntry::stored(
+            "manifest.json",
+            br#"{"metadata":{"title":"Heard"},
+                "readingOrder":[{"href":"track.mp3","type":"audio/mpeg"}]}"#,
+        )],
+        ..RawZip::default()
+    }
+    .build();
+    assert!(matches!(
+        detect(&audiobook),
+        Err(PublicationError::Unreadable {
+            kind: Unreadable::UnsupportedPackage,
+            entry: Some(0),
+        })
+    ));
     assert!(matches!(
         detect(&raw_zip("../x")),
         Err(PublicationError::Hostile {

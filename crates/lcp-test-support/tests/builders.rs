@@ -12,7 +12,10 @@ use std::io::{Cursor, Read};
 
 use lcp_test_support::certs::{self, ChainOptions};
 use lcp_test_support::epub::{EpubBuilder, Method, PACKAGE_PATH};
-use lcp_test_support::pdf::{empty_password_pdf, password_protected_pdf, sample_pdf};
+use lcp_test_support::pdf::{
+    aes256_empty_password_pdf, aes256_password_protected_pdf, empty_password_pdf,
+    password_protected_pdf, sample_pdf,
+};
 use lcp_test_support::png::{jpeg_stub, png_1x1};
 use lcp_test_support::raw_zip::{RawEntry, RawZip};
 use time::{Date, Month};
@@ -276,11 +279,18 @@ fn pdfs() {
     assert_eq!(sample.title.as_deref(), Some("T"));
     assert!(!sample.encrypted);
 
-    let locked = load(password_protected_pdf());
-    assert!(locked.encrypted);
-    assert_eq!(locked.page_count, 0);
+    for locked in [password_protected_pdf(), aes256_password_protected_pdf()] {
+        let locked = load(locked);
+        assert!(locked.encrypted);
+        assert_eq!(locked.page_count, 0);
+    }
+    for open in [empty_password_pdf(), aes256_empty_password_pdf()] {
+        let open = load(open);
+        assert!(open.encrypted);
+        assert_eq!(open.page_count, 1);
+    }
 
-    let open = load(empty_password_pdf());
-    assert!(open.encrypted);
-    assert_eq!(open.page_count, 1);
+    for aes256 in [aes256_password_protected_pdf(), aes256_empty_password_pdf()] {
+        assert!(aes256.windows(6).any(|window| window == b"/AESV3"));
+    }
 }

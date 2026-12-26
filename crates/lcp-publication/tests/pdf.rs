@@ -23,7 +23,10 @@ use lcp_publication::error::{DecryptionFailure, Hostile, LimitKind, PublicationE
 use lcp_publication::limits::Limits;
 use lcp_publication::pdf::{Cover, CoverType, PdfOptions, decrypt, inspect, protect};
 use lcp_publication::protected::{ProtectedPublication, PublicationFormat};
-use lcp_test_support::pdf::{empty_password_pdf, password_protected_pdf, sample_pdf};
+use lcp_test_support::pdf::{
+    aes256_empty_password_pdf, aes256_password_protected_pdf, empty_password_pdf,
+    password_protected_pdf, sample_pdf,
+};
 use lcp_test_support::png::{jpeg_stub, png_1x1};
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -156,6 +159,15 @@ fn protects_sample_pdf() {
     let mut not_pdf = manifest.clone();
     not_pdf["readingOrder"][0]["type"] = json!("text/html");
     assert!(!validator.is_valid(&not_pdf));
+    let mut string_length = manifest.clone();
+    string_length["readingOrder"][0]["properties"]["encrypted"]["originalLength"] = json!("10");
+    assert!(!validator.is_valid(&string_length));
+    let mut no_algorithm = manifest.clone();
+    no_algorithm["readingOrder"][0]["properties"]["encrypted"]
+        .as_object_mut()
+        .unwrap()
+        .remove("algorithm");
+    assert!(!validator.is_valid(&no_algorithm));
     let mut untitled = manifest;
     untitled["metadata"]
         .as_object_mut()
@@ -305,10 +317,9 @@ fn refuses_hostile_pdfs() {
         refused(b"%PDF-1.7\nnot a document\n"),
         Unreadable::PdfUnreadable
     );
-    assert_eq!(
-        refused(&password_protected_pdf()),
-        Unreadable::PdfPasswordProtected
-    );
+    for locked in [password_protected_pdf(), aes256_password_protected_pdf()] {
+        assert_eq!(refused(&locked), Unreadable::PdfPasswordProtected);
+    }
     assert_eq!(refused(&sample_pdf(0, None)), Unreadable::PdfPageCount);
 
     let pdf = sample_pdf(1, None);
@@ -326,10 +337,34 @@ fn refuses_hostile_pdfs() {
     };
     assert!(protect_with(&pdf, &key, &options(None, "f.pdf"), &limits).is_ok());
 
-    let open = empty_password_pdf();
-    let (_, package) =
-        protect_with(&open, &key, &options(None, "f.pdf"), &Limits::default()).unwrap();
-    assert_eq!(decrypted(&package, &key).unwrap(), open);
+    for open in [empty_password_pdf(), aes256_empty_password_pdf()] {
+        let (protected, package) =
+            protect_with(&open, &key, &options(None, "f.pdf"), &Limits::default()).unwrap();
+        assert_eq!(protected.number_of_pages, Some(1));
+        assert_eq!(decrypted(&package, &key).unwrap(), open);
+    }
+}
+
+#[test]
+fn refuses_a_manifest_over_the_document_limit() {
+    let key = ContentKey::generate().unwrap();
+    let pdf = sample_pdf(1, Some(&"x".repeat(1000)));
+    let within = |max_document_bytes| Limits {
+        max_document_bytes,
+        ..Limits::default()
+    };
+    let protected = |max| protect_with(&pdf, &key, &options(None, "f.pdf"), &within(max));
+
+    let (_, package) = protected(u64::MAX).unwrap();
+    let length = serde_json::to_vec(&manifest_of(&package)).unwrap().len() as u64;
+    assert!(matches!(
+        protected(length - 1),
+        Err(PublicationError::LimitExceeded {
+            kind: LimitKind::DocumentBytes
+        })
+    ));
+    let (_, package) = protected(length).unwrap();
+    assert!(inspect(Cursor::new(&package), &within(length)).is_ok());
 }
 
 /// A key under which the last byte of the last block of `entry` is no pad
@@ -556,6 +591,19 @@ fn refuses_hostile_packages() {
         refusal(decrypted(&none, &key)),
         Unreadable::UnsupportedPackage
     );
+    let mixed = changed(&|m| {
+        m["readingOrder"] = json!([link.clone(), { "href": "a.mp3", "type": "audio/mpeg" }]);
+    });
+    let untyped = changed(&|m| {
+        m["readingOrder"][0].as_object_mut().unwrap().remove("type");
+    });
+    let empty = changed(&|m| m["readingOrder"] = json!([]));
+    let absent = changed(&|m| {
+        m.as_object_mut().unwrap().remove("readingOrder");
+    });
+    for package in [&none, &mixed, &untyped, &empty, &absent] {
+        assert_eq!(refusal(inspected(package)), Unreadable::UnsupportedPackage);
+    }
 
     for member in ["scheme", "algorithm"] {
         let other = changed(&|m| {
@@ -659,7 +707,7 @@ fn refuses_hostile_packages() {
             refusal(decrypted(&package, &key)),
             Unreadable::MalformedManifest
         );
-        assert!(inspected(&package).unwrap().documents.is_empty());
+        assert_eq!(refusal(inspected(&package)), Unreadable::UnsupportedPackage);
     }
 
     let localised = changed(&|m| m["metadata"]["title"] = json!({ "en": "Hostile" }));

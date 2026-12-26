@@ -26,7 +26,8 @@ pub enum Inspection {
 ///
 /// A ZIP with `META-INF/container.xml` is read as an EPUB by
 /// [`epub::inspect()`], else one with `manifest.json` at its root as an LCP for
-/// PDF package by [`pdf::inspect()`]. The format does not say that the
+/// PDF package by [`pdf::inspect()`], which refuses the manifest of any other
+/// Readium package, such as an audiobook. The format does not say that the
 /// publication is protected: the report does.
 ///
 /// # Errors

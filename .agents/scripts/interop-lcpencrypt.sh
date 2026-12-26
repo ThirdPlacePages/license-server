@@ -39,7 +39,11 @@ MAIN_ROOT="$(dirname "$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --g
 DOC="$REPO_ROOT/docs/implementation/interoperability.md"
 BUILD_CONTAINER=tpp-interop-build
 RUN_CONTAINER=tpp-interop-run
-IMAGE=tpp-interop-runtime
+GO_IMAGE=golang:1.24-trixie@sha256:5835f052b784aa39f2fe9070def3568605c8bc3fcd810f10402066348b61e716
+DEBIAN_DIGEST=faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+DEBIAN_IMAGE=debian:trixie-slim@sha256:$DEBIAN_DIGEST
+# Named after the base, so that a new digest builds a new image.
+IMAGE=tpp-interop-runtime:${DEBIAN_DIGEST:0:12}
 VOLUME=tpp-interop-gomod
 TESTED_COMMIT=27d193dcf5d51d2e9a61073d708ec7cfac1c2db4
 
@@ -91,13 +95,15 @@ cargo_test lcp-crypto interop_openssl write_signature
 echo "Building lcpencrypt from $TAG."
 docker run --rm --name "$BUILD_CONTAINER" \
     -v "$SOURCE":/src:ro -v "$WORK/bin":/out -v "$VOLUME":/go/pkg/mod \
-    -e GOFLAGS=-buildvcs=false -e CGO_ENABLED=1 -w /src golang:1.24-trixie bash -c '
+    -e GOFLAGS=-buildvcs=false -e CGO_ENABLED=1 -w /src "$GO_IMAGE" bash -c '
     apt-get update -qq && apt-get install -y -qq gcc libc6-dev libmupdf-dev >/dev/null &&
-    GOCACHE=/tmp/gocache go build -o /out/lcpencrypt ./cmd/lcpencrypt'
+    GOCACHE=/tmp/gocache go build -o /out/lcpencrypt ./cmd/lcpencrypt &&
+    go version /out/lcpencrypt >/out/go-version'
+read -r _ GO_VERSION _ <"$WORK/bin/go-version"
 
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-    docker build -t "$IMAGE" - <<'DOCKERFILE'
-FROM debian:trixie-slim
+    docker build -t "$IMAGE" - <<DOCKERFILE
+FROM $DEBIAN_IMAGE
 RUN apt-get update && apt-get install -y --no-install-recommends openssl python3 && rm -rf /var/lib/apt/lists/*
 DOCKERFILE
 fi
@@ -181,6 +187,7 @@ tee "$WORK/result.md" <<RESULT
 - RSA signature, ours to OpenSSL: $RSA_OURS
 - RSA signature, OpenSSL to ours: $RSA_THEIRS
 - lcp-server: $TAG ($COMMIT)
+- Go that built lcpencrypt: $GO_VERSION
 - OpenSSL in the container: $OPENSSL_VERSION
 - date: $DATE
 RESULT
@@ -191,7 +198,7 @@ if [[ "$RECORD" == true ]]; then
         exit 1
     }
     read -r _ VERSION _ <<<"$OPENSSL_VERSION"
-    echo "| $DATE | $TAG \`${COMMIT:0:7}\` | $VERSION | $OURS_EPUB | $OURS_PDF | $THEIRS_EPUB | $THEIRS_PDF | $CHAIN | $RSA_OURS | $RSA_THEIRS |" >>"$DOC"
+    echo "| $DATE | $TAG \`${COMMIT:0:7}\` | ${GO_VERSION#go} | $VERSION | $OURS_EPUB | $OURS_PDF | $THEIRS_EPUB | $THEIRS_PDF | $CHAIN | $RSA_OURS | $RSA_THEIRS |" >>"$DOC"
     echo "Recorded in $DOC."
 fi
 

@@ -256,7 +256,8 @@ An entry's state is `Clear`, `Directory`, `Obfuscated` with its algorithm, or `E
 | The archive holds | Result |
 |---|---|
 | `META-INF/container.xml` | `Inspection::Epub`, holding what [`epub::inspect`](#inspecting) returns |
-| else `manifest.json` at its root | `Inspection::Pdf`, holding what [`pdf::inspect`](lcp-publication-pdf.md#reading-a-package) returns |
+| else `manifest.json` at its root, its `readingOrder` not empty and every link of type `application/pdf` | `Inspection::Pdf`, holding what [`pdf::inspect`](lcp-publication-pdf.md#reading-a-package) returns |
+| else `manifest.json` at its root with any other `readingOrder`, such as an audiobook's | `Unreadable`, `UnsupportedPackage` |
 | neither | `Unreadable`, `UnsupportedPackage` |
 
 An input that is not a ZIP, a bare PDF included, is `Unreadable`, `NotZip`. `Inspection` is `#[non_exhaustive]`. The format does not say that a publication is protected: the report does, with `lcp_protected` for an EPUB and the `scheme` of each document for a PDF. Errors are otherwise those of the format's `inspect`. The input is read from its start twice, once to detect and once to inspect.

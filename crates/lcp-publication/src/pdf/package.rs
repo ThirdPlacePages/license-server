@@ -5,7 +5,7 @@ use std::io::{Read, Seek, Write};
 use lcp_crypto::profile::AES256_CBC_URI;
 use lcp_crypto::secret::ContentKey;
 
-use crate::error::{DecryptionFailure, PublicationError, Unreadable};
+use crate::error::{DecryptionFailure, Hostile, PublicationError, Unreadable};
 use crate::limits::Limits;
 use crate::path::{self, Reference};
 use crate::pipeline;
@@ -57,11 +57,16 @@ pub struct PdfResource {
 
 /// Reports what the LCP for PDF package `input` holds, without a key.
 ///
+/// Every link of `readingOrder` must have the type `application/pdf` (PDF-16),
+/// and there must be at least one: another Readium package, such as an
+/// audiobook, is refused.
+///
 /// # Errors
 ///
 /// - [`PublicationError::Unreadable`] when the input is not a ZIP, has no
 ///   `manifest.json`, or its manifest is not a JSON object within the limits
-///   of record 0017.
+///   of record 0017, and with `UnsupportedPackage` when `readingOrder` is empty
+///   or holds a link of another type than `application/pdf`.
 /// - [`PublicationError::Hostile`] for a ZIP that another reader could read
 ///   differently, and for an `href` of `readingOrder` or of the cover that is
 ///   not a local reference.
@@ -72,6 +77,17 @@ pub fn inspect<R: Read + Seek>(
     limits: &Limits,
 ) -> Result<PdfInspection, PublicationError> {
     let (archive, manifest, manifest_entry) = open(input, limits)?;
+    if manifest.reading_order.is_empty()
+        || manifest
+            .reading_order
+            .iter()
+            .any(|link| link.media_type.as_deref() != Some(PDF_MEDIA_TYPE))
+    {
+        return Err(PublicationError::Unreadable {
+            kind: Unreadable::UnsupportedPackage,
+            entry: Some(manifest_entry),
+        });
+    }
     let mut documents = Vec::new();
     for link in manifest.reading_order {
         let Some(href) = link.href else {
@@ -111,7 +127,7 @@ pub fn inspect<R: Read + Seek>(
 ///
 /// # Errors
 ///
-/// Those of [`inspect()`] on the archive and the manifest, and:
+/// Those of [`inspect()`] on opening the archive and reading the manifest, and:
 ///
 /// - [`PublicationError::Unreadable`] with `MalformedManifest` for a member of
 ///   `readingOrder` of the wrong JSON type, `UnsupportedPackage` without
@@ -210,10 +226,11 @@ fn entry_of<'a, R: Read + Seek>(
     href: &str,
     manifest_entry: usize,
 ) -> Result<Option<&'a EntryInfo>, PublicationError> {
-    Ok(
-        match path::resolve("", href, false, Some(manifest_entry))? {
-            Reference::Local(name) => archive.find(&name),
-            Reference::Remote => None,
-        },
-    )
+    let Reference::Local(name) = path::resolve("", href, false, Some(manifest_entry))? else {
+        return Err(PublicationError::Hostile {
+            kind: Hostile::Reference,
+            entry: Some(manifest_entry),
+        });
+    };
+    Ok(archive.find(&name))
 }

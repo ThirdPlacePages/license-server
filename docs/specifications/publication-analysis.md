@@ -274,7 +274,7 @@ The publication and PDF parsers read untrusted files. We: unless a row says othe
 | Unexpected XML encoding | Parser differential | Accept UTF-8 and UTF-16 only | EPUB33 §3.9 |
 | Input already protected: `license.lcpl`, or an `encryption.xml` entry whose algorithm is not a font obfuscation (an LCP entry, another DRM) | Unreadable output | Reject; font obfuscation is not DRM and is kept (AMB-PUB-2) | Inference |
 | Obfuscation entry naming a resource that is not a font | It would ship without LCP encryption | Reject (AMB-PUB-2) | EPUB33 §4.4; Inference |
-| Hostile or password-protected PDF | Parser exploit or exhaustion; a second password prompt after LCP | Time and memory limits; reject a PDF that needs a password to open | [qpdf](https://qpdf.readthedocs.io/en/stable/encryption.html); Inference |
+| Hostile or password-protected PDF | Parser exploit or exhaustion; a second password prompt after LCP | Reject a PDF that needs a password to open and one that makes the parser panic. The parser's time, stack and memory are not bounded in-process until process isolation is built ([record 0018](../decisions/0018-publication-processing-details.md), decision 7; delegated decision of the unsupervised run) | [qpdf](https://qpdf.readthedocs.io/en/stable/encryption.html); Inference |
 
 ## Ambiguities
 

@@ -10,7 +10,7 @@ It depends on no crate of ours. It returns bytes, so any crate, `lcp-crypto` inc
 |---|---|
 | [`certs`](#certificates) | `TestChain`, `TestCertificate`, `ChainOptions`, `chain`, `chain_with`, `shared_chain`, `ec_certificate_der` |
 | [`epub`](#epubs) | `EpubBuilder`, `Method`, `PACKAGE_PATH` |
-| [`pdf`](#pdfs) | `sample_pdf`, `password_protected_pdf`, `empty_password_pdf` |
+| [`pdf`](#pdfs) | `sample_pdf`, `password_protected_pdf`, `empty_password_pdf`, `aes256_password_protected_pdf`, `aes256_empty_password_pdf` |
 | [`png`](#images) | `png_1x1`, `jpeg_stub` |
 | [`raw_zip`](#hand-written-zips) | `RawZip`, `RawEntry`, `RawLayout`, `deflate`, `descriptor`, `unix_mode` |
 
@@ -60,7 +60,7 @@ A chain is a self-signed root and the provider certificate it issues, both X.509
 
 ## PDFs
 
-`sample_pdf` writes a PDF 1.7 with `lopdf`: the asked number of pages, each showing `Page n` in Helvetica, an optional `Title` and a file identifier. `password_protected_pdf` and `empty_password_pdf` are a one-page sample encrypted by the standard security handler (RC4, 128 bits) with a user password of `user` or an empty one.
+`sample_pdf` writes a PDF 1.7 with `lopdf`: the asked number of pages, each showing `Page n` in Helvetica, an optional `Title` and a file identifier. `password_protected_pdf` and `empty_password_pdf` are a one-page sample encrypted by the standard security handler (RC4, 128 bits) with a user password of `user` or an empty one. `aes256_password_protected_pdf` and `aes256_empty_password_pdf` are the same under AES-256 (`V` 5, revision 6), with a fixed file encryption key.
 
 ## Images
 

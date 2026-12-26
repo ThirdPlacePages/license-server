@@ -6,6 +6,11 @@ use flate2::Compression;
 use flate2::write::ZlibEncoder;
 
 const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n'];
+/// The end of `IHDR`: bit depth 8, greyscale, Deflate, adaptive filtering, not
+/// interlaced.
+const HEADER_FORMAT: [u8; 5] = [8, 0, 0, 0, 0];
+/// One scanline: filter type "none", then one black pixel.
+const SCANLINE: [u8; 2] = [0, 0];
 
 /// A valid 1×1 greyscale PNG (PNG specification, datastream structure and
 /// critical chunks).
@@ -13,13 +18,11 @@ pub fn png_1x1() -> Vec<u8> {
     let mut header = Vec::new();
     header.extend_from_slice(&1u32.to_be_bytes());
     header.extend_from_slice(&1u32.to_be_bytes());
-    // Bit depth 8, greyscale, Deflate, adaptive filtering, not interlaced.
-    header.extend_from_slice(&[8, 0, 0, 0, 0]);
+    header.extend_from_slice(&HEADER_FORMAT);
 
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
-    // One scanline: filter type "none", then one black pixel.
     encoder
-        .write_all(&[0, 0])
+        .write_all(&SCANLINE)
         .expect("writing to memory succeeds");
     let data = encoder.finish().expect("writing to memory succeeds");
 

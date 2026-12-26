@@ -12,6 +12,10 @@ use crate::protected::{ProtectedPublication, PublicationFormat};
 
 use super::{MANIFEST, PUBLICATION, manifest};
 
+/// What the input must start with, at offset 0: `lopdf` would accept bytes
+/// before the header.
+const PDF_HEADER: &[u8] = b"%PDF-";
+
 /// What goes into a package besides the PDF.
 #[derive(Debug, Clone, Copy)]
 pub struct PdfOptions<'a> {
@@ -77,7 +81,8 @@ impl CoverType {
 ///
 /// - [`PublicationError::InputTooLarge`] over
 ///   [`Limits::max_input_bytes`], and [`PublicationError::LimitExceeded`] for
-///   a cover over [`Limits::max_entry_bytes`].
+///   a cover over [`Limits::max_entry_bytes`] or a manifest, which holds the
+///   title, over [`Limits::max_document_bytes`].
 /// - [`PublicationError::Unreadable`] when the input does not start with
 ///   `%PDF-`, cannot be parsed, needs a password to open, has no page or has
 ///   no title from any source.
@@ -104,25 +109,24 @@ pub fn protect<R: Read + Seek, W: Write + Seek>(
             kind: LimitKind::EntryBytes,
         });
     }
-
-    let mut package = PackageWriter::new(output);
-    let length = package.encrypt_entry(
-        PUBLICATION,
-        &mut pdf.as_slice(),
-        u64::try_from(pdf.len()).unwrap_or(u64::MAX),
-        key,
-        false,
-        None,
-    )?;
-    if let Some(cover) = options.cover {
-        package.write_stored(cover.media_type.entry_name(), cover.bytes, None)?;
-    }
+    let length = u64::try_from(pdf.len()).unwrap_or(u64::MAX);
     let manifest = manifest::write(
         &title,
         number_of_pages,
         length,
         options.cover.map(|cover| cover.media_type),
     )?;
+    if u64::try_from(manifest.len()).map_or(true, |len| len > limits.max_document_bytes) {
+        return Err(PublicationError::LimitExceeded {
+            kind: LimitKind::DocumentBytes,
+        });
+    }
+
+    let mut package = PackageWriter::new(output);
+    package.encrypt_entry(PUBLICATION, &mut pdf.as_slice(), length, key, false, None)?;
+    if let Some(cover) = options.cover {
+        package.write_stored(cover.media_type.entry_name(), cover.bytes, None)?;
+    }
     package.write_deflated(MANIFEST, &manifest, None)?;
     package.finish()?.flush().map_err(PublicationError::Io)?;
 
@@ -159,15 +163,16 @@ fn read_input<R: Read + Seek>(mut input: R, limits: &Limits) -> Result<Vec<u8>, 
 }
 
 /// The title of the PDF's metadata, if any, and its number of pages.
+///
+/// Without a usable password `lopdf` counts no page, so an encrypted PDF with a
+/// count of 0 is one that needs a password.
 fn read_metadata(pdf: &[u8]) -> Result<(Option<String>, u32), PublicationError> {
-    // `lopdf` would accept bytes before the header.
-    if !pdf.starts_with(b"%PDF-") {
+    if !pdf.starts_with(PDF_HEADER) {
         return Err(unreadable(Unreadable::NotPdf));
     }
     let Ok(Ok(metadata)) = catch_unwind(|| lopdf::Document::load_metadata_mem(pdf)) else {
         return Err(unreadable(Unreadable::PdfUnreadable));
     };
-    // Without a usable password `lopdf` counts no page.
     if metadata.page_count == 0 {
         return Err(unreadable(if metadata.encrypted {
             Unreadable::PdfPasswordProtected

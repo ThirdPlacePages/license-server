@@ -68,6 +68,7 @@ A publication with nothing to encrypt is refused (`NothingToEncrypt`): its prote
 - It is held in memory, up to the input limit, for `lopdf`.
 - A PDF that `lopdf` reports as encrypted with a page count of 0 needs a password and is refused. One that opens with an empty password is accepted.
 - A panic inside a third-party parser is caught and reported as unreadable input.
+- The stack and memory of the PDF parser are not bounded in-process until process isolation is built. A stack overflow in `lopdf` aborts the process, and a chain of streams whose `/Length` refers to the next one causes it (probed on 2026-12-26 with `lopdf` 0.48.0). Delegated decision of the unsupervised run, 2026-12-26: a known limit, as record 0013 already leaves the time and memory of third-party parsing to that phase.
 
 ### 8. Decryption output
 
@@ -96,6 +97,7 @@ An entry name is the UTF-8 of the stored name bytes. An Info-ZIP Unicode Path (`
 ## Consequences
 
 - Protecting a PDF takes memory the size of the PDF.
+- A hostile PDF can abort the process that protects it.
 - Deflated XHTML that compresses beyond 200:1, past 1 MiB inflated, is refused.
 - Obfuscated fonts stay readable without a licence.
 - Remote resources stay remote.

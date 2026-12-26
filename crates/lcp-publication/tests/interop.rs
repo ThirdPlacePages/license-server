@@ -14,7 +14,7 @@
 
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
@@ -26,8 +26,10 @@ use lcp_publication::limits::Limits;
 use lcp_publication::pdf::{self, PdfOptions};
 use lcp_test_support::epub::EpubBuilder;
 use lcp_test_support::pdf::sample_pdf;
+use percent_encoding::percent_decode_str;
 
 const ENCRYPTION: &str = "META-INF/encryption.xml";
+const EMPTY: &str = "OEBPS/text/empty.xhtml";
 
 fn work_directory() -> PathBuf {
     std::env::var_os("LCP_INTEROP_DIR")
@@ -153,6 +155,36 @@ fn encrypted_paths(protected: &[u8]) -> Result<Vec<String>, String> {
     Ok(paths)
 }
 
+/// The paths `encryption.xml` names, found by scanning its text rather than by
+/// our XML reader: the `URI` of each `CipherReference` start tag.
+fn declared_paths(encryption: Option<&Vec<u8>>) -> Result<BTreeSet<String>, String> {
+    let bytes = encryption.ok_or("there is no encryption.xml")?;
+    let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+    let mut paths = BTreeSet::new();
+    for tag in text.split('<') {
+        let name = tag
+            .split(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>')
+            .next()
+            .unwrap_or_default();
+        if name.rsplit(':').next() != Some("CipherReference") {
+            continue;
+        }
+        let uri = tag
+            .split_once("URI=\"")
+            .and_then(|(_, value)| value.split_once('"'))
+            .ok_or("a CipherReference without a double-quoted URI")?
+            .0;
+        let path = percent_decode_str(uri)
+            .decode_utf8()
+            .map_err(|e| e.to_string())?;
+        paths.insert(path.into_owned());
+    }
+    if paths.is_empty() {
+        return Err("no CipherReference found".to_owned());
+    }
+    Ok(paths)
+}
+
 fn check_epub(report: &mut Report, work: &Path) {
     let original = files(&read(&work.join("input/sample.epub")).unwrap());
     let protected = read(&work.join("lcpencrypt/sample.epub"));
@@ -178,11 +210,49 @@ fn check_epub(report: &mut Report, work: &Path) {
         );
         return;
     };
+    let protected = files(&protected);
 
-    let different: Vec<&String> = paths
+    let declared = declared_paths(protected.get(ENCRYPTION));
+    report.check(
+        "epub: the inspection reports every entry encryption.xml names",
+        declared.clone().and_then(|declared| {
+            let missed: Vec<&String> = declared
+                .iter()
+                .filter(|path| !paths.contains(path))
+                .collect();
+            if missed.is_empty() {
+                Ok(())
+            } else {
+                Err(format!("missed: {missed:?}"))
+            }
+        }),
+    );
+    let declared = declared.unwrap_or_default();
+
+    let mut different: Vec<&String> = declared
         .iter()
-        .filter(|path| !original.contains_key(*path) || decrypted.get(*path) != original.get(*path))
+        .filter(|path| !original.contains_key(*path))
         .collect();
+    let mut changed = Vec::new();
+    for (path, bytes) in &original {
+        let ours = decrypted.get(path);
+        if ours == Some(bytes) {
+            continue;
+        }
+        if !declared.contains(path) && ours.is_some() && ours == protected.get(path) {
+            changed.push(path);
+        } else {
+            different.push(path);
+        }
+    }
+    report.check(
+        "epub: the empty resource lcpencrypt encrypted decrypts to nothing",
+        match (declared.contains(EMPTY), decrypted.get(EMPTY)) {
+            (true, Some(bytes)) if bytes.is_empty() => Ok(()),
+            (false, _) => Err(format!("{EMPTY} is not encrypted")),
+            _ => Err(format!("{EMPTY} is missing or not empty")),
+        },
+    );
     report.check(
         "epub: decrypted entries equal the input",
         if different.is_empty() {
@@ -192,14 +262,11 @@ fn check_epub(report: &mut Report, work: &Path) {
         },
     );
 
-    for path in &paths {
+    for path in &declared {
         report.info(format!("epub: lcpencrypt encrypted {path}"));
     }
-    let protected = files(&protected);
-    for (path, bytes) in &original {
-        if !paths.contains(path) && protected.get(path) != Some(bytes) {
-            report.info(format!("epub: lcpencrypt changed or dropped clear {path}"));
-        }
+    for path in changed {
+        report.info(format!("epub: lcpencrypt changed clear {path}"));
     }
     for path in protected.keys() {
         if path != ENCRYPTION && !original.contains_key(path) {

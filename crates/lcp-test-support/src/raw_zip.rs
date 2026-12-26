@@ -17,6 +17,9 @@ const DEFLATED: u16 = 8;
 const DOS_TIME: u16 = 0;
 /// 1980-01-01 in MS-DOS form.
 const DOS_DATE: u16 = 0x0021;
+/// The comment length, disk number start and internal attributes of a central
+/// directory header, two bytes each.
+const NO_COMMENT_DISK_OR_INTERNAL_ATTRIBUTES: [u8; 6] = [0; 6];
 
 /// One entry of a [`RawZip`]. Every field is written as it stands, so a test
 /// can make any of them false.
@@ -138,10 +141,7 @@ impl RawEntry {
         put_u32(zip, self.uncompressed_size_value());
         put_u16(zip, length16(name.len()));
         put_u16(zip, length16(self.central_extra.len()));
-        // Comment length, disk number start and internal attributes.
-        put_u16(zip, 0);
-        put_u16(zip, 0);
-        put_u16(zip, 0);
+        zip.extend_from_slice(&NO_COMMENT_DISK_OR_INTERNAL_ATTRIBUTES);
         put_u32(zip, self.external_attributes);
         put_u32(zip, local_offset);
         zip.extend_from_slice(name);
@@ -196,7 +196,8 @@ impl RawZip {
         self.build_with_layout().0
     }
 
-    /// The bytes of the archive and where its headers are.
+    /// The bytes of the archive and where its headers are. The end record is
+    /// that of APPNOTE §4.3.16.
     pub fn build_with_layout(&self) -> (Vec<u8>, RawLayout) {
         let mut zip = self.prefix.clone();
         let mut local_headers = Vec::new();
@@ -226,7 +227,6 @@ impl RawZip {
         let central_directory = directory_start..zip.len();
         zip.extend_from_slice(&self.between_directory_and_end);
 
-        // APPNOTE §4.3.16.
         let end_start = zip.len();
         let count = self
             .total_entries_override
