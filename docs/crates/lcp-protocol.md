@@ -47,3 +47,63 @@ With only one of the two groups, one of the forms gives the same bytes. No produ
 **Refusals.** A number that is not an integer (a fraction, an exponent, `-0`, or an integer beyond the `u64` and `i64` ranges) is `CanonicalError::UnsupportedNumber`, with the pointer of the first one in canonical order. No string is refused: a document we did not create may hold any character, and the two forms exist to verify it.
 
 **Compact JSON.** `Value::to_json_bytes` is the same writer for serialising a document: it keeps member order, escapes as `ObservedServer` and cannot fail. A number that is not an integer is written from its `f64` value (`1E2` as `100.0`), so its text can differ from the input's. The output reads back to an equal tree, but it can be longer than the input it came from, so reading it back may need a larger `Limits::max_bytes`.
+
+
+### violation
+
+What is wrong with a License or Status Document ([record 0017](../decisions/0017-reading-and-canonicalising-documents.md)). Which breaches are errors and which are warnings is decided by that record.
+
+- An **error** refuses the document. `ProtocolError::Invalid` holds the errors; `ProtocolError::Json` holds a `JsonError` for input that is not JSON within the limits.
+- A **warning** keeps the document and is recorded on it.
+
+Errors and warnings are collected while the document is read, so one reading reports all of them, not only the first. Each `Violation` has:
+
+- `path`: a `JsonPointer` to the member at fault, or to where a missing one belongs;
+- `kind`: a `ViolationKind`;
+- `requirement`: the ID of the rule broken in the [feature matrix](../implementation/feature-matrix.md), such as `LCP-3.5-8` or `LSD-schema-2`.
+
+No message holds a value from the input.
+
+| `ViolationKind` | Severity | Meaning |
+|---|---|---|
+| `MissingMember` | error | A required member is absent. |
+| `WrongType` | error | A member is not of the JSON type it takes, whether required or optional. |
+| `RelNotStrings` | error | A link's `rel` is neither a string nor a non-empty array of strings. |
+| `NotInteger` | error | A number is not an integer. |
+| `OutOfRange` | error | A number is outside the range of its member. |
+| `NotRfc3339` | error | A date is not one the [dates of record 0017](../decisions/0017-reading-and-canonicalising-documents.md#dates) accept. |
+| `NotBase64` | error | Key material is not standard padded Base64. |
+| `UnknownValue` | error | A value is outside an enumeration. |
+| `MissingLink` | error | No link has a required relation. |
+| `NotUri`, `NotUriTemplate` | warning | A value is not an RFC 3986 URI with a scheme, or not an RFC 6570 URI Template, where one is expected. |
+| `InvalidLength` | warning | A `length` is not a non-negative integer. |
+| `InvalidHash` | warning | A `hash` is not 32 bytes in Base64 or hex. |
+| `NegativeRight` | warning | A negative `print` or `copy`, read as unconstrained. |
+| `ExtraMember` | warning | A member that is not allowed there, ignored. |
+| `DuplicateLink` | warning | A link identical to an earlier one. |
+| `TemplatedLink` | warning | A templated link where the specification expects none. |
+
+**The cap.** `Violations` keeps the first `MAX_VIOLATIONS` (100) errors, and likewise the first 100 warnings; `omitted()` counts the rest.
+
+### link
+
+`Link` is the Link Object of LCP §3.5 and LSD §2.5, read from a `links` array. It gives `href`, `rel` (always at least one relation; `has_rel` looks for one), `title`, `media_type` (the `type` member), `templated` (false when absent), `profile`, `length` and `hash` (the 32 bytes of the SHA-256). `rel` is read as a string or an array of strings and `hash` as Base64 or hex ([record 0011](../decisions/0011-license-wire-format.md)). Unknown members, relations and extension URIs are accepted; unknown members stay in the value tree only.
+
+Where a rule has two IDs, the first is the License Document's and the second the Status Document's.
+
+| Member | Rule | Severity | Requirement |
+|---|---|---|---|
+| element | an object | error | LCP-3.5-1 / LSD-2.5-1 |
+| `href` | required string | error | LCP-3.5-2 / LSD-2.5-2 |
+| `rel` | required; a string, or a non-empty array of strings | error | LCP-3.5-3 / LSD-2.5-3 |
+| `title` | optional string | error | LCP-3.5-4 / LSD-2.5-4 |
+| `type` | optional string | error | LCP-3.5-5 / LSD-2.5-5 |
+| `templated` | optional boolean | error | LCP-3.5-6 / LSD-2.5-6 |
+| `profile` | optional string | error | LCP-3.5-7 / LSD-2.5-7 |
+| `profile` | a URI | warning | LCP-schema-12 |
+| `href` | a URI Template if `templated` is true, else a URI | warning | LCP-schema-11 |
+| `length` | a non-negative integer, else read as absent; a string is not converted | warning | LCP-3.5-8 |
+| `hash` | 32 bytes in Base64 or hex, else read as absent | warning | LCP-3.5-9 |
+| the array | no two elements with the same canonical form; an element without one is not compared | warning | LCP-schema-4 / LSD-schema-3 |
+
+A link with an error is left out of the links read; its document is refused. A link with only warnings is kept.
