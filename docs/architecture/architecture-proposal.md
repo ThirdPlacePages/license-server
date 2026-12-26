@@ -30,9 +30,9 @@ The nine crates below are the crate set (ARCH-1, [record 0009](../decisions/0009
 | `lcp-service` | library | Application services: typed settings, key material, use cases that combine store, licence, publication and crypto; the only place they meet | all of the above | `Service`, `Settings`, `AdminError`, use-case methods |
 | `lcp-api` | app (library and binary) | Axum routers: the admin API and the reader-facing LSD and licence routes on separate listeners, health, OpenAPI; parses the configuration file and environment | `lcp-service` | `admin_router(Service)`, `reader_router(Service)`, `run(Profiles)` |
 | `lcp-cli` | app (binary) | Commands for operators and offline tools; parses the configuration file and environment | `lcp-service`, `lcp-publication`, `lcp-license`, `lcp-protocol` | `lcp` commands, `run(Profiles)` |
-| `lcp-test-support` | test helper, not published | Throwaway root and provider certificates and keys generated at test time, sample publications built by code, database containers | `lcp-crypto` | builders used as `dev-dependencies` |
+| `lcp-test-support` | test helper, not published | Throwaway root and provider certificates and keys generated at test time, sample publications built by code and, later, database containers | none | builders used as `dev-dependencies` |
 
-`lcp-test-support` exists because `lcp-license`, `lcp-service`, `lcp-api` and `lcp-cli` all need the same throwaway certificate chain, and `AGENTS.md` keeps every key, test ones included, out of the repository; generating them at test time satisfies both.
+`lcp-test-support` exists because `lcp-license`, `lcp-service`, `lcp-api` and `lcp-cli` all need the same throwaway certificate chain, and `AGENTS.md` keeps every key, test ones included, out of the repository; generating them at test time satisfies both. It depends on no crate of ours: it returns bytes, so `lcp-crypto` can take it as a `dev-dependency` without a dependency cycle.
 
 ### Dependency graph
 

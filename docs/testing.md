@@ -44,6 +44,13 @@ Expected values come from the specifications, the Readium JSON schemas and vecto
 - Files copied from the Readium `lcp-specs` repository keep its BSD-3-Clause notice beside them.
 - No file produced by a Go server is committed ([record 0016](decisions/0016-clean-room-and-test-material.md)).
 
+## Test support
+
+Tests take certificates and publications from [`lcp-test-support`](crates/lcp-test-support.md), a `dev-dependency` that generates them while the tests run.
+
+- Never commit a key, a certificate with its key, or a publication made by a Go tool ([record 0016](decisions/0016-clean-room-and-test-material.md)).
+- A test that only needs some valid chain takes `certs::shared_chain()`, so RSA key generation is paid once per process.
+
 ## Storage and containers
 
 Tests that touch storage run on real database engines. None exists yet.
