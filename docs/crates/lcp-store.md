@@ -70,7 +70,20 @@ Several licence rows are locked in ascending id order. Every write that changes 
 
 ## Licences
 
-Filled when built.
+`license` holds `Issued` (`New`, which the admin API answers with `201`, and `Existing`, answered with `200`, [record 0015](../decisions/0015-api-access-and-privacy.md)) and four methods of `Store`. A licence is one `licenses` row, every field of `lcp_license::record::LicenseRecord` in its column (a loan's `renew_period` in whole seconds, `user.email` and `user.name` each as a state and, in clear only, a value), and one `license_material` row per profile, at `position` from 0 with the default profile first. Each profile's material is sealed under the current key-encryption key with AES-256-GCM: the plaintext is the byte `0x01`, then `content_key`, `key_check`, the encrypted `email` and the encrypted `name`, each as `0x00` (absent) or `0x01`, a four-byte big-endian length and the bytes; the associated data are `lcp-store license-material v1`, a zero byte, the licence id, a zero byte and the profile URI ([record 0022](../decisions/0022-storage-at-rest.md)). A sealed value copied to another row does not open (`SealedValueDoesNotOpen`), and any other plaintext is `CorruptValue`. No User Key is stored.
+
+`issue_license(request, &user_key, &profiles, &settings, now)` is one write transaction:
+
+1. Before any SQL, `publication_id`, `reference` and `user.id` are checked as admin strings (up to 255 characters).
+2. The publication row is locked as `withdraw_publication` locks it; an unknown id is `PublicationNotFound`.
+3. With a `reference` that a licence already has, `lcp_license::lifecycle::repeated_issue` answers: the same publication and `user.id` give `Existing` with that licence, anything else `ReferenceConflict`. This comes before the withdrawal, so a retry after a withdrawal still gets the licence sold (record 0022).
+4. A withdrawn publication is `PublicationWithdrawn`.
+5. The Content Key is opened and `lcp_license::issue::issue` makes the record at `now`; its refusals are `Issue(IssueError)`.
+6. The licence and its material are written and committed: `New`.
+
+Two Issues with one new `reference` for two publications do not share a lock on PostgreSQL: the unique index on `reference` settles them, and the loser, after its rollback, reads the winner's licence and answers as in step 3. On SQLite `BEGIN IMMEDIATE` runs them one after the other. The caller builds `request.publication` from the `PublicationRecord`.
+
+`license(id)` and `license_by_reference(reference)` read a record, `None` when there is none, each in one read transaction so the row and its material are one state. `record_certificate(id, sha256)` keeps the SHA-256 of the certificate that signed the licence, as `render_license` returns it, so a rotation or revocation of the certificate can find the licences it affects; it does not change `version`, and an unknown id is `LicenseNotFound`. A record read back is equal to the one issued and renders the same licence bytes. The `Debug` of `Issued` is that of the record, which shows no licence id, user value or key.
 
 ## Transitions
 
