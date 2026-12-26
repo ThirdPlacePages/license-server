@@ -21,6 +21,7 @@ hex = "0.4.3"
 iri-string = "0.7.16"
 jsonschema = { version = "0.67.0", default-features = false }
 lcp-crypto = { path = "crates/lcp-crypto" }
+lcp-license = { path = "crates/lcp-license" }
 lcp-protocol = { path = "crates/lcp-protocol" }
 lcp-test-support = { path = "crates/lcp-test-support" }
 lopdf = { version = "0.48.0", default-features = false }
@@ -34,6 +35,7 @@ rustls-webpki = { version = "0.103.17", default-features = false, features = ["s
 serde = "1.0.230"
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 sha2 = { version = "0.11.3", features = ["zeroize"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "sqlite-bundled", "migrate", "macros"] }
 testcontainers = { version = "0.29.2", default-features = false, features = ["aws-lc-rs"] }
 testcontainers-modules = { version = "0.16.0", default-features = false, features = ["postgres"] }
 thiserror = "2.0.24"

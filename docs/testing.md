@@ -53,7 +53,13 @@ Tests take certificates and publications from [`lcp-test-support`](crates/lcp-te
 
 ## Storage and containers
 
-Tests that touch storage run on real database engines. None exists yet.
+Tests that touch storage run on real database engines: SQLite files and PostgreSQL 17, never a mock (`AGENTS.md`, Definition of done).
+
+- A store test is written once, as `async fn name(engine: Engine)`, and listed in the file's one `common::on_both_engines!(name, …)`, which makes `sqlite::name` and `postgres::name`. `cargo test -p lcp-store sqlite::` runs the SQLite tests only, `postgres::` the PostgreSQL ones.
+- `TestDb::new(engine)` in `crates/lcp-store/tests/common/mod.rs` is a migrated database: a SQLite file in a fresh temporary directory, removed when it drops, or a PostgreSQL container of its own from [`lcp_test_support::postgres`](crates/lcp-test-support.md#postgresql), removed when it drops. `raw()` reaches the rows past the store.
+- Each PostgreSQL test starts its own container, named `tpp-lcp-test-*`, its port bound to `127.0.0.1`.
+- Without Docker the PostgreSQL tests fail. Run `cargo test -p lcp-store sqlite::` and `cargo test -p lcp-store --no-run`, and name the tests that did not run (`AGENTS.md`, Testing and merging).
+- Testcontainers' watchdog is off, so a run interrupted before its containers drop leaves them behind. Remove them with `docker ps -aq --filter name=tpp-lcp-test- | xargs docker rm -f`, only when that list is not empty.
 
 ## Interoperability
 
