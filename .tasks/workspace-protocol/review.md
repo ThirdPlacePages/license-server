@@ -16,6 +16,8 @@ Verdict: request changes. Matches plans and records, but the builders let throug
 10. 08, Nit, `status/build.rs:103`: `StatusDocument::to_json_bytes` sits in the builder module.
 11. 07/08, Nit: line comments in `link.rs`, `problem.rs` and tests.
 
+Outcomes: 1, 2, 4 to 11 fixed in 7be1087. 3 rejected: the admin API's problem types are its own HTTP contract and belong to the API task.
+
 ## 06-license-reading
 
 Verdict: approve with minor suggestions. The parsed tree keeps what signature verification needs.
@@ -25,6 +27,8 @@ Verdict: approve with minor suggestions. The parsed tree keeps what signature ve
 3. Nit, `license/parse.rs:89-115`: non-essential comments.
 4. Nit, `tests/license_parse.rs:324`: the observed-server fixture's canonical bytes are not checked.
 5. PO decision, `license/parse.rs:76`: `null` or a number in an optional member refuses the licence, where reading apps accept it.
+
+Outcomes: 1 to 4 fixed in 7be1087 (2: the warning now needs a templated link with no URI). 5 decided by the run as strict: the specification gives these members a type and no known producer writes null.
 
 ## 01-workspace-conventions, 02-json-parsing, 03-canonical-form
 
@@ -36,6 +40,8 @@ Verdict: approve with minor suggestions.
 4. 02/03, Nit: comments and rustdoc on private items.
 5. 02/03, Nit, `tests/json_parse.rs:400`: the 1 s timing bound adds flake risk and buys nothing.
 
+Outcomes: 1 to 4 fixed in 7be1087. 5 rejected: a parser building a pointer per element was measured to pass the 3 s bound.
+
 ## 04-reading-engine-links, 05-status-reading
 
 Verdict: approve with minor suggestions.
@@ -44,3 +50,5 @@ Verdict: approve with minor suggestions.
 2. 05, Nit, `status/parse.rs:149`: the templated-link path relies on filtered indices.
 3. 04, Nit, `link.rs:365`: `length`/`hash` warnings in Status Documents cite LCP ids.
 4. 05, Nit, `status/parse.rs:84`: comment and an empty error on an impossible path.
+
+Outcomes: 1 to 4 fixed in 7be1087.
