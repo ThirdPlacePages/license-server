@@ -58,17 +58,17 @@ Verdict: request changes.
 
 | # | Sev | Where | Finding | Outcome |
 |---|---|---|---|---|
-| P1 | Should | crates/lcp-publication/tests/interop.rs:135 | The lcpencrypt EPUB check compares only the entries our own inspect lists, so it cannot catch our misreading. | |
-| P2 | Should | crates/lcp-publication/src/inspect.rs:43, pdf/package.rs:70 | Any ZIP with manifest.json is reported as LCP for PDF; readingOrder types are not checked. | |
-| P3 | PO | crates/lcp-publication/src/pdf/protect.rs:167 | A hostile PDF can overflow lopdf's stack (abort) or take much memory; the analysis promises limits. | |
-| P4 | Nit | pdf/protect.rs:98 | A huge PDF title gives a manifest over max_document_bytes that we then refuse. | |
-| P5 | Nit | tests/pdf.rs:155 | Negative schema cases never reach the encryption properties schema. | |
-| P6 | Nit | lcp-test-support/src/pdf.rs:29 | Encrypted PDF fixtures are RC4 only, not AES-128 or AES-256. | |
-| P7 | Nit | pdf/package.rs:208 | A dead Remote branch reads as if remote hrefs were tolerated. | |
-| P8 | Nit | pdf/protect.rs, lcp-test-support | Line comments. | |
-| P9 | Nit | docs/crates/lcp-publication-pdf.md | numberOfPages is the root /Count as stated; say so. | |
-| P10 | Nit | .agents/scripts/interop-lcpencrypt.sh | Images not pinned by digest; Go version not recorded. | |
-| P11 | Nit | tests/interop.rs | The empty-file claim rests on an INFO line, not a check. | |
+| P1 | Should | crates/lcp-publication/tests/interop.rs:135 | The lcpencrypt EPUB check compares only the entries our own inspect lists, so it cannot catch our misreading. | fixed in c949ec4 |
+| P2 | Should | crates/lcp-publication/src/inspect.rs:43, pdf/package.rs:70 | Any ZIP with manifest.json is reported as LCP for PDF; readingOrder types are not checked. | fixed in c949ec4 |
+| P3 | PO | crates/lcp-publication/src/pdf/protect.rs:167 | A hostile PDF can overflow lopdf's stack (abort) or take much memory; the analysis promises limits. | delegated: known limit recorded in c949ec4 (record 0018, docs); process isolation is Phase 7 work |
+| P4 | Nit | pdf/protect.rs:98 | A huge PDF title gives a manifest over max_document_bytes that we then refuse. | fixed in c949ec4 |
+| P5 | Nit | tests/pdf.rs:155 | Negative schema cases never reach the encryption properties schema. | fixed in c949ec4 |
+| P6 | Nit | lcp-test-support/src/pdf.rs:29 | Encrypted PDF fixtures are RC4 only, not AES-128 or AES-256. | fixed in c949ec4 |
+| P7 | Nit | pdf/package.rs:208 | A dead Remote branch reads as if remote hrefs were tolerated. | fixed in c949ec4 |
+| P8 | Nit | pdf/protect.rs, lcp-test-support | Line comments. | fixed in c949ec4 |
+| P9 | Nit | docs/crates/lcp-publication-pdf.md | numberOfPages is the root /Count as stated; say so. | fixed in c949ec4 |
+| P10 | Nit | .agents/scripts/interop-lcpencrypt.sh | Images not pinned by digest; Go version not recorded. | fixed in c949ec4 |
+| P11 | Nit | tests/interop.rs | The empty-file claim rests on an INFO line, not a check. | fixed in c949ec4 |
 
 ## 05-zip-reader
 
