@@ -24,8 +24,7 @@ use crate::padding::{self, BLOCK};
 use crate::random;
 use crate::secret::ContentKey;
 
-/// The number of whole blocks in a 4 KiB buffer.
-const BUFFER_BLOCKS: usize = 256;
+const BUFFER_BLOCKS: usize = 4096 / BLOCK;
 
 /// The length of the encrypted resource of `plaintext_len` bytes: the IV and
 /// the padded plaintext, `16 + 16 * (n / 16 + 1)`. `None` if it overflows.
@@ -49,6 +48,9 @@ fn invalid_data(error: CryptoError) -> io::Error {
 /// resource. Call [`ResourceEncryptor::finish`] to write the last, padded
 /// block: dropping it without `finish` leaves the output truncated, with no
 /// error.
+///
+/// After an error from `write`, `flush` or `finish` the output is unusable:
+/// drop the encryptor.
 pub struct ResourceEncryptor<W: Write> {
     inner: W,
     encryptor: cbc::Encryptor<Aes256>,
@@ -379,20 +381,19 @@ mod tests {
         hex::decode(hex_text).unwrap()
     }
 
-    /// NIST CAVP `CBCMMT256.rsp`, `[ENCRYPT]`, COUNT 2: key, IV, plaintext,
-    /// ciphertext.
-    const KEY: &str = "fe8901fecd3ccd2ec5fdc7c7a0b50519c245b42d611a5ef9e90268d59f3edf33";
-    const IV: &str = "bd416cb3b9892228d8f1df575692e4d0";
-    const PLAINTEXT: &str = "8d3aa196ec3d7c9b5bb122e7fe77fb1295a6da75abe5d3a510194d3a8a4157d5c89d40619716619859da3ec9b247ced9";
-    const CIPHERTEXT: &str = "608e82c7ab04007adb22e389a44797fed7de090c8c03ca8a2c5acd9e84df37fbc58ce8edb293e98f02b640d6d1d72464";
+    const CBCMMT256_COUNT2_KEY: &str =
+        "fe8901fecd3ccd2ec5fdc7c7a0b50519c245b42d611a5ef9e90268d59f3edf33";
+    const CBCMMT256_COUNT2_IV: &str = "bd416cb3b9892228d8f1df575692e4d0";
+    const CBCMMT256_COUNT2_PLAINTEXT: &str = "8d3aa196ec3d7c9b5bb122e7fe77fb1295a6da75abe5d3a510194d3a8a4157d5c89d40619716619859da3ec9b247ced9";
+    const CBCMMT256_COUNT2_CIPHERTEXT: &str = "608e82c7ab04007adb22e389a44797fed7de090c8c03ca8a2c5acd9e84df37fbc58ce8edb293e98f02b640d6d1d72464";
 
     #[test]
     fn cbcmmt256_streamed() {
-        let iv: [u8; 16] = bytes(IV).try_into().unwrap();
-        let plaintext = bytes(PLAINTEXT);
-        let ciphertext = bytes(CIPHERTEXT);
+        let iv: [u8; 16] = bytes(CBCMMT256_COUNT2_IV).try_into().unwrap();
+        let plaintext = bytes(CBCMMT256_COUNT2_PLAINTEXT);
+        let ciphertext = bytes(CBCMMT256_COUNT2_CIPHERTEXT);
         for chunk in [1, 7, 16, 33] {
-            let key = ContentKey::from_slice(&bytes(KEY)).unwrap();
+            let key = ContentKey::from_slice(&bytes(CBCMMT256_COUNT2_KEY)).unwrap();
             let mut encryptor = ResourceEncryptor::with_iv(&key, iv, Vec::new());
             for piece in plaintext.chunks(chunk) {
                 encryptor.write_all(piece).unwrap();
@@ -408,6 +409,14 @@ mod tests {
                 .unwrap();
             assert_eq!(decrypted, plaintext);
         }
+    }
+
+    fn zeroizes_on_drop<T: zeroize::ZeroizeOnDrop>() {}
+
+    #[test]
+    fn cipher_key_schedules_are_zeroized_on_drop() {
+        zeroizes_on_drop::<cbc::Encryptor<Aes256>>();
+        zeroizes_on_drop::<cbc::Decryptor<Aes256>>();
     }
 
     #[test]

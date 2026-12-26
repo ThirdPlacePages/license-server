@@ -136,7 +136,12 @@ pub enum ProfileError {
 /// It starts empty. Which profile is the default, and whether a test profile
 /// may be issued, belong to the service.
 #[derive(Default)]
-pub struct Profiles(Vec<Box<dyn UserKeyDerivation>>);
+pub struct Profiles(Vec<Registered>);
+
+struct Registered {
+    spec: ProfileSpec,
+    derivation: Box<dyn UserKeyDerivation>,
+}
 
 impl Profiles {
     /// A registry with no profile.
@@ -154,7 +159,7 @@ impl Profiles {
     /// key algorithms are [`AES256_CBC_URI`] and its signature algorithm
     /// [`RSA_SHA256_URI`], the only ones implemented.
     pub fn register(&mut self, profile: Box<dyn UserKeyDerivation>) -> Result<(), ProfileError> {
-        let spec = profile.spec();
+        let spec = profile.spec().clone();
         let uri = spec.uri;
         if self.get(uri).is_some() {
             return Err(ProfileError::Duplicate { uri });
@@ -171,7 +176,10 @@ impl Profiles {
                 return Err(ProfileError::UnsupportedAlgorithm { uri, target });
             }
         }
-        self.0.push(profile);
+        self.0.push(Registered {
+            spec,
+            derivation: profile,
+        });
         Ok(())
     }
 
@@ -179,13 +187,13 @@ impl Profiles {
     pub fn get(&self, uri: &str) -> Option<&dyn UserKeyDerivation> {
         self.0
             .iter()
-            .find(|profile| profile.spec().uri == uri)
-            .map(|profile| profile.as_ref())
+            .find(|registered| registered.spec.uri == uri)
+            .map(|registered| registered.derivation.as_ref())
     }
 
     /// The URIs of the registered profiles, in the order they were added.
     pub fn uris(&self) -> impl Iterator<Item = &'static str> + '_ {
-        self.0.iter().map(|profile| profile.spec().uri)
+        self.0.iter().map(|registered| registered.spec.uri)
     }
 
     /// The number of registered profiles.

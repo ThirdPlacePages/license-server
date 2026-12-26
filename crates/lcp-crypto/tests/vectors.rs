@@ -136,7 +136,7 @@ fn encrypt_value_writes_pkcs7() {
     let key = openssl_key();
     for plaintext in [&b""[..], b"x", OPENSSL_A_PLAINTEXT, OPENSSL_B_PLAINTEXT] {
         let value = encrypt_value(&key, plaintext).unwrap();
-        assert_eq!(value.len(), encrypted_value_len(plaintext.len()));
+        assert_eq!(Some(value.len()), encrypted_value_len(plaintext.len()));
         let (iv, ciphertext) = value.split_at(16);
         let decryptor =
             cbc::Decryptor::<aes::Aes256>::new_from_slices(key.expose_secret(), iv).unwrap();

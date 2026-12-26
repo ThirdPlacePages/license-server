@@ -9,6 +9,8 @@
     clippy::unreachable
 )]
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use cbc::cipher::{BlockModeDecrypt, KeyIvInit, block_padding::Pkcs7};
 use lcp_crypto::error::CryptoError;
 use lcp_crypto::license_values::{
@@ -152,6 +154,42 @@ fn custom(uri: &'static str) -> ProfileSpec {
         legacy: false,
         ..ProfileSpec::BASIC
     }
+}
+
+struct Changing {
+    specs: [ProfileSpec; 2],
+    asked: AtomicBool,
+}
+
+impl UserKeyDerivation for Changing {
+    fn spec(&self) -> &ProfileSpec {
+        let [first, later] = &self.specs;
+        if self.asked.swap(true, Ordering::Relaxed) {
+            later
+        } else {
+            first
+        }
+    }
+
+    fn derive(&self, _user_key: &UserKey) -> Result<LicenseKey, ProfileError> {
+        Err(ProfileError::Derivation {
+            reason: "test profile",
+        })
+    }
+}
+
+#[test]
+fn profiles_keep_the_spec_validated_at_registration() {
+    let mut profiles = Profiles::new();
+    profiles
+        .register(Box::new(Changing {
+            specs: [custom("urn:test:validated"), custom("urn:test:later")],
+            asked: AtomicBool::new(false),
+        }))
+        .unwrap();
+    assert!(profiles.get("urn:test:validated").is_some());
+    assert!(profiles.get("urn:test:later").is_none());
+    assert_eq!(profiles.uris().collect::<Vec<_>>(), ["urn:test:validated"]);
 }
 
 #[test]

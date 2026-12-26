@@ -24,9 +24,15 @@ use crate::random;
 use crate::secret::LicenseKey;
 
 /// The length of the value that encrypts `plaintext_len` bytes: the IV and
-/// the padded plaintext.
-pub const fn encrypted_value_len(plaintext_len: usize) -> usize {
-    BLOCK + BLOCK * (plaintext_len / BLOCK + 1)
+/// the padded plaintext, `16 + 16 * (n / 16 + 1)`. `None` if it overflows.
+pub const fn encrypted_value_len(plaintext_len: usize) -> Option<usize> {
+    let Some(blocks) = (plaintext_len / BLOCK).checked_add(1) else {
+        return None;
+    };
+    let Some(padded) = blocks.checked_mul(BLOCK) else {
+        return None;
+    };
+    padded.checked_add(BLOCK)
 }
 
 /// Encrypts `plaintext` under `key` with a fresh random IV, giving IV ‖
@@ -43,7 +49,7 @@ pub fn encrypt_value(key: &LicenseKey, plaintext: &[u8]) -> Result<Vec<u8>, Cryp
 
 pub(crate) fn encrypt_with_iv(key: &[u8; 32], iv: &[u8; BLOCK], plaintext: &[u8]) -> Vec<u8> {
     let mut encryptor = cbc::Encryptor::<Aes256>::new(&(*key).into(), &(*iv).into());
-    let mut out = Vec::with_capacity(encrypted_value_len(plaintext.len()));
+    let mut out = Vec::with_capacity(encrypted_value_len(plaintext.len()).unwrap_or_default());
     out.extend_from_slice(iv);
     let mut block = Zeroizing::new([0u8; BLOCK]);
     let (blocks, tail) = plaintext.as_chunks::<BLOCK>();
@@ -140,22 +146,31 @@ mod tests {
     const OPENSSL_KEY: &str = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
     const OPENSSL_IV: &str = "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf";
 
+    const IDENTIFIER_NEEDING_12_PAD_BYTES: &[u8] = b"3f2a8c1e-5b7d-4e9a-8c6f-1d2e3b4a5c6d";
+    const KEY_LIKE_32_BYTES_NEEDING_A_PAD_BLOCK: &[u8] = b"k3y-l1ke-plaintext-of-32-bytes!!";
+
+    #[test]
+    fn encrypted_value_len_overflows_to_none() {
+        assert_eq!(encrypted_value_len(0), Some(32));
+        assert_eq!(encrypted_value_len(15), Some(32));
+        assert_eq!(encrypted_value_len(16), Some(48));
+        assert_eq!(encrypted_value_len(usize::MAX), None);
+    }
+
     #[test]
     fn openssl_encrypt_vectors() {
         let key = array(OPENSSL_KEY);
         let iv = array(OPENSSL_IV);
-        // (a): a 36-character identifier, 12 pad bytes.
         assert_eq!(
-            encrypt_with_iv(&key, &iv, b"3f2a8c1e-5b7d-4e9a-8c6f-1d2e3b4a5c6d"),
+            encrypt_with_iv(&key, &iv, IDENTIFIER_NEEDING_12_PAD_BYTES),
             bytes(concat!(
                 "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
                 "e5a6ea5c6be7e63452ac57a3fb41100f04eef9e33cf36c146031cc187374f86d",
                 "38a6fb33215f346b9e7adfbf5b34dd7b"
             ))
         );
-        // (b): 32 bytes of key-like plaintext, a full pad block.
         assert_eq!(
-            encrypt_with_iv(&key, &iv, b"k3y-l1ke-plaintext-of-32-bytes!!"),
+            encrypt_with_iv(&key, &iv, KEY_LIKE_32_BYTES_NEEDING_A_PAD_BLOCK),
             bytes(concat!(
                 "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
                 "23b911b4cec1f70aa19d5471cc1ad9f1c70496b0888edae649ca4682df97b899",

@@ -130,15 +130,18 @@ fn decrypts_openssl_resources() {
     }
 }
 
-#[test]
-fn refuses_bad_resources() {
-    let malformed = [
+fn malformed_resources() -> [Vec<u8>; 4] {
+    [
         bytes(OPENSSL_IV),
         resource_f()[..31].to_vec(),
         resource_f()[..1000 + 16 + 5].to_vec(),
         Vec::new(),
-    ];
-    for resource in malformed {
+    ]
+}
+
+#[test]
+fn refuses_bad_resources() {
+    for resource in malformed_resources() {
         let error = read_with_buffer(&resource, 4096).unwrap_err();
         assert!(matches!(
             crypto_error(&error),
@@ -195,6 +198,40 @@ impl Read for CountingReader<'_> {
     }
 }
 
+struct TricklingReader<'a> {
+    data: &'a [u8],
+    sizes: std::iter::Cycle<std::slice::Iter<'a, usize>>,
+    interrupt: bool,
+}
+
+impl<'a> TricklingReader<'a> {
+    fn new(data: &'a [u8], sizes: &'a [usize]) -> Self {
+        Self {
+            data,
+            sizes: sizes.iter().cycle(),
+            interrupt: true,
+        }
+    }
+}
+
+impl Read for TricklingReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let interrupt = self.interrupt;
+        self.interrupt = !interrupt;
+        if interrupt {
+            return Err(ErrorKind::Interrupted.into());
+        }
+        let size = self.sizes.next().copied().unwrap().min(buf.len());
+        self.data.read(&mut buf[..size])
+    }
+}
+
+fn read_trickled(key: &ContentKey, resource: &[u8], sizes: &[usize]) -> std::io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    ResourceDecryptor::new(key, TricklingReader::new(resource, sizes)).read_to_end(&mut out)?;
+    Ok(out)
+}
+
 #[derive(Clone, Default)]
 struct SharedVec(Rc<RefCell<Vec<u8>>>);
 
@@ -240,6 +277,24 @@ fn memory_is_bounded() {
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
+
+    #[test]
+    fn decrypts_through_short_and_interrupted_reads(
+        plaintext in proptest::collection::vec(any::<u8>(), 0..=10_000),
+        sizes in proptest::collection::vec(1usize..=17, 1..64),
+    ) {
+        let key = ContentKey::generate().unwrap();
+        let resource = encrypt(&key, &plaintext);
+        prop_assert_eq!(read_trickled(&key, &resource, &sizes).unwrap(), plaintext);
+
+        for resource in malformed_resources() {
+            let error = read_trickled(&openssl_key(), &resource, &sizes).unwrap_err();
+            prop_assert!(matches!(
+                crypto_error(&error),
+                CryptoError::MalformedCiphertext
+            ));
+        }
+    }
 
     #[test]
     fn stream_properties(

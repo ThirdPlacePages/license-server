@@ -113,6 +113,10 @@ pub enum SignatureError {
 /// [`CredentialError::CertificateUnreadable`] when the bytes are not a
 /// certificate.
 pub fn certificate_der(certificate: &[u8]) -> Result<Vec<u8>, CredentialError> {
+    read_certificate(certificate).map(|(der, _)| der)
+}
+
+fn read_certificate(certificate: &[u8]) -> Result<(Vec<u8>, Certificate), CredentialError> {
     let der = match pem_block(certificate) {
         Some(block) => {
             let (label, der) =
@@ -124,8 +128,8 @@ pub fn certificate_der(certificate: &[u8]) -> Result<Vec<u8>, CredentialError> {
         }
         None => certificate.to_vec(),
     };
-    Certificate::from_der(&der).map_err(|_| CredentialError::CertificateUnreadable)?;
-    Ok(der)
+    let parsed = Certificate::from_der(&der).map_err(|_| CredentialError::CertificateUnreadable)?;
+    Ok((der, parsed))
 }
 
 /// A Provider Certificate and its RSA private key, checked when loaded, which
@@ -165,20 +169,12 @@ impl SigningCredential {
         private_key: &[u8],
         at: OffsetDateTime,
     ) -> Result<Self, CredentialError> {
-        let certificate_der = certificate_der(certificate)?;
-        let parsed = Certificate::from_der(&certificate_der)
-            .map_err(|_| CredentialError::CertificateUnreadable)?;
+        let (certificate_der, parsed) = read_certificate(certificate)?;
         let tbs = parsed.tbs_certificate();
         if tbs.version() != Version::V3 {
             return Err(CredentialError::NotVersion3);
         }
-        let public_key = rsa_public_key(tbs.subject_public_key_info()).map_err(|e| match e {
-            SignatureError::NotRsa => CredentialError::NotRsa,
-            SignatureError::UnsupportedKeySize { bits } => {
-                CredentialError::UnsupportedKeySize { bits }
-            }
-            _ => CredentialError::CertificateUnreadable,
-        })?;
+        let public_key = rsa_public_key(tbs.subject_public_key_info())?;
         let key = private_key_pair(private_key)?;
         if key.public_key().as_ref() != public_key.der {
             return Err(CredentialError::KeyMismatch);
@@ -299,21 +295,45 @@ struct RsaPublicKey<'a> {
     bits: usize,
 }
 
-fn rsa_public_key(spki: &SubjectPublicKeyInfoOwned) -> Result<RsaPublicKey<'_>, SignatureError> {
+enum PublicKeyRefusal {
+    Unreadable,
+    NotRsa,
+    UnsupportedKeySize { bits: usize },
+}
+
+impl From<PublicKeyRefusal> for CredentialError {
+    fn from(refusal: PublicKeyRefusal) -> Self {
+        match refusal {
+            PublicKeyRefusal::Unreadable => Self::CertificateUnreadable,
+            PublicKeyRefusal::NotRsa => Self::NotRsa,
+            PublicKeyRefusal::UnsupportedKeySize { bits } => Self::UnsupportedKeySize { bits },
+        }
+    }
+}
+
+impl From<PublicKeyRefusal> for SignatureError {
+    fn from(refusal: PublicKeyRefusal) -> Self {
+        match refusal {
+            PublicKeyRefusal::Unreadable => Self::CertificateUnreadable,
+            PublicKeyRefusal::NotRsa => Self::NotRsa,
+            PublicKeyRefusal::UnsupportedKeySize { bits } => Self::UnsupportedKeySize { bits },
+        }
+    }
+}
+
+fn rsa_public_key(spki: &SubjectPublicKeyInfoOwned) -> Result<RsaPublicKey<'_>, PublicKeyRefusal> {
     if spki.algorithm.oid != RSA_ENCRYPTION {
-        return Err(SignatureError::NotRsa);
+        return Err(PublicKeyRefusal::NotRsa);
     }
     let der = spki
         .subject_public_key
         .as_bytes()
-        .ok_or(SignatureError::CertificateUnreadable)?;
+        .ok_or(PublicKeyRefusal::Unreadable)?;
     let bits = RsaParameters::public_modulus_len(der)
-        .map_err(|_| SignatureError::CertificateUnreadable)
-        .and_then(|bits| {
-            usize::try_from(bits).map_err(|_| SignatureError::CertificateUnreadable)
-        })?;
+        .map_err(|_| PublicKeyRefusal::Unreadable)
+        .and_then(|bits| usize::try_from(bits).map_err(|_| PublicKeyRefusal::Unreadable))?;
     if !(MIN_KEY_BITS..=MAX_KEY_BITS).contains(&bits) {
-        return Err(SignatureError::UnsupportedKeySize { bits });
+        return Err(PublicKeyRefusal::UnsupportedKeySize { bits });
     }
     Ok(RsaPublicKey { der, bits })
 }

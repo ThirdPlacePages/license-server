@@ -2,9 +2,6 @@ use crate::error::CryptoError;
 
 pub(crate) const BLOCK: usize = 16;
 
-/// The final block for `tail`, a final partial block of fewer than 16 bytes:
-/// `tail` followed by N = 16 − `tail.len()` bytes each of value N (PKCS#7,
-/// record 0012). `None` if `tail` is a whole block or more.
 pub(crate) fn padded_final_block(tail: &[u8]) -> Option<[u8; BLOCK]> {
     let pad = BLOCK.checked_sub(tail.len()).filter(|pad| *pad > 0)?;
     let pad_byte = u8::try_from(pad).ok()?;
@@ -13,9 +10,6 @@ pub(crate) fn padded_final_block(tail: &[u8]) -> Option<[u8; BLOCK]> {
     Some(block)
 }
 
-/// The number of pad bytes to remove, read from the last byte N of the last
-/// decrypted block: XML Encryption 1.1 §5.2.1 allows any other pad bytes, so
-/// only 1 ≤ N ≤ 16 and N ≤ `decrypted_len` are checked (record 0012).
 pub(crate) fn pad_len(
     last_block: &[u8; BLOCK],
     decrypted_len: usize,

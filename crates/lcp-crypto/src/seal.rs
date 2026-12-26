@@ -104,8 +104,7 @@ impl KeyEncryptionKey {
         if key.len() != 32 {
             return Err(length_error);
         }
-        let copy = Zeroizing::new(key.to_vec());
-        let unbound = UnboundKey::new(&aead::AES_256_GCM, &copy).map_err(|_| length_error)?;
+        let unbound = UnboundKey::new(&aead::AES_256_GCM, key).map_err(|_| length_error)?;
         Ok(Self {
             id,
             key: LessSafeKey::new(unbound),
