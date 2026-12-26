@@ -9,7 +9,7 @@ Tasks `crypto-publication` and `licensing` are merged into `main` (ce385d1, e21a
 ## Sections
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
-| 01 | lifecycle-model | - | - | planned | writes record 0021 |
+| 01 | lifecycle-model | - | 638d7b4 | landed | lcp-license tests, clippy, workspace check green. Record 0021. New public API lifecycle. |
 | 02 | test-postgres | - | f4104ac | landed | 3 container tests and builders green with and without the feature. New test dependencies. |
 | 03 | store-foundation | 01, 02 | - | planned | the task's only migration; new dependency `sqlx`; runs Docker |
 | 04 | lifecycle-transitions | 01 | - | planned | |
@@ -25,6 +25,7 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
+- 01: `updated` and `updated.status` move strictly forward (the later of now and stored + 1 s), so a client sees a change made within the same second; record 0021 says so. Sections 04 and 10 follow this instead of their plans' "later of now and stored".
 - Drift from the licensing review: `issue` also refuses a shared status URL, fractional renewal periods and integers over `i64::MAX`; `lcp_protocol::canonical::is_signable` is public.
 
 ## Checks
