@@ -170,7 +170,26 @@ An EPUB with nothing to encrypt is refused (`NothingToEncrypt`, [record 0018](..
 
 ### Protecting
 
-Filled when built.
+`epub::protect(input, output, key, limits)` turns an EPUB into an LCP-protected EPUB, encrypting under the caller's Content Key, and returns a `ProtectedPublication`: the title of the first rendition, the number of resources encrypted, the number of files kept clear (directories and the two files written anew not counted) and how many of those are clear only because no manifest lists them. The key is used and neither stored nor logged. `input` and `output` must not be the same file, and after an error what was written to `output` is to be discarded. Every refusal is that of the ZIP checks, of [reading the structure](#reading-the-structure) or of the plan that follows it.
+
+The order of work is that of the [publication analysis](../specifications/publication-analysis.md#order-of-work): open and check the archive, read the structure, decide what happens to each entry, then write the output in one pass, each resource streamed through fixed buffers. The layout is that of [record 0018](../decisions/0018-publication-processing-details.md), decision 5:
+
+| In the output | What it holds |
+|---|---|
+| `mimetype`, first | `application/epub+zip`, stored, with no extra field, whether or not the input had one; with the input's modification time |
+| then every other entry, in the input's central directory order | a clear file with its ZIP method, modification time and content, checked as it is read; a directory entry; or an encrypted resource, stored |
+| `META-INF/encryption.xml`, last | written anew, deflated |
+
+An input with no `mimetype` or `META-INF/encryption.xml` but an entry equal to that name after canonical normalisation and full case folding is refused (`Hostile`, `AmbiguousReference`, at that entry), since the output would hold both names.
+
+What is clear and what is encrypted is [record 0013](../decisions/0013-publication-protection.md)'s, as listed under [Reading the structure](#reading-the-structure). An encrypted resource is the input's bytes, then raw Deflate when it is Non-Codec, then AES-256-CBC with a fresh IV in front (LCP-2.2-2 to LCP-2.2-4; see [Writing and decrypting entries](#writing-and-decrypting-entries)). The declared size of the input entry decides whether it gets ZIP64 fields. No licence is ever written.
+
+`encryption.xml` has the [publication analysis's form](../specifications/publication-analysis.md#meta-infencryptionxml): the root `encryption` in the OCF container namespace, with the prefixes `enc` and `ds`. It holds, in order:
+
+1. for each obfuscated font, an `enc:EncryptedData` with only the input's `enc:EncryptionMethod` `Algorithm` and `enc:CipherReference` (record 0018, decision 4);
+2. for each encrypted resource, in the output's order, an `enc:EncryptedData` with the `aes256-cbc` `enc:EncryptionMethod`, the `ds:RetrievalMethod` to `license.lcpl#/encryption/content_key` of type `http://readium.org/2014/01/lcp#EncryptedContentKey` (LCP-2.2-7 to LCP-2.2-9), the `enc:CipherReference`, and a `comp:Compression` with `Method` `8` (Deflate) or `0` (none) and `OriginalLength` (LCP-2.2-5, LCP-2.2-6).
+
+A `CipherReference/@URI` is the entry name as a percent-encoded path from the root ([References](#references)). `OriginalLength` is written for every encrypted resource and is the number of bytes read from the input entry, which must match its declared size and CRC-32. The elements are written with no whitespace between them: whitespace would count towards `max_xml_nodes` and leave a publication of a few thousand resources unreadable within the default.
 
 ### Decrypting and inspecting
 
