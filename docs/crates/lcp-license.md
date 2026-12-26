@@ -177,7 +177,28 @@ A purchase is refused `renew` and `return_license` with `renew` and `return`, wh
 
 ## Interaction values
 
-Filled when built.
+`parse_query(interaction, query)` reads the query string of a register, renew or return request, where the link templates of LSD §3.3 to §3.5 put `id`, `name` and `end` ([records 0014](../decisions/0014-status-lifecycle.md) and [0021](../decisions/0021-lifecycle-details.md)). `query` is the text after `?` as received, not decoded, or `None`. It returns an `InteractionQuery`: the `Client` and, on a renewal, the `end` asked for.
+
+| Part | How it is read |
+|---|---|
+| Pieces | split on `&`, empty ones skipped; each split at its first `=`, and one without has an empty value |
+| Names and values | `+` is a space, then `%HH` is a byte; a `%` without two hexadecimal digits, or bytes that are not UTF-8, refuse the request, whatever the name |
+| Names | compared once decoded: `id` and `name` on every interaction, `end` on renew only; every other name is ignored |
+| Repeats | a name that is read, given twice, refuses the request, even when a value is empty |
+| Empty values | the same as absent |
+| `id`, `name` | a `ClientValue`: at most 255 characters, no control character, U+2028 or U+2029; a registration needs both |
+| `end` | an RFC 3339 date-time with `Z`, `z` or an offset, the colon of which may be missing (`+0000`, as the Swift toolkit writes it). A space is read as `+`, a second of `60` is refused, a fraction is dropped and a year in UTC outside 0000 to 9999 is refused |
+
+A `QueryRefusal` gives its HTTP status and its Problem Details body, and holds none of the input:
+
+| Refusal | Status | Body |
+|---|---|---|
+| `TooLong`: the query string is over `MAX_QUERY_BYTES` (8 KiB), and none of it is read | 414 | `about:blank` |
+| `Invalid(interaction)`: any other rule above | 400 | the LSD type `registration`, `renew` or `return` of the interaction |
+
+Left to the HTTP layer: the 4 KiB limit on a request body, the 405 on a wrong method and the 404 of an unknown licence (`Interaction::not_found`).
+
+**Tests.** The forms of each value and of `end`, every query row of the [LSD analysis, Hostile input](../specifications/lsd-analysis.md#hostile-input), the limits, the answer to each refusal, what `Debug` shows, and a property test that no input makes it panic.
 
 ## Status Document
 
