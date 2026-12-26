@@ -28,3 +28,16 @@ Verdict: approve with minor suggestions. All live.
 7. Nit (05). `lifecycle.rs:345`: `rotate_keys` has no bound; two instances with different current keys would loop.
 8. Should fix (05, test). `tests/maintenance.rs:214`: key rotation is not shown to keep the licence bytes.
 9. Nit (04, test). `tests/rotation.rs:162`: active step 2 against retired step 1 is not covered.
+
+## 06-api-reader
+
+Verdict: approve with minor suggestions. All live.
+
+1. Should fix. `lcp-api/src/reader.rs:172`: `ServeFile`'s error is `Infallible`, so its own 500, 416 and 412 answers have empty bodies, not problem documents (record 0026). Use `try_call` and map the statuses; keep `Content-Range` on 416.
+2. Should fix. `serve.rs:331`: graceful shutdown waits without a bound, so the service may never be closed. Bound it.
+3. Should fix (test). Nothing tests the request timeout or the panic answer.
+4. Nit. `middleware.rs:37`: any method token is logged as sent. Log unknown ones as `other`.
+5. Nit. `middleware.rs:122`: `len()` on every request, and unbounded growth between prunes.
+6. Nit. `middleware.rs:115`: `trusted_proxies` takes exact addresses only.
+7. Nit. `reader.rs:145`: the 302 carries no `Cache-Control`.
+8. PO decision. No CORS. Decided: none; record 0026 says it is deliberately absent (see progress.md).

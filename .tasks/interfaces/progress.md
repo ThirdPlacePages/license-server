@@ -25,6 +25,7 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
+- Review 06 finding 8: no CORS headers until a browser client is in scope; record 0026 says so.
 - Review 04 finding 3: a licence is signed by the first of an active credential covering `issued` and `updated`, a retired one covering both, an active one covering `updated`, a retired one covering `updated`. A retired credential covering both gives the licence its original bytes and keeps LCP-5.2.1-5. Record 0025 is amended.
 - No PO test of the branch: the run is unsupervised.
 - For Review, defect: `POST /admin/v1/licenses/{id}/renew` with a body and no `Content-Type` ignores the body and renews by the period (`Option<AdminJson<..>>`, `lcp-api/src/admin/licences.rs`). Fix, with its docs.
