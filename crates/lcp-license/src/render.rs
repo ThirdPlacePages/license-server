@@ -72,7 +72,7 @@ impl fmt::Debug for RenderedLicense {
 pub enum RenderError {
     /// No certificate is valid at the licence's `updated`, else its `issued`
     /// (record 0010, step 3).
-    #[error("no signing certificate is valid at the licence's last update")]
+    #[error("no signing certificate is valid at the licence's signing time")]
     NoValidCredential,
     /// The record does not give a License Document in the profile.
     #[error(transparent)]

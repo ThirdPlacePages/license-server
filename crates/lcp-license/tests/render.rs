@@ -334,8 +334,8 @@ fn credential_choice() {
     );
     check(&a_b, july, Some(august), Some((a_print, IssuedAndUpdated)));
     check(&b_a, july, Some(august), Some((b_print, IssuedAndUpdated)));
-    // Step 1 comes before the caller's order.
-    check(&b_a, march, Some(august), Some((a_print, IssuedAndUpdated)));
+    let step_one_over_the_callers_order = Some((a_print, IssuedAndUpdated));
+    check(&b_a, march, Some(august), step_one_over_the_callers_order);
     check(&a_b, march, Some(day(2032, Month::June)), None);
     check(&[], march, None, None);
 
@@ -422,6 +422,7 @@ fn debug_redacts() {
         shown.push(format!("{error:?} {error}"));
     }
 
+    let licence_in_a_derived_debug = format!("{:?}", rendered.bytes);
     let mut secrets = vec![
         record.id.as_str().to_owned(),
         "user-1".to_owned(),
@@ -430,8 +431,7 @@ fn debug_redacts() {
         "The throwaway passphrase".to_owned(),
         "provider.example/hint".to_owned(),
         "provider.example/publications".to_owned(),
-        // What a derived `Debug` would write of the whole licence.
-        format!("{:?}", rendered.bytes),
+        licence_in_a_derived_debug,
     ];
     for value in [
         &licence["encryption"]["content_key"]["encrypted_value"],
@@ -441,9 +441,12 @@ fn debug_redacts() {
         &licence["signature"]["value"],
     ] {
         let bytes = base64_decode(text(value));
-        // A derived `Debug` writes bytes as a list of numbers.
-        let list = format!("{bytes:?}");
-        secrets.extend([text(value).to_owned(), hex::encode(&bytes), list]);
+        let in_a_derived_debug = format!("{bytes:?}");
+        secrets.extend([
+            text(value).to_owned(),
+            hex::encode(&bytes),
+            in_a_derived_debug,
+        ]);
     }
 
     for text in &shown {

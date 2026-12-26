@@ -23,7 +23,7 @@ use lcp_license::verify::{
     RightsCheck, SignatureCheck, VerificationReport, VerifyOptions, verify_license,
 };
 use lcp_protocol::canonical::CanonicalForm;
-use lcp_protocol::json::Limits;
+use lcp_protocol::json::{JsonError, Limits};
 use lcp_protocol::license::parse_license;
 use lcp_protocol::timestamp::Timestamp;
 use lcp_protocol::violation::{ProtocolError, Violations};
@@ -299,6 +299,13 @@ fn wrong_signature() {
     assert_eq!(report.signature, SignatureCheck::Invalid);
     assert_others_run(&report);
 
+    let added = edit(&licence, |tree| {
+        tree["unknown"] = json!("added after signing");
+    });
+    let report = verify(&added);
+    assert_eq!(report.signature, SignatureCheck::Invalid);
+    assert_others_run(&report);
+
     let algorithm = edit(&licence, |tree| {
         tree["signature"]["algorithm"] = json!("http://www.w3.org/2001/04/xmldsig-more#rsa-sha512");
     });
@@ -317,6 +324,61 @@ fn wrong_signature() {
     );
     assert!(matches!(report.certificate_path, PathCheck::Invalid(_)));
     assert_others_run(&report);
+}
+
+#[test]
+fn duplicate_member() {
+    let (licence, _, now) = sample();
+    let check = roots(shared_chain(), &[]);
+    let profiles = basic_profiles();
+    let licence = String::from_utf8(licence).unwrap();
+
+    for name in ["provider", r"\u0070rovider"] {
+        let member = format!(r#"{{"{name}":"https://provider.example","#);
+        let repeated = licence.replacen('{', &member, 1);
+        let report = verify_license(
+            repeated.as_bytes(),
+            &options(now, Some(&check), None, &profiles),
+        );
+        assert!(
+            matches!(
+                report.document,
+                DocumentCheck::Refused(ProtocolError::Json(JsonError::DuplicateMember { .. }))
+            ),
+            "{name}: {report:?}"
+        );
+        assert_not_run(&report);
+    }
+}
+
+#[test]
+fn nested_signature_member_is_signed() {
+    let now = now();
+    let mut tree = unsigned_tree(&issue_sample(now));
+    tree["extension"] = json!({ "signature": "signed" });
+    let licence = sign_tree(
+        &tree,
+        &credential(&shared_chain().provider, now),
+        CanonicalForm::Specification,
+    );
+    let check = roots(shared_chain(), &[]);
+    let profiles = basic_profiles();
+    let verify =
+        |licence: &[u8]| verify_license(licence, &options(now, Some(&check), None, &profiles));
+
+    let report = verify(&licence);
+    assert_eq!(
+        report.signature,
+        SignatureCheck::Valid(CanonicalForm::Specification)
+    );
+    assert!(report.is_valid(), "{report:?}");
+
+    let changed = edit(&licence, |tree| {
+        tree["extension"]["signature"] = json!("changed");
+    });
+    let report = verify(&changed);
+    assert_eq!(report.signature, SignatureCheck::Invalid);
+    assert!(!report.is_valid());
 }
 
 #[test]
@@ -719,7 +781,8 @@ proptest! {
     fn overwritten_licences_give_a_report(
         edits in proptest::collection::vec((any::<prop::sample::Index>(), any::<u8>()), 1..8),
     ) {
-        let (mut licence, _, now) = sample_once();
+        let (original, _, now) = sample_once();
+        let mut licence = original.clone();
         for (index, byte) in edits {
             let at = index.index(licence.len());
             licence[at] = byte;
@@ -727,7 +790,10 @@ proptest! {
         let profiles = basic_profiles();
         let user_key = user_key();
         let check = roots(shared_chain(), &[]);
-        let _ = verify_license(&licence, &options(now, Some(&check), Some(&user_key), &profiles));
+        let options = options(now, Some(&check), Some(&user_key), &profiles);
+        prop_assert!(verify_license(&original, &options).is_valid());
+        let report = verify_license(&licence, &options);
+        prop_assert!(licence == original || !report.is_valid(), "{report:?}");
     }
 }
 

@@ -9,9 +9,10 @@
 //! CRLs are given (LCP-5.5.1-2, LCP-5.5.1-3), the rights dates (LCP-7.5-1) and
 //! the key check when a User Key is given (LCP-3.4-11).
 //!
-//! Every check runs whatever the others found, so that a report names every
-//! failure at once; only a refused document stops the others. A licence is
-//! valid only when [`VerificationReport::is_valid`] says so.
+//! The checks run whatever the others found, so that a report names every
+//! failure at once, with two exceptions: a refused document stops all the
+//! others, and revocation is not run when the path does not verify (record
+//! 0019). A licence is valid only when [`VerificationReport::is_valid`] says so.
 
 use std::fmt;
 
@@ -277,12 +278,12 @@ fn date_passes(check: &DateCheck) -> bool {
 ///
 /// The document is read first; if it is refused, every other check is not
 /// run. Otherwise the signature, the certificate's dates and path,
-/// revocation, the rights and the key check all run, whatever the others
-/// found. The certificate's dates are compared at `updated`, else `issued`,
-/// and at `issued`; the path and revocation are checked at the first of those
-/// moved into the certificate's validity, and the rights and the CRLs'
-/// freshness at `options.at` (record 0019). Hostile input gives a report,
-/// never a panic.
+/// revocation, the rights and the key check run, whatever the others found,
+/// except that revocation is not run when the path does not verify. The
+/// certificate's dates are compared at `updated`, else `issued`, and at
+/// `issued`; the path and revocation are checked at the first of those moved
+/// into the certificate's validity, and the rights and the CRLs' freshness at
+/// `options.at` (record 0019). Hostile input gives a report, never a panic.
 pub fn verify_license(input: &[u8], options: &VerifyOptions<'_>) -> VerificationReport {
     let document = match parse_license(input, options.limits) {
         Ok(document) => document,
@@ -359,13 +360,17 @@ fn signature_check(document: &LicenseDocument) -> SignatureCheck {
     if signature.algorithm() != RSA_SHA256_URI {
         return SignatureCheck::UnsupportedAlgorithm;
     }
+    let mut refused_bytes = None;
     for form in CanonicalForm::ALL {
         let Ok(bytes) = document.canonical_bytes(form) else {
             return SignatureCheck::NoCanonicalForm;
         };
+        if refused_bytes.as_ref() == Some(&bytes) {
+            continue;
+        }
         match verify_signature(signature.certificate(), &bytes, signature.value()) {
             Ok(()) => return SignatureCheck::Valid(form),
-            Err(SignatureError::Invalid) => {}
+            Err(SignatureError::Invalid) => refused_bytes = Some(bytes),
             Err(error) => return SignatureCheck::CertificateUnusable(certificate_problem(&error)),
         }
     }

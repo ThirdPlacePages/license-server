@@ -24,7 +24,7 @@
 6. **Rights** (LCP-7.5-1), at `at`, both bounds inclusive: `Unconstrained` (no `rights`, or neither `start` nor `end`), `NotStarted`, `Ended` or `Within`.
 7. **Key check** (LCP-3.4-11). Without `user_key`: `NotChecked`. The licence's `encryption/profile` not among `profiles`: `UnknownProfile`. Otherwise the profile derives the licence key from the User Key and checks that `key_check` opens to the licence id: `Valid` or `Invalid`, which says nothing more.
 
-Steps 2 to 7 run whatever the others found, so a report names every failure at once.
+Steps 2 to 7 run whatever the others found, so a report names every failure at once, with one exception: revocation (step 5) is not run when the path (step 4) does not verify.
 
 ## What makes a licence valid
 
