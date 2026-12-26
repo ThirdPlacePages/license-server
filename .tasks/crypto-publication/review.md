@@ -34,3 +34,20 @@ Verdict: approve with minor suggestions.
 | C7 | Nit | src/seal.rs:107 | Pointless copy in `from_slice`. | |
 | C8 | Nit | src/signing.rs:115 | Certificate parsed twice; a catch-all error mapping. | |
 | C9 | Nit | padding.rs, resource.rs, value.rs | Comments on private items and in tests. | |
+
+## 04-publication-crate, 06-xml-paths-pipeline
+
+Verdict: request changes.
+
+| # | Sev | Where (crates/lcp-publication/src) | Finding | Outcome |
+|---|---|---|---|---|
+| X1 | Blocker | xml/mod.rs:166 | Every element and prefixed attribute copies its inherited namespace URI: a 1.4 MiB document can allocate about 100 GiB. | |
+| X2 | Should | xml/mod.rs:375 | Whitespace text nodes count toward max_xml_nodes: an indented encryption.xml is refused past about 5 300 resources. | |
+| X3 | PO | xml/mod.rs:258 | An internal DTD subset with ATTLIST defaults passes; a DTD-aware reader would apply them. | |
+| X4 | Nit | xml/mod.rs:124 | Characters outside XML Char are accepted in literal text. | |
+| X5 | Nit | xml/mod.rs:300 | Two attributes with one expanded name are accepted. | |
+| X6 | Nit | path.rs:21 | Sub-delimiters such as `+` and `;` are left unescaped in CipherReference. | |
+| X7 | Nit | path.rs:79 | Tab, CR, LF or edge spaces in a href are kept; a WHATWG parser strips them and reads another entry. | |
+| X8 | Nit | pipeline/mod.rs:133 | Clear entries are re-deflated; record 0018 decision 5 says their bytes are kept. | |
+| X9 | PO | limits.rs:17 | No time limit on parsing, which the publication analysis asks for PDFs; 0018 does not waive it. | |
+| X10 | Nit | limits.rs:20 | Zero limits refuse everything and are undocumented. | |
