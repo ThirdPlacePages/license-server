@@ -53,7 +53,6 @@ impl QueryRefusal {
     /// The body of the answer.
     pub fn problem_details(self) -> ProblemDetails {
         match self {
-            // `about_blank` knows 414, so the fallback is never taken.
             Self::TooLong => ProblemDetails::about_blank(414)
                 .unwrap_or_else(|| ProblemDetails::lsd(LsdProblem::Server)),
             Self::Invalid(interaction) => ProblemDetails::lsd(interaction.problem()),

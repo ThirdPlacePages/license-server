@@ -1996,6 +1996,7 @@ dependencies = [
  "base64 0.23.1",
  "cbc",
  "hex",
+ "iri-string",
  "jsonschema",
  "lcp-crypto",
  "lcp-protocol",

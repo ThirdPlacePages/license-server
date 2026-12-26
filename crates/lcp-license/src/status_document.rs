@@ -3,6 +3,7 @@
 //! status offers, how far a renewal can go and the events (records 0014 and
 //! 0021).
 
+use iri_string::types::UriStr;
 use lcp_protocol::build_error::BuildError;
 use lcp_protocol::license::LICENSE_MEDIA_TYPE;
 use lcp_protocol::link::{LinkRelation, NewLink};
@@ -15,29 +16,50 @@ use crate::issue::LICENSE_ID_PLACEHOLDER;
 use crate::lifecycle::{self, LicenseEvent, Offers};
 use crate::record::LicenseRecord;
 
-/// The provider's settings that the Status Document needs.
+/// The provider's settings that the Status Document needs, checked when they are
+/// made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusSettings {
-    /// The public base URL of the reader-facing routes, such as
-    /// `https://lcp.example.org`, without the routes themselves; a trailing `/`
-    /// is ignored.
-    pub base_url: String,
+    base_url: String,
 }
 
 impl StatusSettings {
-    fn base(&self) -> &str {
-        self.base_url.trim_end_matches('/')
+    /// Settings with the public base URL of the reader-facing routes, such as
+    /// `https://lcp.example.org`, without the routes themselves; a trailing `/`
+    /// is ignored.
+    ///
+    /// # Errors
+    ///
+    /// [`StatusError::InvalidBaseUrl`] unless `base_url` is an `http` or `https`
+    /// URI with a host and without a query, a fragment or a brace.
+    pub fn new(base_url: &str) -> Result<Self, StatusError> {
+        let base_url = base_url.trim_end_matches('/');
+        let uri = UriStr::new(base_url).map_err(|_| StatusError::InvalidBaseUrl)?;
+        let web = ["http", "https"]
+            .iter()
+            .any(|scheme| uri.scheme_str().eq_ignore_ascii_case(scheme));
+        let hosted = uri
+            .authority_components()
+            .is_some_and(|authority| !authority.host().is_empty());
+        if !web || !hosted || base_url.contains(['?', '#', '{', '}']) {
+            return Err(StatusError::InvalidBaseUrl);
+        }
+        Ok(Self {
+            base_url: base_url.to_owned(),
+        })
     }
 }
 
-/// Why a Status Document was not rendered.
+/// Why the settings were refused or a Status Document was not rendered.
 ///
 /// No message holds a value of the record, its events or the settings.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum StatusError {
-    /// The document cannot be built from the values given, as with a base URL
-    /// that does not make its links URIs.
+    /// The base URL is not one that the links can be written on.
+    #[error("the base URL is not an http or https URL without a query, a fragment or a brace")]
+    InvalidBaseUrl,
+    /// The document cannot be built from the values given.
     #[error(transparent)]
     Build(#[from] BuildError),
 }
@@ -50,7 +72,7 @@ pub enum StatusError {
 /// that a licence's `status` link and the links of its Status Document come from
 /// one base (record 0021).
 pub fn status_url_template(settings: &StatusSettings) -> String {
-    format!("{}/lsd/{LICENSE_ID_PLACEHOLDER}", settings.base())
+    format!("{}/lsd/{LICENSE_ID_PLACEHOLDER}", settings.base_url)
 }
 
 /// The message about a status, the `message` member (LSD §2.2), in English only
@@ -74,8 +96,7 @@ pub fn status_message(status: Status) -> &'static str {
 ///
 /// # Errors
 ///
-/// [`StatusError::Build`] for a value the document cannot carry, such as a base
-/// URL that does not make its links URIs.
+/// [`StatusError::Build`] for a value the document cannot carry.
 pub fn render_status(
     record: &LicenseRecord,
     events: &[LicenseEvent],
@@ -91,7 +112,7 @@ pub fn render_status(
         updated_status: lifecycle::status_updated_at(record, now),
         links: links(
             record.id.as_str(),
-            settings.base(),
+            &settings.base_url,
             lifecycle::offers(record, now),
         ),
         potential_rights_end: lifecycle::potential_end(record, now),

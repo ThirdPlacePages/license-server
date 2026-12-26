@@ -17,7 +17,7 @@ The modules are the API; the crate root re-exports nothing.
 | [`interaction`](#interaction-values) | `parse_query`, `InteractionQuery`, `QueryRefusal`, `MAX_QUERY_BYTES` |
 | [`status_document`](#status-document) | `render_status`, `status_url_template`, `status_message`, `StatusSettings`, `StatusError` |
 
-**Errors.** `record` has `RecordError`, `issue` has `IssueError`, `render` has `RenderError` and `lifecycle` has `ClientValueError` and `Refusal`, all `#[non_exhaustive]`. Their messages name the rule or the field and never hold a value given to them. `verify` has no error type: whatever it is given, it returns a report.
+**Errors.** `record` has `RecordError`, `issue` has `IssueError`, `render` has `RenderError`, `lifecycle` has `ClientValueError` and `Refusal`, `interaction` has `QueryRefusal` and `status_document` has `StatusError`, all `#[non_exhaustive]`. Their messages name the rule or the field and never hold a value given to them. `verify` has no error type: whatever it is given, it returns a report.
 
 ## Records
 
@@ -110,7 +110,7 @@ Among several credentials that meet a step, the first in the caller's order is t
 |---|---|
 | `status_at` | the status of LSD §2.3: the stored one, or `expired` for a `ready` or `active` licence from its `rights.end` on |
 | `license_updated` | `updated.license`: `updated`, else `issued` |
-| `status_updated_at` | `updated.status`: `status_updated`, or `rights.end` once expired |
+| `status_updated_at` | `updated.status`: `status_updated`; once expired, the later of it and `rights.end` |
 | `offers` | `Offers`: `register` in `ready` and `active`; on a loan in those, `return_license`, and `renew` while the end is before the maximum end |
 | `potential_end` | `potential_rights.end`: the loan's maximum end while `renew` is offered |
 | `ended_at` | when the licence ended, from which the retention period of device data runs: `ended_at` (else `status_updated`) once returned, revoked or cancelled, `rights.end` once expired, nothing while `ready` or `active` |
@@ -171,7 +171,7 @@ A purchase is refused `renew` and `return_license` with `renew` and `return`, wh
 
 `changed` is false only for the revocation of a `revoked` licence: there is nothing to write.
 
-**Renewal.** Without `end`, the new end is the current end plus the loan's period; with `end`, it must be after both now and the current end (`renew/date`). Either is capped at the maximum end, and a loan already at it is refused with `renew`. With `beyond_maximum` there is no cap and no such refusal, the maximum is raised to a new end past it, and a period that leaves the year 9999 is refused with `renew`. A loan without an end, which `issue` never makes, is refused with `server`.
+**Renewal.** Without `end`, the new end is the current end plus the loan's period; with `end`, it must be after both now and the current end, and at least one hour after the current end unless it reaches the maximum (`renew/date`). Either is capped at the maximum end, and a loan already at it is refused with `renew`. With `beyond_maximum` there is no cap, no least hour and no refusal at the maximum, the maximum is raised to a new end past it, and a period that leaves the year 9999 is refused with `renew`. A loan without an end, which `issue` never makes, is refused with `server`.
 
 **Tests.** Every cell of the table for a loan in each stage, from record 0014; the fields each action changes; the device cap; the renewal rules up to and past the maximum; purchases; several changes within one second and under a clock set back; and `Debug` without ids or device values.
 
@@ -208,7 +208,7 @@ Left to the HTTP layer: the 4 KiB limit on a request body, the 405 on a wrong me
 |---|---|
 | `record` | the licence's `LicenseRecord` |
 | `events` | the licence's stored events, oldest first |
-| `StatusSettings` | `base_url`: the public base URL of the reader-facing routes, such as `https://lcp.example.org`, without the routes; a trailing `/` is ignored |
+| `StatusSettings` | made by `StatusSettings::new(base_url)` from the public base URL of the reader-facing routes, such as `https://lcp.example.org`, without the routes; a trailing `/` is ignored, and anything but an `http` or `https` URI with a host and without a query, a fragment or a brace is refused |
 | `now` | the time at which the status is derived |
 
 `status_url_template(settings)` gives `{base}/lsd/{license_id}`, the value for `IssueSettings::status_url`, so that a licence's `status` link and the links of its Status Document come from one base.
@@ -243,6 +243,6 @@ What each licence offers:
 
 The one `license` link has no `profile`, as one profile is enabled (record 0014).
 
-`StatusError` is `#[non_exhaustive]`: what refused the document, such as a base URL that does not make the links URIs. Its messages hold no value of the record, the events or the settings.
+`StatusError` is `#[non_exhaustive]`: a refused base URL, or what refused the document. Its messages hold no value of the record, the events or the settings.
 
 **Tests.** A loan and a purchase in every status are checked against the Readium status schema, and their links, members and events against values written from records 0014 and 0021.

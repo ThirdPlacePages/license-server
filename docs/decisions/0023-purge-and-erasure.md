@@ -22,7 +22,7 @@ Documents that bear on it:
 - The purge deletes every `devices` row and every `events` row of each licence that ended at least the period ago: its end plus the period is not after now. The end is that of record 0021: when the licence became `returned`, `revoked` or `cancelled` (its `ended_at`, else the last change of its status), or its `rights.end` when it is stored `ready` or `active` and that end has passed.
 - All the licence's events go, not only those that carry a device: record 0015 has a revoked licence's Status Document list no events after the purge, and an event without a device still dates the reader's use.
 - The licences, their material and their user fields stay.
-- On each licence that lost a row, `updated.status` moves strictly forward, to the later of now and one second after its stored value, and `version` rises, as the Status Document changed (LSD-2.4-2; record 0021, Time). An expired licence still reports its `rights.end` as `updated.status` (record 0014).
+- On each licence that lost a row, `updated.status` moves strictly forward, to the later of now and one second after its stored value, and `version` rises, as the Status Document changed (LSD-2.4-2; record 0021, Time). An expired licence reports the later of this stored time and its `rights.end` as `updated.status` (record 0021, Time).
 - The period is an argument of the store, in whole seconds and not negative; its default of 30 days is the service's setting.
 
 ### Erasure of a user
@@ -52,6 +52,7 @@ A transaction that locks several licence rows (purge, erasure, and re-sealing) s
 - An operator who must erase a user with a running loan revokes or returns it first; until then the licence keeps the user's fields.
 - The Status Document of a purged licence has no `events`.
 - A purchase never ends unless revoked, so its device data stays until its user is erased.
+- Erasing a user removes the devices of a running loan, so that loan can register up to the cap again.
 - A client fetching a cleared licence gets one with no user and a later `updated`.
 - On PostgreSQL the deleted values stay on disk until vacuum.
 

@@ -17,7 +17,6 @@ use serde_json::Value;
 use time::{Duration, OffsetDateTime};
 
 use crate::common::issue_sample;
-// Re-exported, not rewritten, so that the two glob imports of a test file do not clash.
 #[allow(unused_imports)]
 pub use crate::common::schema_valid;
 
@@ -101,15 +100,20 @@ fn schema(name: &str) -> Value {
 fn put_in(mut record: LicenseRecord, stage: Stage, now: OffsetDateTime) -> LicenseRecord {
     let an_hour_ago = at(now - Duration::hours(1));
     let yesterday = at(now - Duration::days(1));
+    let two_days_ago = at(now - Duration::days(2));
     match stage {
         Stage::Ready => {}
         Stage::Active => {
             record.status = StoredStatus::Active;
             record.status_updated = an_hour_ago;
         }
-        Stage::ExpiredReady => record.rights.end = Some(yesterday),
+        Stage::ExpiredReady => {
+            record.status_updated = two_days_ago;
+            record.rights.end = Some(yesterday);
+        }
         Stage::ExpiredActive => {
             record.status = StoredStatus::Active;
+            record.status_updated = two_days_ago;
             record.rights.end = Some(yesterday);
         }
         Stage::Returned => end_at(&mut record, StoredStatus::Returned, an_hour_ago),

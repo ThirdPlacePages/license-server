@@ -14,12 +14,15 @@
 mod common;
 mod lifecycle_common;
 
-use lcp_license::lifecycle::{Client, LicenseEvent};
+use iri_string::spec::UriSpec;
+use iri_string::template::UriTemplateStr;
+use iri_string::template::simple_context::SimpleContext;
+use lcp_license::interaction::parse_query;
+use lcp_license::lifecycle::{Client, Interaction, LicenseEvent};
 use lcp_license::record::LicenseRecord;
 use lcp_license::status_document::{
     StatusError, StatusSettings, render_status, status_message, status_url_template,
 };
-use lcp_protocol::build_error::BuildError;
 use lcp_protocol::status::{EventType, Status, StatusDocument};
 use lifecycle_common::*;
 use serde_json::{Value, json};
@@ -44,9 +47,7 @@ fn now() -> OffsetDateTime {
 }
 
 fn status_settings(base_url: &str) -> StatusSettings {
-    StatusSettings {
-        base_url: base_url.to_owned(),
-    }
+    StatusSettings::new(base_url).unwrap()
 }
 
 fn render(record: &LicenseRecord, events: &[LicenseEvent]) -> StatusDocument {
@@ -186,6 +187,13 @@ fn members() {
         }
     }
 
+    let mut changed_after_the_end = loan_in(Stage::ExpiredActive, now());
+    changed_after_the_end.status_updated = at(now() - Duration::hours(1));
+    assert_eq!(
+        json_of(&render(&changed_after_the_end, &[]))["updated"]["status"],
+        AN_HOUR_AGO
+    );
+
     let mut updated = loan_in(Stage::Ready, now());
     updated.updated = Some(at(now() - Duration::hours(1)));
     assert_eq!(
@@ -249,15 +257,95 @@ fn base_url() {
 
     let slashed = render_status(&record, &[], &with_slash, at(now())).unwrap();
     assert_eq!(slashed.to_json_bytes(), document.to_json_bytes());
+}
 
-    for stage in STAGES {
-        let record = loan_in(stage, now());
-        let refused = render_status(&record, &[], &status_settings("not a uri"), at(now()));
+#[test]
+fn base_url_checked() {
+    for accepted in [
+        "http://localhost:8989",
+        "HTTPS://lcp.example.org",
+        "https://lcp.example.org/reader/o'brien/%C3%A9//",
+        "https://[2001:db8::1]:8443/lcp",
+    ] {
+        let settings = StatusSettings::new(accepted).unwrap();
+        let record = loan_in(Stage::Ready, now());
         assert!(
-            matches!(refused, Err(StatusError::Build(BuildError::NotUri { .. }))),
-            "{stage:?}"
+            render_status(&record, &[], &settings, at(now())).is_ok(),
+            "{accepted}"
         );
     }
+
+    for refused in [
+        "https://lcp.example.org?tenant=1",
+        "https://lcp.example.org/?",
+        "https://lcp.example.org/#part",
+        "https://lcp.example.org/{tenant}",
+        "https://lcp.example.org/{",
+        "https://lcp.example.org/}",
+        "lcp.example.org",
+        "//lcp.example.org",
+        "/lcp",
+        "ftp://lcp.example.org",
+        "mailto:reader@example.org",
+        "https:lcp.example.org",
+        "https://",
+        "https:///lcp",
+        "https://:8443",
+        "https://lcp.example.org/a b",
+        "https://lcp.example.org/é",
+        "https://lcp.example.org/%zz",
+        "not a uri",
+        "",
+    ] {
+        assert!(
+            matches!(
+                StatusSettings::new(refused),
+                Err(StatusError::InvalidBaseUrl)
+            ),
+            "{refused}"
+        );
+    }
+}
+
+/// A reading app fills the variables of a templated link (RFC 6570); the server reads them back.
+#[test]
+fn links_read_back() {
+    let record = loan_in(Stage::Active, now());
+    let document = json_of(&render(&record, &[]));
+    let template = document["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|link| link["rel"] == "renew")
+        .unwrap()["href"]
+        .as_str()
+        .unwrap();
+
+    let (id, name) = ("device 1&2", "Reader's phone + é=?#%");
+    let mut variables = SimpleContext::new();
+    variables.insert("end", "2027-02-01T09:00:00+01:00");
+    variables.insert("id", id);
+    variables.insert("name", name);
+    let url = UriTemplateStr::new(template)
+        .unwrap()
+        .expand::<UriSpec, _>(&variables)
+        .unwrap()
+        .to_string();
+
+    let (path, query) = url.split_once('?').unwrap();
+    assert_eq!(path, format!("{BASE}/lsd/{}/renew", record.id.as_str()));
+    let read = parse_query(Interaction::Renew, Some(query)).unwrap();
+    assert_eq!(
+        read.client,
+        Client {
+            id: Some(value(id)),
+            name: Some(value(name)),
+        }
+    );
+    assert_eq!(
+        read.end.map(|end| end.to_string()).as_deref(),
+        Some("2027-02-01T08:00:00Z")
+    );
 }
 
 #[test]
@@ -271,8 +359,7 @@ fn debug_redacts() {
     )];
 
     let document = render(&record, &events);
-    let error =
-        render_status(&record, &events, &status_settings("not a uri"), at(now())).unwrap_err();
+    let error = StatusSettings::new("https://lcp.example.org?throwaway-secret").unwrap_err();
 
     for shown in [
         format!("{document:?}"),
@@ -283,6 +370,7 @@ fn debug_redacts() {
             record.id.as_str(),
             "throwaway-device-id",
             "Throwaway device name",
+            "throwaway-secret",
         ] {
             assert!(!shown.contains(hidden), "{shown}");
         }

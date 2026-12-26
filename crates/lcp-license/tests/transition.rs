@@ -397,6 +397,66 @@ fn renewal_rules() {
 }
 
 #[test]
+fn renewal_least_extension() {
+    let when = a_minute_later();
+    let record = loan_in(Stage::Active, now());
+    let current = days(14);
+    assert_eq!(record.rights.end, Some(current));
+    let after = |end: Timestamp, by: Duration| at(end.as_datetime() + by);
+    let too_close = Err(refusal(LsdProblem::RenewDate));
+
+    for by in [Duration::SECOND, Duration::seconds(59 * 60 + 59)] {
+        let request = asking(Some(after(current, by)), false);
+        assert_eq!(renew(&record, &request, when), too_close, "{by}");
+    }
+    let hour = after(current, Duration::HOUR);
+    let done = renew(&record, &asking(Some(hour), false), when).unwrap();
+    assert_eq!(done.record.rights.end, Some(hour));
+
+    let provider = after(current, Duration::SECOND);
+    let done = renew(&record, &asking(Some(provider), true), when).unwrap();
+    assert_eq!(done.record.rights.end, Some(provider));
+
+    let max_end = days(40);
+    let mut near = record.clone();
+    near.rights.end = Some(after(max_end, -Duration::minutes(30)));
+    let request = asking(Some(after(max_end, -Duration::SECOND)), false);
+    assert_eq!(renew(&near, &request, when), too_close);
+    for asked in [max_end, days(60)] {
+        let done = renew(&near, &asking(Some(asked), false), when).unwrap();
+        assert_eq!(done.record.rights.end, Some(max_end), "{asked}");
+    }
+    let done = renew(&near, &asking(None, false), when).unwrap();
+    assert_eq!(done.record.rights.end, Some(max_end));
+}
+
+#[test]
+fn the_end_itself_has_expired() {
+    let end = a_minute_later();
+    let before = at(end.as_datetime() - Duration::SECOND);
+    for stage in [Stage::Ready, Stage::Active] {
+        let mut record = loan_in(stage, now());
+        record.rights.end = Some(end);
+        for (action, problem) in [
+            (Action::Register, refusal(LsdProblem::Registration)),
+            (Action::Renew, refusal(LsdProblem::Renew)),
+            (Action::Return, refusal(LsdProblem::ReturnExpired)),
+            (Action::Revoke, Refusal::Conflict),
+        ] {
+            assert_eq!(
+                take(action, &record, end),
+                Err(problem),
+                "{stage:?} {action:?}"
+            );
+            assert!(
+                take(action, &record, before).is_ok(),
+                "{stage:?} {action:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn renewal_past_the_last_year() {
     let unix = |seconds| at(OffsetDateTime::from_unix_timestamp(seconds).unwrap());
     let max_end = unix(LAST_SECOND - 86_399);
@@ -577,8 +637,9 @@ fn debug_redacts() {
         }
     }
 
+    let user = ["user-1", "reader@example.org", "Throwaway Reader"];
     for text in shown {
-        for secret in ids.iter().map(String::as_str) {
+        for secret in ids.iter().map(String::as_str).chain(user) {
             assert!(!text.contains(secret), "{text}");
         }
         assert!(!text.contains(DEVICE_ID), "{text}");

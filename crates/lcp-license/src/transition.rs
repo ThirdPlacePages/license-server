@@ -17,6 +17,11 @@ use crate::lifecycle::{
 };
 use crate::record::{LicenseKind, LicenseRecord, LoanTerms, StoredStatus};
 
+/// The least that a renewal asking for an end adds to a loan, so that a client
+/// cannot grow the events of a Status Document one second at a time (record
+/// 0021).
+const LEAST_EXTENSION: Duration = Duration::HOUR;
+
 /// What a renewal asks for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RenewRequest {
@@ -89,7 +94,9 @@ pub fn register(
 /// `active`, on a loan already at its maximum end (unless `beyond_maximum`) and
 /// when `beyond_maximum` adds a period that leaves the year 9999;
 /// [`LsdProblem::RenewDate`] when the end asked for is not after both `now` and
-/// the current end; and [`LsdProblem::Server`] for a loan without an end.
+/// the current end, or, unless `beyond_maximum` is set, is less than an hour
+/// after the current end and before the maximum end; and [`LsdProblem::Server`]
+/// for a loan without an end.
 pub fn renew(
     record: &LicenseRecord,
     request: &RenewRequest,
@@ -110,7 +117,12 @@ pub fn renew(
         return Err(refused);
     }
     let wanted = match request.end {
-        Some(end) if end <= current.max(now) => {
+        Some(end)
+            if end <= current.max(now)
+                || (!request.beyond_maximum
+                    && end < terms.max_end
+                    && end.as_datetime() - current.as_datetime() < LEAST_EXTENSION) =>
+        {
             return Err(Refusal::Interaction(LsdProblem::RenewDate));
         }
         Some(end) => Some(end),
@@ -220,7 +232,6 @@ fn accepted(
     }
 }
 
-// What every change does: `updated.status` moves and the version is raised.
 fn changed(record: &LicenseRecord, now: Timestamp) -> LicenseRecord {
     let mut next = record.clone();
     next.status_updated = moved(record.status_updated, now);
@@ -228,7 +239,6 @@ fn changed(record: &LicenseRecord, now: Timestamp) -> LicenseRecord {
     next
 }
 
-// The licence's end is `now`, as LSD-3.4-7 asks, even where `updated` has to be later.
 fn ended(record: &LicenseRecord, status: StoredStatus, now: Timestamp) -> LicenseRecord {
     let mut next = changed(record, now);
     next.status = status;

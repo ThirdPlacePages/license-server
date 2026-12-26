@@ -112,6 +112,13 @@ fn timestamps() {
                 _ => record.status_updated,
             };
             assert_eq!(status_updated_at(&record, at(now())), expected, "{stage:?}");
+
+            record.status_updated = at(now() - Duration::HOUR);
+            assert_eq!(
+                status_updated_at(&record, at(now())),
+                record.status_updated,
+                "{stage:?}: a change stored after the end"
+            );
         }
     }
 }

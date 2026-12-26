@@ -181,6 +181,13 @@ fn hostile() {
             assert_invalid(interaction, query);
         }
 
+        let cut = read(interaction, "id=a&name=A%20&%20B").unwrap();
+        assert_eq!(
+            id_and_name(&cut),
+            (Some("a"), Some("A ")),
+            "{interaction:?}"
+        );
+
         for broken in [
             "%zz",
             "%4",

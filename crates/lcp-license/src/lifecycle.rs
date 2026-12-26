@@ -38,11 +38,11 @@ pub fn license_updated(record: &LicenseRecord) -> Timestamp {
 }
 
 /// When the Status Document was last updated, `updated.status` (LSD §2.4): the
-/// time of the last stored change, or `rights.end` once the licence has
-/// expired.
+/// time of the last stored change. Once the licence has expired, it is the later
+/// of that time and `rights.end`, so that it never moves back (record 0021).
 pub fn status_updated_at(record: &LicenseRecord, now: Timestamp) -> Timestamp {
     match (status_at(record, now), record.rights.end) {
-        (Status::Expired, Some(end)) => end,
+        (Status::Expired, Some(end)) => end.max(record.status_updated),
         _ => record.status_updated,
     }
 }
@@ -270,7 +270,6 @@ impl Interaction {
     /// The answer to an interaction on a licence that does not exist: 404 with
     /// the interaction's type (record 0014).
     pub fn not_found(self) -> ProblemDetails {
-        // These three types allow 404; either side is the problem.
         match ProblemDetails::lsd(self.problem()).with_status(404) {
             Ok(problem) | Err(problem) => problem,
         }
@@ -288,7 +287,7 @@ pub enum Refusal {
     /// An action of the provider that the licence, as it is, does not allow:
     /// one its status forbids, or an Issue whose `reference` belongs to another
     /// licence.
-    #[error("the licence's status does not allow this action")]
+    #[error("the licence, as it is, does not allow this action")]
     Conflict,
 }
 
@@ -305,7 +304,6 @@ impl Refusal {
     pub fn problem_details(self) -> ProblemDetails {
         match self {
             Self::Interaction(problem) => ProblemDetails::lsd(problem),
-            // `about_blank` knows 409, so the fallback is never taken.
             Self::Conflict => ProblemDetails::about_blank(409)
                 .unwrap_or_else(|| ProblemDetails::lsd(LsdProblem::Server)),
         }
