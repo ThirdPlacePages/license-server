@@ -8,6 +8,7 @@
 
 pub mod canonical;
 pub mod json;
+pub mod license;
 pub mod link;
 pub mod status;
 pub mod violation;

@@ -2,7 +2,9 @@
 
 use time::OffsetDateTime;
 
+use crate::encoding::decode_base64;
 use crate::json::{JsonPointer, JsonType, Object, Value};
+use crate::text::is_uri;
 use crate::timestamp::parse_rfc3339;
 use crate::violation::{ProtocolError, Violation, ViolationKind, Violations};
 
@@ -130,6 +132,73 @@ impl Checker {
             );
         }
         datetime
+    }
+
+    /// A required string; one that is not a URI gives a `NotUri` warning.
+    pub(crate) fn uri<'a>(
+        &mut self,
+        parent: &'a Object,
+        at: &JsonPointer,
+        name: &str,
+        requirement: &'static str,
+    ) -> Option<&'a str> {
+        let text = self.string(parent, at, name, Presence::Required, requirement)?;
+        if !is_uri(text) {
+            self.warn(at.member(name), ViolationKind::NotUri, requirement);
+        }
+        Some(text)
+    }
+
+    /// A required string of standard padded Base64, decoded.
+    pub(crate) fn base64(
+        &mut self,
+        parent: &Object,
+        at: &JsonPointer,
+        name: &str,
+        requirement: &'static str,
+    ) -> Option<Vec<u8>> {
+        let text = self.string(parent, at, name, Presence::Required, requirement)?;
+        let bytes = decode_base64(text);
+        if bytes.is_none() {
+            self.error(at.member(name), ViolationKind::NotBase64, requirement);
+        }
+        bytes
+    }
+
+    /// An optional `print` or `copy` right: an integer (LCP-schema-7), a negative one read as
+    /// unconstrained with a warning (LCP-3.6-8).
+    pub(crate) fn right(
+        &mut self,
+        parent: &Object,
+        at: &JsonPointer,
+        name: &str,
+        requirement: &'static str,
+    ) -> Option<u64> {
+        let value = self.member(parent, at, name, Presence::Optional, requirement)?;
+        let number = self.typed(value.as_number(), JsonType::Number, at, name, requirement)?;
+        if !number.is_integer() {
+            self.error(at.member(name), ViolationKind::NotInteger, "LCP-schema-7");
+            return None;
+        }
+        let right = number.as_u64();
+        if right.is_none() {
+            self.warn(at.member(name), ViolationKind::NegativeRight, "LCP-3.6-8");
+        }
+        right
+    }
+
+    /// Warns `ExtraMember` for each member of `object`, found at `at`, that `allowed` does not
+    /// name.
+    pub(crate) fn extra_members(
+        &mut self,
+        object: &Object,
+        at: &JsonPointer,
+        allowed: &[&str],
+        requirement: &'static str,
+    ) {
+        for (name, _) in object.iter().filter(|(name, _)| !allowed.contains(name)) {
+            self.warn(at.member(name), ViolationKind::ExtraMember, requirement);
+        }
     }
 
     /// The warnings if no error was recorded, else the errors.

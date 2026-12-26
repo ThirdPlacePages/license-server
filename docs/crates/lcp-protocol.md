@@ -141,3 +141,66 @@ A `license` link that is refused for another member is not also reported missing
 **Warnings.** Those of [`link`](#link), and the templated `license` link: the observed server marks its `license` link `templated: true` although its `href` holds no template ([OBS-19](../implementation/observed-lcp-server.md)).
 
 **Against the schema.** Three breaches that the Readium status schema refuses are warnings here: an `href` that is not a URI or URI Template, identical links, and a `length` that is not an integer.
+
+### license
+
+The License Document of LCP §3 ([record 0011](../decisions/0011-license-wire-format.md), [record 0017](../decisions/0017-reading-and-canonicalising-documents.md)). `parse_license(input, limits)` returns a `LicenseDocument` or a `ProtocolError`. `LICENSE_MEDIA_TYPE` is its media type (LCP-3.2-4). Reading verifies neither the signature nor the key check.
+
+`LicenseDocument` gives `id`, `issued`, `updated`, `provider`, `encryption`, `links` ([`Link`](#link)), `rights`, `user`, `signature` and `warnings`.
+
+- `Encryption` gives `profile`, a `ContentKey` (`encrypted_value`, `algorithm`) and a `UserKey` (`text_hint`, `algorithm`, `key_check`).
+- `Rights` gives `print`, `copy`, `start` and `end`; `None` is unconstrained.
+- `User` gives `id`, `email` and `name` as stored (ciphertext in Base64 when encrypted), `encrypted` and `is_encrypted(field)`.
+- `Signature` gives `algorithm`, `certificate` (DER) and `value`.
+
+Base64 members are given decoded.
+
+The input is parsed as [`json`](#json) does. A root that is not an object is refused (LCP-schema-1). Otherwise every member is checked, and a refused document reports all its errors:
+
+| Member | Rule | Severity | Requirement |
+|---|---|---|---|
+| `id` | required string | error | LCP-3.3-1 |
+| `issued` | required RFC 3339 date | error | LCP-3.3-2; format LCP-schema-2 |
+| `provider` | required string | error | LCP-3.3-3 |
+| `provider` | a URI | warning | LCP-3.3-3 |
+| `updated` | optional RFC 3339 date | error | LCP-3.3-4; format LCP-schema-2 |
+| `encryption` | required object | error | LCP-3.4-1 |
+| `encryption.profile` | required string | error | LCP-3.4-2 |
+| `encryption.profile` | a URI | warning | LCP-3.4-2 |
+| `encryption.content_key` | required object | error | LCP-3.4-3 |
+| `content_key.encrypted_value` | required standard padded Base64 | error | LCP-3.4-5 |
+| `content_key.algorithm` | required string | error | LCP-3.4-6 |
+| `content_key.algorithm` | a URI | warning | LCP-3.4-6 |
+| `encryption.user_key` | required object | error | LCP-3.4-4 |
+| `user_key.text_hint` | required string | error | LCP-3.4-8 |
+| `user_key.algorithm` | required string | error | LCP-3.4-9 |
+| `user_key.algorithm` | a URI | warning | LCP-3.4-9 |
+| `user_key.key_check` | required standard padded Base64 | error | LCP-3.4-11 |
+| `user_key` | no other member | warning | LCP-schema-5 |
+| `links` | required | error | LCP-3.5-1 |
+| `links` | an array of Link Objects, checked as [`link`](#link) says | as there | LCP-schema-3, LCP-3.5-1 to LCP-3.5-9, LCP-schema-4 |
+| `links` | a link with the relation `hint`, and one with `publication` | error | LCP-3.5-11, LCP-3.5-12 |
+| `links` | not every `hint` link templated; likewise `publication` | warning | LCP-schema-8, LCP-schema-9 |
+| `rights` | optional object | error | LCP-3.6-1 |
+| `rights.print`, `rights.copy` | optional numbers | error | LCP-3.6-2, LCP-3.6-3 |
+| `rights.print`, `rights.copy` | integers within the `u64` and `i64` ranges, without fraction or exponent | error | LCP-schema-7 |
+| `rights.print`, `rights.copy` | not negative, else read as unconstrained | warning | LCP-3.6-8 |
+| `rights.start`, `rights.end` | optional RFC 3339 dates | error | LCP-3.6-4, LCP-3.6-5; format LCP-schema-2 |
+| `user` | optional object | error | LCP-3.7-1 |
+| `user.id`, `user.email`, `user.name` | optional strings | error | LCP-3.7-2, LCP-3.7-3, LCP-3.7-4 |
+| `user.encrypted` | optional array of strings | error | LCP-3.7-5 |
+| `signature` | required object | error | LCP-3.8-1 |
+| `signature.algorithm` | required string | error | LCP-3.8-2 |
+| `signature.algorithm` | a URI | warning | LCP-3.8-2 |
+| `signature.certificate`, `signature.value` | required standard padded Base64 | error | LCP-3.8-4, LCP-3.8-5 |
+| `signature` | no other member | warning | LCP-schema-6 |
+
+A `hint` or `publication` link that is refused for another member is not also reported missing.
+
+**Not checked.** The `content_key`, `user_key` and `signature` algorithms are not compared with the profile (LCP-3.4-7, LCP-3.4-10, LCP-3.8-3), which needs the profile registry of `lcp-crypto`. User fields are not checked for Base64.
+
+**What is kept.** `as_json` gives the whole tree as read, members in their order. Unknown members at the top level and in `encryption`, `content_key`, `rights`, `user` and links produce no violation (LCP-7.2-1). Extra members in `user_key` and `signature` are warned about and not used. `to_json_bytes` writes the tree as [compact JSON](#canonical).
+
+**The canonical form.** `canonical_bytes(form)` is the [canonical form](#canonical) of the tree without its top-level `signature` member (LCP-5.3-2), so it covers unknown members at every level, and a `signature` member deeper in the tree stays. It fails for a licence that holds a number that is not an integer, in an extension for instance.
+
+**Against the schema.** Some breaches that the Readium license schema refuses are warnings here: a `provider`, `profile` or `algorithm` that is not a URI, an extra member in `user_key` or `signature`, a negative `print` or `copy`, `hint` or `publication` links that are all templated with a template `href`, and in links an `href` or `profile` that is not a URI, a `hash` that is not Base64, a `length` that is not an integer and two identical links.
