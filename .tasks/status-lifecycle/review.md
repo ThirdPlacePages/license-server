@@ -87,3 +87,17 @@ Verdict: request changes (small); the two migrations agree column for column.
 | 03.7 | Nit | PostgreSQL text keys take the database's collation; SQLite compares bytes. | |
 | 03.8 | Nit | The `user_name` state constraint is untested. | |
 | 02.9 | Nit | The image tag `17-alpine` floats. | rejected: the tests need PostgreSQL 17, not a patch release, and a pin would go stale |
+
+## 07-store-publications
+
+Verdict: approve with minor suggestions.
+
+| # | Severity | Finding | Outcome |
+|---|---|---|---|
+| 07.1 | Should fix | Record 0022 omits what a later tool needs to open stored values: columns, tag, nonce length, key-ID grammar, exact id bytes in the associated data. | |
+| 07.2 | Should fix | The `CorruptValue` branches of `open_content_key` are untested. | |
+| 07.3 | Nit | `WITHDRAW` has no `withdrawn_at IS NULL` condition. | |
+| 07.4 | Nit | `withdraw_publication` commits before turning the row into a record. | |
+| 07.5 | Nit | The publication id generator duplicates `LicenseId::generate`. | rejected: the plan prescribes it, and sharing it needs a new public function in the crypto crate for ten lines |
+| 07.6 | Nit | `lock_publication` accepts a read transaction, which on SQLite locks nothing. | rejected: its callers are in this crate and open a write transaction |
+| 07.7 | Nit | A `title` with a line feed is refused, which an importer must know. | |
