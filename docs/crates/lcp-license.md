@@ -48,16 +48,16 @@ Not in the record: the User Key and the passphrase ([record 0012](../decisions/0
 | `IssueRequest` | the publication id and link, the kind, the rights, the user (`name` and `email` encrypted unless asked to stay in clear, [record 0011](../decisions/0011-license-wire-format.md)), the hint and its URL, the order id |
 | `ContentKey`, `UserKey` | the publication's Content Key and the user's key |
 | `Profiles` | the enabled profiles ([`lcp-crypto`](lcp-crypto.md#profiles-and-licence-values)) |
-| `IssueSettings` | the provider, the status URL, the default profile, `allow_test_profile` |
+| `IssueSettings` | the provider, the status URL (with `{license_id}`), the default profile, `allow_test_profile` |
 | `now` | the licence's `issued`, to the second |
 
 The checks run in this order, and the first that fails is the error ([record 0020](../decisions/0020-issuing-and-rendering-licences.md)):
 
 1. **Profiles.** Some profile is registered; the default is registered and legacy; the basic profile is registered only when `allow_test_profile` is on, as it is for test only ([record 0014](../decisions/0014-status-lifecycle.md)).
-2. **Kind and rights.** `end` is not before `start`; a loan has an `end`, a maximum end not before it and a positive renewal period; a purchase has no `end`. The rights are not compared with `now`.
+2. **Kind, rights and numbers.** `end` is not before `start`; a loan has an `end`, a maximum end not before it and a renewal period of a positive whole number of seconds; a purchase has no `end`. Then `print`, `copy` and the publication's length are at most `i64::MAX`, the most that storage keeps. The rights are not compared with `now`, so a loan that has already ended is issued.
 3. **User values.** `id`, `email` and `name`, encrypted or not, hold no U+0000 to U+001F, U+2028 or U+2029 ([record 0010](../decisions/0010-canonical-form-and-signing.md)).
 4. **Date.** `now` falls in the years 0000 to 9999.
-5. **Templates.** `{license_id}` in the hint and status URLs is replaced by the new id; any brace left is refused.
+5. **Templates.** `{license_id}` in the hint and status URLs is replaced by the new id; any brace left is refused. A status URL without `{license_id}` is refused, since its licences would share one Status Document (LSD §4.2); a hint URL may do without it.
 6. **Values.** For the default profile and then every other one, the profile derives the licence key from the User Key, which encrypts `content_key`, `key_check` and the user fields to encrypt (record 0012).
 7. **Documents.** The License Document of every profile is built, so that a value it cannot carry is refused at issue and not at rendering.
 

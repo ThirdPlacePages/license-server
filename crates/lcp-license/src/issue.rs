@@ -14,6 +14,7 @@ use lcp_crypto::license_values::{encrypt_content_key, encrypt_user_field, key_ch
 use lcp_crypto::profile::{BASIC_PROFILE_URI, ProfileError, Profiles, UserKeyDerivation};
 use lcp_crypto::secret::{ContentKey, LicenseKey, UserKey};
 use lcp_protocol::build_error::BuildError;
+use lcp_protocol::canonical::is_signable;
 use lcp_protocol::timestamp::Timestamp;
 use time::{Duration, OffsetDateTime};
 
@@ -124,14 +125,16 @@ impl fmt::Debug for IssueRequest {
 
 /// The provider's settings that issuing needs.
 ///
-/// The `hint_url` of a request and [`status_url`](Self::status_url) may hold
-/// [`LICENSE_ID_PLACEHOLDER`], which is replaced by the new licence's id.
+/// In the `hint_url` of a request and in [`status_url`](Self::status_url),
+/// [`LICENSE_ID_PLACEHOLDER`] is replaced by the new licence's id. The hint URL
+/// may do without it; the status URL may not.
 #[derive(Debug, Clone)]
 pub struct IssueSettings {
     /// The URI that identifies the provider: the licence's `provider`.
     pub provider: String,
-    /// The URL of the Status Document; the licence has no `status` link without
-    /// it.
+    /// The URL of the Status Document, which holds
+    /// [`LICENSE_ID_PLACEHOLDER`] so that each licence has its own (LSD §4.2);
+    /// the licence has no `status` link without it.
     pub status_url: Option<String>,
     /// The URI of the default legacy profile (record 0014).
     pub default_profile: String,
@@ -169,9 +172,18 @@ pub enum IssueError {
     /// The renewal period of a loan is zero or negative.
     #[error("the renewal period of a loan must be positive")]
     RenewPeriodNotPositive,
+    /// The renewal period of a loan has a fraction of a second.
+    #[error("the renewal period of a loan must be a whole number of seconds")]
+    RenewPeriodNotWholeSeconds,
     /// A purchase has an end.
     #[error("a purchase has no end")]
     PurchaseWithEnd,
+    /// A number is greater than [`i64::MAX`], the most that storage keeps.
+    #[error("{field} is greater than 9223372036854775807")]
+    ValueOutOfRange {
+        /// The number.
+        field: &'static str,
+    },
     /// A user value holds U+0000 to U+001F, U+2028 or U+2029 (record 0010).
     #[error("{field} holds a control character, U+2028 or U+2029")]
     ForbiddenCharacter {
@@ -182,6 +194,13 @@ pub enum IssueError {
     /// [`LICENSE_ID_PLACEHOLDER`], or a lone brace.
     #[error("{field} holds a template expression other than {{license_id}}")]
     TemplateNotExpanded {
+        /// The URL.
+        field: &'static str,
+    },
+    /// A configured URL lacks [`LICENSE_ID_PLACEHOLDER`], so every licence
+    /// would have the same one.
+    #[error("{field} does not hold {{license_id}}")]
+    LicenseIdNotInTemplate {
         /// The URL.
         field: &'static str,
     },
@@ -208,9 +227,10 @@ pub enum IssueError {
 /// The checks run in this order, and the first that fails is the error: the
 /// profiles (some are registered; the default is registered and legacy; the
 /// basic profile is registered only if test profiles are allowed, record 0014);
-/// the kind and the rights; the characters of the user values; the date; the
-/// templates of the URLs; and the License Document of every material, so that a
-/// value the licence cannot carry is refused here and not when it is rendered.
+/// the kind and the rights; the size of the numbers; the characters of the user
+/// values; the date; the templates of the URLs; and the License Document of
+/// every material, so that a value the licence cannot carry is refused here and
+/// not when it is rendered. The rights are not compared with `now`.
 ///
 /// # Errors
 ///
@@ -225,6 +245,7 @@ pub fn issue(
 ) -> Result<LicenseRecord, IssueError> {
     let profiles = profiles_to_issue(profiles, settings)?;
     check_kind_and_rights(request.kind, &request.rights)?;
+    check_numbers(&request.rights, request.publication.length)?;
     check_user_values(&request.user)?;
 
     let issued = Timestamp::from_datetime(now).map_err(IssueError::Date)?;
@@ -233,7 +254,7 @@ pub fn issue(
     let status_url = settings
         .status_url
         .as_deref()
-        .map(|url| expand(url, &id, "status_url"))
+        .map(|template| expand_per_license(template, &id, "status_url"))
         .transpose()?;
     let materials = profiles
         .into_iter()
@@ -308,11 +329,28 @@ fn check_kind_and_rights(kind: LicenseKind, rights: &Rights) -> Result<(), Issue
             if terms.renew_period <= Duration::ZERO {
                 return Err(IssueError::RenewPeriodNotPositive);
             }
+            if terms.renew_period.subsec_nanoseconds() != 0 {
+                return Err(IssueError::RenewPeriodNotWholeSeconds);
+            }
         }
         LicenseKind::Purchase => {
             if rights.end.is_some() {
                 return Err(IssueError::PurchaseWithEnd);
             }
+        }
+    }
+    Ok(())
+}
+
+fn check_numbers(rights: &Rights, length: u64) -> Result<(), IssueError> {
+    let numbers = [
+        ("rights.print", rights.print),
+        ("rights.copy", rights.copy),
+        ("publication.length", Some(length)),
+    ];
+    for (field, number) in numbers {
+        if number.is_some_and(|number| i64::try_from(number).is_err()) {
+            return Err(IssueError::ValueOutOfRange { field });
         }
     }
     Ok(())
@@ -330,9 +368,8 @@ fn check_user_values(user: &UserRequest) -> Result<(), IssueError> {
             user.name.as_ref().map(|field| field.value.as_str()),
         ),
     ];
-    let forbidden = |c| matches!(c, '\0'..='\u{1F}' | '\u{2028}' | '\u{2029}');
     for (field, value) in values {
-        if value.is_some_and(|value| value.contains(forbidden)) {
+        if value.is_some_and(|value| !is_signable(value)) {
             return Err(IssueError::ForbiddenCharacter { field });
         }
     }
@@ -343,6 +380,18 @@ fn expand(template: &str, id: &LicenseId, field: &'static str) -> Result<String,
     let url = template.replace(LICENSE_ID_PLACEHOLDER, id.as_str());
     if url.contains(['{', '}']) {
         return Err(IssueError::TemplateNotExpanded { field });
+    }
+    Ok(url)
+}
+
+fn expand_per_license(
+    template: &str,
+    id: &LicenseId,
+    field: &'static str,
+) -> Result<String, IssueError> {
+    let url = expand(template, id, field)?;
+    if !template.contains(LICENSE_ID_PLACEHOLDER) {
+        return Err(IssueError::LicenseIdNotInTemplate { field });
     }
     Ok(url)
 }

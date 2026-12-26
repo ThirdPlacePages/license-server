@@ -253,7 +253,6 @@ fn no_user_key_in_the_record() {
         base64_encode(&key).into_bytes(),
     ];
 
-    // Every field is named, so that a new one cannot escape this test.
     let LicenseRecord {
         id,
         publication_id,
@@ -487,10 +486,24 @@ fn kind_and_rights() {
         ),
         Err(IssueError::MaxEndBeforeEnd)
     ));
-    for period in [Duration::ZERO, Duration::days(-1)] {
+    for period in [
+        Duration::ZERO,
+        Duration::days(-1),
+        Duration::milliseconds(-500),
+    ] {
         assert!(matches!(
             issue_with(loan(at(Duration::days(40)), period), ending(start, end)),
             Err(IssueError::RenewPeriodNotPositive)
+        ));
+    }
+    for period in [
+        Duration::NANOSECOND,
+        Duration::milliseconds(500),
+        Duration::days(7) + Duration::NANOSECOND,
+    ] {
+        assert!(matches!(
+            issue_with(loan(at(Duration::days(40)), period), ending(start, end)),
+            Err(IssueError::RenewPeriodNotWholeSeconds)
         ));
     }
     assert!(matches!(
@@ -502,6 +515,42 @@ fn kind_and_rights() {
     assert_eq!(purchase.kind, LicenseKind::Purchase);
     issue_with(terms, ending(end, end)).unwrap();
     issue_with(loan(last, Duration::SECOND), ending(None, end)).unwrap();
+
+    let ended = Some(at(Duration::days(-5)));
+    let record = issue_with(terms, ending(Some(at(Duration::days(-10))), ended)).unwrap();
+    assert_eq!(record.rights.end, ended);
+
+    let most = i64::MAX.unsigned_abs();
+    for over in [most + 1, u64::MAX] {
+        for (field, result) in [
+            (
+                "rights.print",
+                issue_edited(|request| request.rights.print = Some(over)),
+            ),
+            (
+                "rights.copy",
+                issue_edited(|request| request.rights.copy = Some(over)),
+            ),
+            (
+                "publication.length",
+                issue_edited(|request| request.publication.length = over),
+            ),
+        ] {
+            assert!(
+                matches!(result, Err(IssueError::ValueOutOfRange { field: named }) if named == field),
+                "{field}"
+            );
+        }
+    }
+    let record = issue_edited(|request| {
+        request.rights.print = Some(most);
+        request.rights.copy = Some(most);
+        request.publication.length = most;
+    })
+    .unwrap();
+    assert_eq!(record.rights.print, Some(most));
+    assert_eq!(record.rights.copy, Some(most));
+    assert_eq!(record.publication.length, most);
 }
 
 #[test]
@@ -590,6 +639,26 @@ fn refused_values() {
             })
         ));
     }
+
+    for shared in [
+        "https://provider.example/lsd",
+        "https://provider.example/lsd/license_id",
+        "https://provider.example/lsd/%7Blicense_id%7D",
+    ] {
+        let shared_status = IssueSettings {
+            status_url: Some(shared.to_owned()),
+            ..settings()
+        };
+        assert!(matches!(
+            try_issue(sample_request(now), &basic_profiles(), &shared_status, now),
+            Err(IssueError::LicenseIdNotInTemplate {
+                field: "status_url"
+            })
+        ));
+    }
+    let generic = "https://provider.example/hint";
+    let record = issue_edited(|request| request.hint_url = generic.to_owned()).unwrap();
+    assert_eq!(record.hint_url, generic);
 
     let no_status = IssueSettings {
         status_url: None,
@@ -843,6 +912,22 @@ fn debug_redacts() {
             &settings(),
             before_year_zero(),
         ),
+        issue_edited(|request| {
+            request.kind = LicenseKind::Loan(LoanTerms {
+                max_end: Timestamp::from_datetime(now + Duration::days(40)).unwrap(),
+                renew_period: Duration::NANOSECOND,
+            })
+        }),
+        issue_edited(|request| request.rights.print = Some(u64::MAX)),
+        try_issue(
+            sample_request(now),
+            &basic_profiles(),
+            &IssueSettings {
+                status_url: Some("https://provider.example/lsd/user-1".to_owned()),
+                ..settings()
+            },
+            now,
+        ),
     ];
     let variants = [
         "NoProfile",
@@ -859,6 +944,9 @@ fn debug_redacts() {
         "Record",
         "Profile",
         "Date",
+        "RenewPeriodNotWholeSeconds",
+        "ValueOutOfRange",
+        "LicenseIdNotInTemplate",
     ];
     assert_eq!(errors.len(), variants.len());
     for (error, variant) in errors.into_iter().zip(variants) {
@@ -896,7 +984,6 @@ fn debug_redacts() {
         material.email.as_deref().unwrap(),
         material.name.as_deref().unwrap(),
     ] {
-        // A derived `Debug` writes bytes as a list of numbers.
         let list = format!("{bytes:?}");
         secrets.extend([hex::encode(bytes), base64_encode(bytes), list]);
     }

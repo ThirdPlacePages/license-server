@@ -18,14 +18,14 @@ Documents that bear on it:
 ### Issue checks
 
 - Profiles (records 0012 and 0014, and the repository rule that an experimental profile is never issued to a legacy reader): at least one profile is registered; the default profile is registered and legacy, so an experimental profile is never the default; while `allow_test_profile` is off the basic profile is not issued at all, so issuing is refused when it is registered in any position. Values are made for the default profile first, then for every other registered one.
-- Kind and rights (record 0002 and the architecture proposal): `end` is not before `start`; a loan has an `end`, a maximum end not before it and a positive renewal period; a purchase has no `end`. An `end` before `start` is refused, although the observed server accepts and signs it (OBS-3).
+- Kind and rights (record 0002 and the architecture proposal): `end` is not before `start`; a loan has an `end`, a maximum end not before it and a renewal period of a positive whole number of seconds; a purchase has no `end`; `print`, `copy` and the publication's length are at most 2^63 − 1. Storage cannot keep a fraction of a second in a renewal period or a larger number. The rights are not compared with the current time, so a loan that has already ended is issued. An `end` before `start` is refused, although the observed server accepts and signs it (OBS-3).
 - User values (record 0010): an `id`, `name` or `email` holding U+0000 to U+001F, U+2028 or U+2029 is refused whether the licence carries it in clear or encrypted.
 - Any other value the License Document cannot carry, such as a string that must be a URI and is not, is refused at issue: the document of every profile is built before the record is returned.
 
 ### Identifier and templates
 
 - A licence `id` is a random UUID version 4 (RFC 9562 §5.4), in lower case. LCP §3.3 asks only for a unique identifier.
-- `{license_id}` is the only template expression in the hint and status URLs. It is replaced at issue, and the expanded URLs are kept in the record (record 0011: templates are expanded before signing). Any other brace is refused.
+- `{license_id}` is the only template expression in the hint and status URLs. It is replaced at issue, and the expanded URLs are kept in the record (record 0011: templates are expanded before signing). Any other brace is refused. A configured status URL without `{license_id}` is refused, since its licences would share one Status Document (LSD §4.2); a hint URL may be the same for every licence.
 
 ### Links
 
