@@ -58,9 +58,13 @@ Out:
 | # | Decision | Reason |
 |---|---|---|
 | D1 | Crates and backends are those of record 0012; no other cryptographic crate. | Settled there. |
-| D2 | Records 0012 and 0013 decide padding, clear sets, PDF layout and limits. | Settled there. |
+| D2 | Records 0012 and 0013 decide padding, clear sets, PDF layout and limits (0013 as amended by D7). | Settled there. |
 | D3 | EDRLab's tool is run by a script outside `cargo test`; no file it produces is committed. | Record 0016. |
 | D4 | Test certificates and keys are generated while the tests run. | `AGENTS.md`, Secrets. |
+| D5 | Publication details record 0013 leaves open are settled in record 0018 (written by section 04): `Limits` defaults (input 1 GiB, 10 000 entries checked before the directory is parsed, 1 GiB per entry and 4 GiB in total inflated or decrypted, ratio 200:1 past 1 MiB, XML depth 32) and added limits (16 MiB per XML or JSON document, 64 attributes per element, 100 000 nodes per document); remote `href`s left alone, escaping or absolute references refused; which media types are fonts; kept obfuscation entries rewritten with algorithm and reference only; duplicate `EncryptedData` refused; output layout and the `mimetype` rule; nothing to encrypt refused; the PDF held in memory, `%PDF-` at offset 0, third-party panics caught; decryption output without LCP; ZIP names from their stored bytes, Unicode extra fields refused; errors name no input text. | Decided by the planning run with the PO role delegated, from the publication analysis and records 0013 and 0016; each affects publication compatibility or hostile-input behaviour. |
+| D6 | `lcp-publication` depends on `lcp-protocol` to read `manifest.json` with the strict JSON reader of record 0017; `lcp-test-support` depends on no crate of ours (record 0018). | Duplicate members in a hostile manifest are refused, not resolved last-wins; a test helper returning bytes lets `lcp-crypto` use it without a dependency cycle. Changes two rows of the architecture proposal's crate table. |
+| D7 | Fonts obfuscated with Adobe's algorithm (`http://ns.adobe.com/pdf/enc#RC`) are kept in clear exactly like IDPF-obfuscated ones; record 0013 is amended (section 08) and record 0018 says so. | Decided by the unsupervised run, 2026-12-26: the publication analysis (AMB-PUB-2) recommended it and all three reading apps read them. |
+| D8 | A manifest item whose `href` names no entry while an entry equal after NFD and case folding exists is refused (`AmbiguousReference`); EPUB 2 cover ids are matched per rendition; entries copied clear because no manifest lists them are counted in `ProtectedPublication::unlisted_clear_resources` (record 0018). | Decided by the unsupervised run, 2026-12-26: otherwise such content ships in clear without notice. |
 
 ## Constraints
 
