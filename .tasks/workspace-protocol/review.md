@@ -15,3 +15,13 @@ Verdict: request changes. Matches plans and records, but the builders let throug
 9. 07, Nit, `link.rs:171`: an empty link `type` is written.
 10. 08, Nit, `status/build.rs:103`: `StatusDocument::to_json_bytes` sits in the builder module.
 11. 07/08, Nit: line comments in `link.rs`, `problem.rs` and tests.
+
+## 06-license-reading
+
+Verdict: approve with minor suggestions. The parsed tree keeps what signature verification needs.
+
+1. Should fix, `extract.rs:179`: non-integer `print`/`copy` cites the schema rule, though draft-07 accepts `1E2`, `1.0`, `-0`; the refusal comes from the canonical form. Undocumented.
+2. Nit, `license/parse.rs:189`: the templated-link warning fires on `templated: true` with a plain URI, which the schema accepts.
+3. Nit, `license/parse.rs:89-115`: non-essential comments.
+4. Nit, `tests/license_parse.rs:324`: the observed-server fixture's canonical bytes are not checked.
+5. PO decision, `license/parse.rs:76`: `null` or a number in an optional member refuses the licence, where reading apps accept it.
