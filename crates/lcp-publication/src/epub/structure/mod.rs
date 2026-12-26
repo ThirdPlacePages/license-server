@@ -53,7 +53,7 @@ pub(crate) struct Rendition {
     pub items: Vec<ManifestItem>,
     /// The ids an EPUB 2 `<meta name="cover">` names, local to this package
     /// document.
-    pub cover_ids: Vec<String>,
+    pub cover_ids: HashSet<String>,
 }
 
 /// One manifest `item`.

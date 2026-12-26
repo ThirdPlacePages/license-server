@@ -54,3 +54,4 @@ Each row is one run with `--record`, of the code of the commit that added the ro
 |---|---|---|---|---|---|---|---|---|---|---|
 | 2026-12-26 | v2.1.0 `27d193d` | not recorded | 3.5.10 | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
 | 2026-12-26 | v2.1.0 `27d193d` | 1.24.13 | 3.5.10 | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
+| 2026-12-26 | v2.1.0 `27d193d` | 1.24.13 | 3.5.10 | PASS | PASS | PASS | PASS | PASS | PASS | PASS |

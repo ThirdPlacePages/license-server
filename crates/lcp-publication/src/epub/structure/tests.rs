@@ -167,7 +167,10 @@ fn reads_every_manifest_and_metadata() {
     let structure = read(&builder).1.unwrap();
     let rendition = &structure.renditions[0];
     assert_eq!(rendition.title.as_deref(), Some("From the second"));
-    assert_eq!(rendition.cover_ids, ["first", "second"]);
+    assert_eq!(
+        rendition.cover_ids,
+        ["first", "second"].map(str::to_owned).into()
+    );
     let ids: Vec<_> = rendition
         .items
         .iter()
