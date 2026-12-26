@@ -1,0 +1,39 @@
+[package]
+name = "lcp-cli"
+description = "The lcp command: protect, inspect and verify publications and licences, check the keys and run the operator's commands."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "lcp"
+path = "src/main.rs"
+
+[dependencies]
+base64.workspace = true
+clap.workspace = true
+hex.workspace = true
+lcp-crypto.workspace = true
+lcp-license.workspace = true
+lcp-protocol.workspace = true
+lcp-publication.workspace = true
+lcp-service.workspace = true
+lcp-store.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
+zeroize.workspace = true
+
+[dev-dependencies]
+lcp-test-support = { workspace = true, features = ["postgres"] }
+sha2.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+zip.workspace = true
+
+[lints]
+workspace = true
