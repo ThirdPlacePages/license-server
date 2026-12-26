@@ -50,11 +50,11 @@ Verdict: request changes; the unique-violation fallback is never exercised.
 
 | # | Severity | Finding | Outcome |
 |---|---|---|---|
-| 08.1 | Should fix | No test reaches the unique-index path of a repeated `reference` (`license.rs:722-730`): add a deterministic PostgreSQL test. | |
-| 08.2 | Should fix | Issue signs `request.publication` without checking it against the locked publication row (`license.rs:763-794`). | |
-| 08.3 | Should fix | No test has more than one material: order and the profile in the associated data are unproven. | |
-| 08.4 | Nit | The material's `position` is not bound by its associated data, and the first material is the default profile. | |
-| 08.5 | Nit | Three stale `#[allow(dead_code)]` in `license.rs`. | |
+| 08.1 | Should fix | No test reaches the unique-index path of a repeated `reference` (`license.rs:722-730`): add a deterministic PostgreSQL test. | fixed in a2c7c40 |
+| 08.2 | Should fix | Issue signs `request.publication` without checking it against the locked publication row (`license.rs:763-794`). | fixed in a2c7c40 |
+| 08.3 | Should fix | No test has more than one material: order and the profile in the associated data are unproven. | fixed in a2c7c40 |
+| 08.4 | Nit | The material's `position` is not bound by its associated data, and the first material is the default profile. | fixed in a2c7c40 |
+| 08.5 | Nit | Three stale `#[allow(dead_code)]` in `license.rs`. | fixed in a2c7c40 |
 | 08.6 | Nit | `update_license` writes only some columns and does not check the version step. | rejected: its callers are in this crate, change only those columns, and tests read each change back |
 
 ## 09-store-transitions
@@ -64,13 +64,13 @@ Verdict: request changes; locking is correct on both engines, but lock waits and
 | # | Severity | Finding | Outcome |
 |---|---|---|---|
 | 09.1 | Should fix | `now` is read before the lock is taken (`transition.rs:209-224`). | rejected: `now` is when the request arrived, the wait is bounded by 09.3, and a store clock would change every signature |
-| 09.2 | Should fix | A lock timeout is `DatabaseFailure::Other`: map it to `Timeout`. | |
-| 09.3 | Should fix | PostgreSQL has no `lock_timeout`, so a row lock is waited for without limit. | |
-| 09.4 | Should fix | Nothing forces the concurrent tests to overlap. | |
-| 09.5 | Nit | A failing rollback replaces `LicenseNotFound` or `Refused`. | |
-| 09.6 | Nit | Stale `#[allow(dead_code)]` (same as 08.5). | |
-| 09.7 | Nit | Repeated known-device registrations each move `status_updated`; not documented. | |
-| 09.8 | Nit | Two queries under the lock where one would do. | |
+| 09.2 | Should fix | A lock timeout is `DatabaseFailure::Other`: map it to `Timeout`. | fixed in a2c7c40 |
+| 09.3 | Should fix | PostgreSQL has no `lock_timeout`, so a row lock is waited for without limit. | fixed in a2c7c40 |
+| 09.4 | Should fix | Nothing forces the concurrent tests to overlap. | fixed in a2c7c40 |
+| 09.5 | Nit | A failing rollback replaces `LicenseNotFound` or `Refused`. | fixed in a2c7c40 |
+| 09.6 | Nit | Stale `#[allow(dead_code)]` (same as 08.5). | fixed in a2c7c40 |
+| 09.7 | Nit | Repeated known-device registrations each move `status_updated`; not documented. | fixed in a2c7c40 |
+| 09.8 | Nit | Two queries under the lock where one would do. | fixed in a2c7c40 |
 
 ## 02-test-postgres, 03-store-foundation
 
@@ -78,14 +78,14 @@ Verdict: request changes (small); the two migrations agree column for column.
 
 | # | Severity | Finding | Outcome |
 |---|---|---|---|
-| 03.1 | Should fix | PostgreSQL lock waits have no limit, and a lock timeout on either engine is `Other` (same as 09.2, 09.3). | |
-| 03.2 | Should fix | `#[allow(dead_code)]` on `mod engine` and on `SealingKeys::seal` and `open` are stale. | |
-| 03.3 | Should fix | The filters `docs/testing.md` gives for a run without Docker skip most Docker-free tests. | |
-| 03.4 | Nit | `max_connections: 0` hangs for 30 s and then reports a timeout. | |
-| 03.5 | Nit | A database migrated by another build reports `Database { Migration }` instead of `SchemaNotCurrent`. | |
-| 03.6 | Nit | The schema check would count down migrations. | |
-| 03.7 | Nit | PostgreSQL text keys take the database's collation; SQLite compares bytes. | |
-| 03.8 | Nit | The `user_name` state constraint is untested. | |
+| 03.1 | Should fix | PostgreSQL lock waits have no limit, and a lock timeout on either engine is `Other` (same as 09.2, 09.3). | fixed in a2c7c40 |
+| 03.2 | Should fix | `#[allow(dead_code)]` on `mod engine` and on `SealingKeys::seal` and `open` are stale. | fixed in a2c7c40 |
+| 03.3 | Should fix | The filters `docs/testing.md` gives for a run without Docker skip most Docker-free tests. | fixed in a2c7c40 |
+| 03.4 | Nit | `max_connections: 0` hangs for 30 s and then reports a timeout. | fixed in a2c7c40 |
+| 03.5 | Nit | A database migrated by another build reports `Database { Migration }` instead of `SchemaNotCurrent`. | fixed in a2c7c40 |
+| 03.6 | Nit | The schema check would count down migrations. | fixed in a2c7c40 |
+| 03.7 | Nit | PostgreSQL text keys take the database's collation; SQLite compares bytes. | fixed in a2c7c40 |
+| 03.8 | Nit | The `user_name` state constraint is untested. | fixed in a2c7c40 |
 | 02.9 | Nit | The image tag `17-alpine` floats. | rejected: the tests need PostgreSQL 17, not a patch release, and a pin would go stale |
 
 ## 07-store-publications
@@ -94,13 +94,13 @@ Verdict: approve with minor suggestions.
 
 | # | Severity | Finding | Outcome |
 |---|---|---|---|
-| 07.1 | Should fix | Record 0022 omits what a later tool needs to open stored values: columns, tag, nonce length, key-ID grammar, exact id bytes in the associated data. | |
-| 07.2 | Should fix | The `CorruptValue` branches of `open_content_key` are untested. | |
-| 07.3 | Nit | `WITHDRAW` has no `withdrawn_at IS NULL` condition. | |
-| 07.4 | Nit | `withdraw_publication` commits before turning the row into a record. | |
+| 07.1 | Should fix | Record 0022 omits what a later tool needs to open stored values: columns, tag, nonce length, key-ID grammar, exact id bytes in the associated data. | fixed in a2c7c40 |
+| 07.2 | Should fix | The `CorruptValue` branches of `open_content_key` are untested. | fixed in a2c7c40 |
+| 07.3 | Nit | `WITHDRAW` has no `withdrawn_at IS NULL` condition. | fixed in a2c7c40 |
+| 07.4 | Nit | `withdraw_publication` commits before turning the row into a record. | fixed in a2c7c40 |
 | 07.5 | Nit | The publication id generator duplicates `LicenseId::generate`. | rejected: the plan prescribes it, and sharing it needs a new public function in the crypto crate for ten lines |
 | 07.6 | Nit | `lock_publication` accepts a read transaction, which on SQLite locks nothing. | rejected: its callers are in this crate and open a write transaction |
-| 07.7 | Nit | A `title` with a line feed is refused, which an importer must know. | |
+| 07.7 | Nit | A `title` with a line feed is refused, which an importer must know. | fixed in a2c7c40 |
 
 ## 10-store-privacy
 
@@ -108,16 +108,16 @@ Verdict: request changes.
 
 | # | Severity | Finding | Outcome |
 |---|---|---|---|
-| 10.1 | Should fix | The result of `wal_checkpoint(TRUNCATE)` is discarded, so a busy reader leaves deleted values in the WAL unreported, and a checkpoint error loses the report of a committed deletion. | |
-| 10.2 | Should fix | Every purge rewalks every licence that ever ended, inside one write transaction. | fix by selecting only licences that still have rows; batching rejected: it would change the API for a first run only |
-| 10.3 | Should fix | The file-level tests prove only that a device id leaves the files. | |
-| 10.4 | Should fix | No test runs purge or erasure beside transitions. | |
-| 10.5 | PO decision | Erasure keeps `licenses.reference`. | decided by the delegated role: `reference` and `text_hint` stay, they are the operator's strings and record 0023 says to put no personal data in them |
-| 10.6 | PO decision | A purchaser can only be erased by revoking the purchase. | decided by the delegated role: erasure clears `user.id`, e-mail and name on every licence of the user, running ones too, since LCP §3.7 makes `user` optional and the licence still opens |
-| 10.7 | Nit | A licence without `user.id` cannot be erased; undocumented. | |
-| 10.8 | Nit | The PostgreSQL storage note says nothing of WAL archives, replicas and backups. | |
-| 10.9 | Nit | Stale `#[allow(dead_code)]` (same as 08.5). | |
-| 10.10 | Nit | An expired licence's Status Document hides a purge in `updated.status`; unstated. | |
+| 10.1 | Should fix | The result of `wal_checkpoint(TRUNCATE)` is discarded, so a busy reader leaves deleted values in the WAL unreported, and a checkpoint error loses the report of a committed deletion. | fixed in a2c7c40 |
+| 10.2 | Should fix | Every purge rewalks every licence that ever ended, inside one write transaction. | fix by selecting only licences that still have rows; batching rejected: it would change the API for a first run only; in a2c7c40 |
+| 10.3 | Should fix | The file-level tests prove only that a device id leaves the files. | fixed in a2c7c40 |
+| 10.4 | Should fix | No test runs purge or erasure beside transitions. | fixed in a2c7c40 |
+| 10.5 | PO decision | Erasure keeps `licenses.reference`. | decided by the delegated role: `reference` and `text_hint` stay, they are the operator's strings and record 0023 says to put no personal data in them; recorded in a2c7c40 |
+| 10.6 | PO decision | A purchaser can only be erased by revoking the purchase. | decided by the delegated role: erasure clears `user.id`, e-mail and name on every licence of the user, running ones too, since LCP §3.7 makes `user` optional and the licence still opens; in a2c7c40 |
+| 10.7 | Nit | A licence without `user.id` cannot be erased; undocumented. | fixed in a2c7c40 |
+| 10.8 | Nit | The PostgreSQL storage note says nothing of WAL archives, replicas and backups. | fixed in a2c7c40 |
+| 10.9 | Nit | Stale `#[allow(dead_code)]` (same as 08.5). | fixed in a2c7c40 |
+| 10.10 | Nit | An expired licence's Status Document hides a purge in `updated.status`; unstated. | fixed in a2c7c40 |
 
 ## 11-store-admin
 
@@ -125,10 +125,10 @@ Verdict: approve with minor suggestions; re-sealing is correct and terminates.
 
 | # | Severity | Finding | Outcome |
 |---|---|---|---|
-| 11.1 | Should fix | `list_publications` reads each row in its own statement. | |
-| 11.2 | Nit | The publication re-seal check never reads back what was stored. | |
+| 11.1 | Should fix | `list_publications` reads each row in its own statement. | fixed in a2c7c40 |
+| 11.2 | Nit | The publication re-seal check never reads back what was stored. | fixed in a2c7c40 |
 | 11.3 | Nit | `list_licenses` opens every sealed material, so one unknown key fails the page. | rejected: the admin views of Phase 5 show user fields, and a value that cannot be opened must be seen |
-| 11.4 | Nit | SQLite does not use the filter indexes of the licence list. | fix by saying so in the docs; a statement per filter shape is not worth it yet |
-| 11.5 | Nit | Docs omit when to run `reseal` and what an unopenable row does. | |
-| 11.6 | Nit | Record 0023's lock order omits re-sealing's publication rows. | |
-| 11.7 | Nit | Status boundaries, two-profile re-sealing and withdraw/issue beside re-sealing are untested. | |
+| 11.4 | Nit | SQLite does not use the filter indexes of the licence list. | fix by saying so in the docs; a statement per filter shape is not worth it yet; in a2c7c40 |
+| 11.5 | Nit | Docs omit when to run `reseal` and what an unopenable row does. | fixed in a2c7c40 |
+| 11.6 | Nit | Record 0023's lock order omits re-sealing's publication rows. | fixed in a2c7c40 |
+| 11.7 | Nit | Status boundaries, two-profile re-sealing and withdraw/issue beside re-sealing are untested. | fixed in a2c7c40 |

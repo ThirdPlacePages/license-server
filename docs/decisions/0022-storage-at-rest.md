@@ -60,7 +60,7 @@ A read of several statements runs in one read transaction (PostgreSQL `REPEATABL
 - A dump of the database without the key-encryption key opens no Content Key and no licence material.
 - A sealed value copied to another row, another position or a column of the other kind does not open.
 - A tool with the key-encryption key and this record can open every stored value.
-- Rotating keys re-seals values; the command that does it is a later change.
+- Rotating keys re-seals the stored values, a batch at a time; the operator command that does it is the service's.
 - An Issue retried after a withdrawal still returns the licence it sold.
 - An operator reference, title or file key with a line break or control character is refused at the store, even when it arrives by a path that does not sign it.
 

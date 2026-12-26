@@ -10,16 +10,16 @@ Tasks `crypto-publication` and `licensing` are merged into `main` (ce385d1, e21a
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
 | 01 | lifecycle-model | - | 638d7b4 | reviewed | lcp-license tests, clippy, workspace check green. Record 0021. New public API lifecycle. |
-| 02 | test-postgres | - | f4104ac | landed | 3 container tests and builders green with and without the feature. New test dependencies. |
-| 03 | store-foundation | 01, 02 | 0901969 | landed | 25 tests on SQLite and PostgreSQL, clippy and workspace check green. New dependency sqlx 0.9.1. New public API Store, StoreOptions, StoreError. |
+| 02 | test-postgres | - | f4104ac | reviewed | 3 container tests and builders green with and without the feature. New test dependencies. |
+| 03 | store-foundation | 01, 02 | 0901969 | reviewed | 25 tests on SQLite and PostgreSQL, clippy and workspace check green. New dependency sqlx 0.9.1. New public API Store, StoreOptions, StoreError. |
 | 04 | lifecycle-transitions | 01 | 63c9fe1 | reviewed | lcp-license tests and clippy green (11 new). Public API transition. |
 | 05 | interaction-values | 01 | 4b1d86c | reviewed | lcp-license and lcp-protocol tests and clippy green (8 new). Public API interaction and parse_rfc3339. |
 | 06 | status-document | 01 | dad3a3a | reviewed | lcp-license tests and clippy green (6 new). Public API status_document. |
-| 07 | store-publications | 03 | cba0437 | landed | lcp-store tests on both engines and clippy green. Record 0022. |
-| 08 | store-licences | 01, 07 | b7468ce | landed | 79 lcp-store tests on both engines and clippy green. New public API issue_license, license, record_certificate. |
-| 09 | store-transitions | 04, 08 | 51f158a | landed | 106 lcp-store tests on both engines, concurrency included, and clippy green. New public API transitions. |
-| 10 | store-privacy | 06, 09 | fff20db | landed | 128 lcp-store tests on both engines and clippy green. Record 0023. |
-| 11 | store-admin | 10 | dd489a6 | landed | lcp-store tests on both engines and clippy green. New public API lists, reseal, key_usage, ping. |
+| 07 | store-publications | 03 | cba0437 | reviewed | lcp-store tests on both engines and clippy green. Record 0022. |
+| 08 | store-licences | 01, 07 | b7468ce | reviewed | 79 lcp-store tests on both engines and clippy green. New public API issue_license, license, record_certificate. |
+| 09 | store-transitions | 04, 08 | 51f158a | reviewed | 106 lcp-store tests on both engines, concurrency included, and clippy green. New public API transitions. |
+| 10 | store-privacy | 06, 09 | fff20db | reviewed | 128 lcp-store tests on both engines and clippy green. Record 0023. |
+| 11 | store-admin | 10 | dd489a6 | reviewed | lcp-store tests on both engines and clippy green. New public API lists, reseal, key_usage, ping. |
 
 Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
