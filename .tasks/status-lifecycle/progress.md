@@ -1,10 +1,10 @@
 # Progress: Status lifecycle and storage (Phase 4)
 
-Stage: Prepare
+Stage: Execute
 Updated: 2026-12-26
 Integration branch: task/status-lifecycle/integration
 
-Execute starts only once tasks `crypto-publication` and `licensing` are merged into `main`: this plan relies on `lcp-crypto`, `lcp-test-support` and `lcp-license`.
+Tasks `crypto-publication` and `licensing` are merged into `main` (ce385d1, e21a98a).
 
 ## Sections
 | # | Section | After | Commit | Status | Notes |
@@ -25,7 +25,7 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
-None.
+- Drift from the licensing review: `issue` also refuses a shared status URL, fractional renewal periods and integers over `i64::MAX`; `lcp_protocol::canonical::is_signable` is public.
 
 ## Checks
 | Date | Commit | Result |
