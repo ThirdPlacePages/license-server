@@ -11,7 +11,7 @@ Integration branch: task/crypto-publication/integration
 | 02 | test-support | 01 | 361a1b7 | landed | per-crate fmt, clippy, test green (5); workspace check green after the pick. New test-only deps. |
 | 03 | crypto-resources-profiles | 01 | 2c36c00 | landed | per-crate fmt, clippy, test green. Public API: resource, profile, license_values. |
 | 04 | publication-crate | 02, 03 | - | planned | writes record 0018 |
-| 05 | zip-reader | 04 | - | planned | |
+| 05 | zip-reader | 04 | c2cdd80 | landed | per-crate fmt, clippy, test green (23); workspace check green after the pick. Raw checks run before zip (deviation from the plan's order). |
 | 06 | xml-paths-pipeline | 05 | - | planned | |
 | 07 | pdf-package | 06 | - | planned | |
 | 08 | epub-structure | 06 | - | planned | amends record 0013 |
@@ -24,6 +24,7 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
+- 05: our raw ZIP checks run before the zip crate, so some refusals carry an entry index or kind other than the plan pinned (exact duplicate Some(1); local name or method differs Some(0); falsified stored size SizeMismatch at open). OCF 3.4 name rules are not checked (not planned).
 - 04: no one approved D7/D8 as product owner; plan wording fixed to say delegated.
 - 04, for 07: lcp-protocol caps JSON depth at 100 (record 0017), so a max_xml_depth above 100 does not reach manifest.json; confirm in 07.
 - 02: zip refuses a prefixed archive only when the offsets do not count the prefix; section 05's "first entry starts at 0" check must catch RawZip.prefix.
