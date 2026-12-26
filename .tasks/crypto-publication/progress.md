@@ -14,7 +14,7 @@ Integration branch: task/crypto-publication/integration
 | 05 | zip-reader | 04 | c2cdd80 | landed | per-crate fmt, clippy, test green (23); workspace check green after the pick. Raw checks run before zip (deviation from the plan's order). |
 | 06 | xml-paths-pipeline | 05 | ad306ad | landed | per-crate fmt, clippy, test green (43). Signature change for 07, 10, 11 (see Decisions). |
 | 07 | pdf-package | 06 | - | planned | |
-| 08 | epub-structure | 06 | - | planned | amends record 0013 |
+| 08 | epub-structure | 06 | 6fce1c2 | landed | per-crate fmt, clippy, epub tests green (15). Record 0013 amended (Adobe fonts). |
 | 09 | crypto-signing | 02, 07 | 4a2227f | landed | per-crate fmt, clippy, test green. Public API: signing. Ran ahead of 07 (only Cargo.toml was shared). Added the lcp-test-support workspace row. |
 | 10 | epub-protect | 07, 08 | - | planned | |
 | 11 | epub-decrypt-inspect | 10 | - | planned | |
