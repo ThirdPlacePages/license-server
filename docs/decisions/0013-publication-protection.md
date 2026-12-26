@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-25
+- Amended 2026-12-26 by a delegated decision of the unsupervised run: fonts obfuscated with Adobe's algorithm are kept like IDPF ones ([record 0018](0018-publication-processing-details.md), decision 3).
 
 ## Context
 
@@ -17,7 +18,7 @@ Documents that bear on it:
 
 ### EPUB (OD-15 to OD-18)
 
-- A font obfuscated with `http://www.idpf.org/2008/embedding` keeps its `encryption.xml` entry and stays obfuscated, unencrypted by LCP. Any other existing `EncryptedData` algorithm, an LCP entry, a `META-INF/license.lcpl`, or another DRM's entries reject the input as already protected (OD-15, AMB-PUB-2).
+- A font obfuscated with the IDPF algorithm (`http://www.idpf.org/2008/embedding`) or Adobe's (`http://ns.adobe.com/pdf/enc#RC`) keeps its `encryption.xml` entry and stays obfuscated, unencrypted by LCP. Any other existing `EncryptedData` algorithm, an LCP entry, a `META-INF/license.lcpl`, or another DRM's entries reject the input as already protected (OD-15, AMB-PUB-2).
 - The cover an EPUB 2 package marks with its `meta` cover element stays in clear, as the `cover-image` resource does (LCP-2.1-6) (OD-16, AMB-PUB-3).
 - An entry no package document lists is copied in clear, and nothing in `META-INF` is encrypted (LCP-2.1-1, LCP-2.1-3) (OD-17, AMB-PUB-4).
 - Strictness: only dangerous or unreadable input is rejected, each case of the publication analysis's Hostile input table being a typed rejection with a test. Other OCF violations are accepted (OD-18).
@@ -39,7 +40,7 @@ Documents that bear on it:
 
 ## Consequences
 
-- Obfuscated fonts stay readable without a licence; EPUB 2 covers and unlisted entries are readable by anyone.
+- Obfuscated fonts, IDPF or Adobe, stay readable without a licence; EPUB 2 covers and unlisted entries are readable by anyone.
 - Some non-conforming publisher files are accepted; every hostile case stays a rejection.
 - A hostile PDF can hold a blocking thread for as long as its parse takes until process isolation is built; the concurrent-processing bound limits how many.
 - PDF readers keep random access; downloads are larger than deflated ones.

@@ -1,0 +1,32 @@
+[package]
+name = "lcp-publication"
+description = "Readium LCP publication protection: EPUB and LCP for PDF packages, protected, inspected and decrypted, with checks against hostile input."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+crc32fast.workspace = true
+flate2.workspace = true
+lcp-crypto.workspace = true
+lcp-protocol.workspace = true
+lopdf.workspace = true
+percent-encoding.workspace = true
+quick-xml.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+unicase.workspace = true
+unicode-normalization.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+aes.workspace = true
+cbc = { workspace = true, features = ["block-padding", "alloc"] }
+jsonschema.workspace = true
+lcp-test-support.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

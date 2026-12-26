@@ -10,15 +10,35 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+aes = { version = "0.9.4", features = ["zeroize"] }
+aws-lc-rs = "1.20.0"
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
+cbc = { version = "0.2.1", default-features = false, features = ["zeroize"] }
+crc32fast = "1.5.6"
+flate2 = "1.1.11"
+getrandom = "0.4.4"
 hex = "0.4.3"
 iri-string = "0.7.16"
 jsonschema = { version = "0.67.0", default-features = false }
+lcp-crypto = { path = "crates/lcp-crypto" }
+lcp-protocol = { path = "crates/lcp-protocol" }
+lcp-test-support = { path = "crates/lcp-test-support" }
+lopdf = { version = "0.48.0", default-features = false }
+percent-encoding = "2.3.2"
+pkcs8 = { version = "0.11.0", features = ["pem"] }
 proptest = "1.12.0"
+quick-xml = "0.43.0"
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 serde = "1.0.230"
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+sha2 = { version = "0.11.3", features = ["zeroize"] }
 thiserror = "2.0.24"
 time = { version = "0.3.55", features = ["parsing"] }
+unicase = "2.10.0"
+unicode-normalization = "0.1.26"
+x509-cert = { version = "0.3.2", features = ["pem"] }
+zeroize = "1.9.2"
+zip = { version = "=9.10.1", default-features = false, features = ["deflate-flate2"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
