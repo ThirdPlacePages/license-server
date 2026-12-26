@@ -16,7 +16,7 @@ Tasks `crypto-publication` and `licensing` are merged into `main` (ce385d1, e21a
 | 05 | interaction-values | 01 | 4b1d86c | landed | lcp-license and lcp-protocol tests and clippy green (8 new). Public API interaction and parse_rfc3339. |
 | 06 | status-document | 01 | dad3a3a | landed | lcp-license tests and clippy green (6 new). Public API status_document. |
 | 07 | store-publications | 03 | cba0437 | landed | lcp-store tests on both engines and clippy green. Record 0022. |
-| 08 | store-licences | 01, 07 | - | planned | runs Docker |
+| 08 | store-licences | 01, 07 | b7468ce | landed | 79 lcp-store tests on both engines and clippy green. New public API issue_license, license, record_certificate. |
 | 09 | store-transitions | 04, 08 | - | planned | runs Docker |
 | 10 | store-privacy | 06, 09 | - | planned | writes record 0023; runs Docker |
 | 11 | store-admin | 10 | - | planned | runs Docker |
