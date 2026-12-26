@@ -10,7 +10,7 @@ Tasks `crypto-publication`, `licensing` and `status-lifecycle` are merged into `
 | # | Section | After | Commit | Status | Notes |
 |---|---|---|---|---|---|
 | 01 | service-config | - | 99fbfbe | landed | 38 lcp-service tests, clippy and workspace check green. Records 0024, 0025. New dependencies toml, lru. |
-| 02 | service-publications | 01 | - | planned | |
+| 02 | service-publications | 01 | 14b1868 | landed | lcp-store files and 81 lcp-service tests on both engines, clippy and workspace check green. |
 | 03 | cli-offline | 01, 02 | - | planned | |
 | 04 | service-licences | 02 | - | planned | |
 | 05 | service-lifecycle | 04 | - | planned | |
@@ -25,6 +25,7 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
+- 02: `open_service` and `TestService::store` are async; `StartError::InvalidSetting` refuses hand-built values that would hang or panic; protection runs in its own task once it holds its permit.
 - 01: the base URL and redirect base may hold no user information, and `database.url` no `?password=` (record 0024).
 - For 03 and 06: read variables with `std::env::vars_os` (`vars` panics on non-Unicode) and print an error's source chain.
 - For 06: `sqlx` logs unrecognised database URL parameters with their values, so the subscriber filters `sqlx` out.
