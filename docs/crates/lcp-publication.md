@@ -124,7 +124,49 @@ The crate-private `pipeline::PackageWriter` writes the output ZIP to a seekable 
 
 ### Reading the structure
 
-Filled when built.
+The crate-private `epub::structure::read_structure` reads an EPUB from a `SafeArchive` into a model that protection and inspection share, following the [publication analysis's Order of work](../specifications/publication-analysis.md#order-of-work). Every document goes through `xml::parse` and every reference through `path::resolve`; an error carries the index of the entry being read. In order:
+
+1. `mimetype`: when present it must be `application/epub+zip`, byte for byte (`Unreadable`, `InvalidMimetype`); a missing one is accepted ([record 0018](../decisions/0018-publication-processing-details.md), decision 5).
+2. `META-INF/container.xml`: missing is `Unreadable`, `MissingContainer`; a root other than `container` in the OCF container namespace is `MalformedXml`. Each `rootfiles/rootfile` whose `media-type` is absent or `application/oebps-package+xml` gives a package document, its `full-path` resolved from the root and local only. A `rootfile` without `full-path` is skipped. None found, or one whose entry is not in the archive, is `MissingPackageDocument`.
+3. Each package document: a root other than `package` in the OPF namespace is `MalformedXml`. From the first `metadata`: the first non-empty `dc:title`, and the ids that `meta name="cover"` names (EPUB 2), local to that package document. From the first `manifest`: each `item` with an `href`, resolved against the package document's directory. A remote `href` is kept and never fetched; a local one that names no entry is kept without an entry, unless an entry equal to it after canonical normalisation and full case folding exists, which is `Hostile`, `AmbiguousReference` at that entry ([record 0018](../decisions/0018-publication-processing-details.md), decision 11). Media types are normalised: parameters cut, spaces trimmed, ASCII lower case. An `item` without `href` is skipped ([record 0013](../decisions/0013-publication-protection.md), strictness).
+4. `META-INF/encryption.xml`, when present: a root other than `encryption` in the container namespace is `MalformedXml`. For each `EncryptedData` (XML Encryption): its `Algorithm`, `KeyInfo/RetrievalMethod` `URI` and `Type`, `CipherReference/@URI` resolved from the root and local only (missing is `MalformedXml`), and the `Compression` `Method` and `OriginalLength`. An `EncryptedKey` child, or any other child element, is noted.
+5. `META-INF/license.lcpl`, when present.
+
+`epub::classify::plan_protection` then gives each entry a treatment: written anew (`mimetype`, `META-INF/encryption.xml`), kept as a directory, copied clear, or encrypted, deflated first or not. First it refuses, in order:
+
+| Refused when | Error |
+|---|---|
+| `META-INF/license.lcpl` is present | `AlreadyProtected`, `License` |
+| `encryption.xml` has an `EncryptedKey` | `AlreadyProtected`, `EncryptedKey` |
+| it has a child other than `EncryptedData` and `EncryptedKey` | `AlreadyProtected`, `EncryptedData` |
+| two `EncryptedData` name the same resolved path | `Hostile`, `DuplicateEncryptedData`, at `encryption.xml` |
+| an `EncryptedData` has an algorithm other than font obfuscation (LCP's, another DRM's, none) | `AlreadyProtected`, `EncryptedData` |
+| an obfuscation entry names a resource that no manifest lists, or that some item lists with a media type other than a font's | `Hostile`, `ObfuscatedNonFont`, at the resource, or at `encryption.xml` when it is not in the archive |
+
+Font obfuscation is IDPF's (`http://www.idpf.org/2008/embedding`) or Adobe's (`http://ns.adobe.com/pdf/enc#RC`); such a font keeps its entry and stays obfuscated, unencrypted. Font media types are `font/*`, `application/font-sfnt`, `application/font-woff`, `application/vnd.ms-opentype`, `application/x-font-ttf`, `application/x-font-otf`, `application/x-font-truetype` and `application/x-font-opentype` ([record 0018](../decisions/0018-publication-processing-details.md), decision 3).
+
+Kept clear, a rendition's clear set winning over any other's ([publication analysis](../specifications/publication-analysis.md#clear-and-encrypted-resources)):
+
+| Clear | Basis |
+|---|---|
+| everything under `META-INF/`, `container.xml` and `encryption.xml` included | LCP-2.1-1, LCP-2.1-3; [record 0013](../decisions/0013-publication-protection.md) (AMB-PUB-4) |
+| the package document of every rendition | LCP-2.1-2 |
+| items with the `nav` property, of media type `application/x-dtbncx+xml`, or with the `cover-image` property, in any package document | LCP-2.1-4 to LCP-2.1-6 |
+| items whose `id` the EPUB 2 `meta` cover of their own package document names | [record 0013](../decisions/0013-publication-protection.md) (AMB-PUB-3); [record 0018](../decisions/0018-publication-processing-details.md), decision 11 |
+| obfuscated fonts | [record 0013](../decisions/0013-publication-protection.md) (AMB-PUB-2) |
+| empty entries | publication analysis, AMB-PUB-8 |
+| entries no manifest item lists, counted as unlisted clear unless under `META-INF/` | [record 0013](../decisions/0013-publication-protection.md) (AMB-PUB-4); [record 0018](../decisions/0018-publication-processing-details.md), decision 11 |
+
+`mimetype` and `META-INF/encryption.xml` are written by protection itself. Every other entry is encrypted, once however many items list it, and deflated first only when every item listing it is Non-Codec (LCP-2.2-2 to LCP-2.2-4; publication analysis, Hostile input). A manifest item whose entry is not in the archive, or that is remote, gives no treatment. Codec media types (AMB-PUB-1), any other being Non-Codec:
+
+| Codec |
+|---|
+| `audio/*`, `video/*` |
+| `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `image/avif`, `image/jxl` |
+| `font/woff`, `font/woff2`, `application/font-woff` |
+| `application/pdf`, `application/zip` |
+
+An EPUB with nothing to encrypt is refused (`NothingToEncrypt`, [record 0018](../decisions/0018-publication-processing-details.md), decision 6). The plan also carries the obfuscation entries kept, the title of the first rendition and the number of unlisted clear files.
 
 ### Protecting
 
