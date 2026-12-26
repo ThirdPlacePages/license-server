@@ -10,11 +10,18 @@ pub(crate) fn is_uri(s: &str) -> bool {
 
 /// Whether `s` is an RFC 6570 URI Template.
 pub(crate) fn is_uri_template(s: &str) -> bool {
-    UriTemplateStr::new(s).is_ok()
+    // iri-string 0.7.16 panics on a `%` followed by a multi-byte character, so every `%` is
+    // checked first; a template holds none outside a percent-encoded octet.
+    let percent_encoded = s.split('%').skip(1).all(|rest| {
+        matches!(rest.as_bytes(), [a, b, ..] if a.is_ascii_hexdigit() && b.is_ascii_hexdigit())
+    });
+    percent_encoded && UriTemplateStr::new(s).is_ok()
 }
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     #[test]
@@ -47,6 +54,36 @@ mod tests {
             "https://ex.org/a b",
         ] {
             assert!(!is_uri_template(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn refuses_a_bad_percent_sign_without_panicking() {
+        for other in [
+            "%",
+            "%2",
+            "%€",
+            "%𞹇",
+            "%2é",
+            "%é2",
+            "{%€}",
+            "{a%€}",
+            "{?a,%€}",
+            "{a:%€}",
+            "https://ex.org/%€{id}",
+            "https://ex.org/{id}%",
+        ] {
+            assert!(!is_uri_template(other), "{other}");
+            assert!(!is_uri(other), "{other}");
+        }
+        assert!(is_uri_template("https://ex.org/%C3%A9{id}"));
+    }
+
+    proptest! {
+        #[test]
+        fn neither_check_panics(s in "(%|\\{|\\}|\\?|:|\\*|,|\\.|#|/|\\[|\\]|@|[0-9a-fA-F]|[a-z]| |é|€|𞹇|\\PC){0,24}") {
+            is_uri(&s);
+            is_uri_template(&s);
         }
     }
 }

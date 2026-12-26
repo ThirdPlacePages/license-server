@@ -73,13 +73,6 @@ impl Link {
 }
 
 /// The requirement IDs a document names for each link rule.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the Status Document reader of the next section"
-    )
-)]
 pub(crate) struct LinkRules {
     pub(crate) element: &'static str,
     pub(crate) href: &'static str,
@@ -92,13 +85,6 @@ pub(crate) struct LinkRules {
 }
 
 /// Reads the elements of the `links` array at `at`, leaving out those with an error.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the Status Document reader of the next section"
-    )
-)]
 pub(crate) fn read_links(
     checker: &mut Checker,
     links: &[Value],

@@ -107,3 +107,37 @@ Where a rule has two IDs, the first is the License Document's and the second the
 | the array | no two elements with the same canonical form; an element without one is not compared | warning | LCP-schema-4 / LSD-schema-3 |
 
 A link with an error is left out of the links read; its document is refused. A link with only warnings is kept.
+
+### status
+
+The Status Document of LSD §2 ([record 0017](../decisions/0017-reading-and-canonicalising-documents.md)). `parse_status(input, limits)` returns a `StatusDocument` or a `ProtocolError`. `STATUS_MEDIA_TYPE` is its media type (LSD-2.1-6).
+
+`StatusDocument` gives `id`, `status` (a `Status`), `message`, `updated` (the `license` and `status` dates), `links` ([`Link`](#link)), `potential_rights_end`, `events` and `warnings`. An `Event` gives `event_type` (an `EventType`), `name`, `id` and `timestamp`, each optional because the schema requires none. `Status` and `EventType` are the closed lists of LSD §2.3 and §2.7. `as_json` gives the whole tree as read, unknown members included, such as the `device_name` and `device_id` that the observed server writes in events ([OBS-20](../implementation/observed-lcp-server.md)).
+
+The input is parsed as [`json`](#json) does. A root that is not an object is refused (LSD-2.1-2). Otherwise every member is checked, and a refused document reports all its errors:
+
+| Member | Rule | Severity | Requirement |
+|---|---|---|---|
+| `id` | required string | error | LSD-2.2-1 |
+| `message` | required string | error | LSD-2.2-3 |
+| `status` | required string | error | LSD-2.2-2 |
+| `status` | one of `ready`, `active`, `revoked`, `returned`, `cancelled`, `expired` | error | LSD-2.3-1 |
+| `updated` | required object | error | LSD-2.4-1 |
+| `updated.license` | required RFC 3339 date | error | LSD-2.4-1; format LSD-schema-2 |
+| `updated.status` | required RFC 3339 date | error | LSD-2.4-2; format LSD-schema-2 |
+| `links` | required array of Link Objects, checked as [`link`](#link) says | as there | LSD-2.5-1 to LSD-2.5-7, LSD-schema-3 |
+| `links` | at least one link with the relation `license` | error | LSD-2.5-8 |
+| `links[i]` | a `license` link is not templated | warning | LSD-2.5-9 |
+| `potential_rights` | optional object | error | LSD-2.6-1 |
+| `potential_rights.end` | optional RFC 3339 date | error | LSD-2.6-2; format LSD-schema-2 |
+| `events` | optional array of objects | error | LSD-2.7-1 |
+| event `type` | optional string | error | LSD-2.7-3 |
+| event `type` | one of `register`, `renew`, `return`, `revoke`, `cancel` | error | LSD-2.7-7 |
+| event `name`, `id` | optional strings | error | LSD-2.7-4, LSD-2.7-5 |
+| event `timestamp` | optional RFC 3339 date | error | LSD-2.7-6; format LSD-schema-2 |
+
+A `license` link that is refused for another member is not also reported missing.
+
+**Warnings.** Those of [`link`](#link), and the templated `license` link: the observed server marks its `license` link `templated: true` although its `href` holds no template ([OBS-19](../implementation/observed-lcp-server.md)).
+
+**Against the schema.** Three breaches that the Readium status schema refuses are warnings here: an `href` that is not a URI or URI Template, identical links, and a `length` that is not an integer.

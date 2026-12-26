@@ -17,6 +17,7 @@ thiserror.workspace = true
 time.workspace = true
 
 [dev-dependencies]
+jsonschema.workspace = true
 proptest.workspace = true
 
 [lints]

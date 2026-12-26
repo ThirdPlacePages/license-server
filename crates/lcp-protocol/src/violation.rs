@@ -122,13 +122,6 @@ impl Violations {
     }
 
     /// Keeps the first [`MAX_VIOLATIONS`] and counts the rest.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "used by the Status Document reader of the next section"
-        )
-    )]
     pub(crate) fn push(&mut self, violation: Violation) {
         if self.list.len() < MAX_VIOLATIONS {
             self.list.push(violation);

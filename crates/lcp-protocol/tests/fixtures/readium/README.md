@@ -7,3 +7,11 @@ The files under this folder, this one apart, are copied from <https://github.com
 | `LICENSE` | `LICENSE` | all |
 | `examples/lcp-5.3.1-document.json` | `releases/lcp/latest.md` | 694 to 715 |
 | `examples/lcp-5.3.1-canonical.json` | `releases/lcp/latest.md` | 754 |
+| `examples/lsd-1.3-status.json` | `releases/lsd/latest.md` | 61 to 110 |
+| `examples/lsd-3.3-register.json` | `releases/lsd/latest.md` | 294 to 303 |
+| `examples/lsd-3.4-return.json` | `releases/lsd/latest.md` | 341 to 350 |
+| `examples/lsd-3.5-renew.json` | `releases/lsd/latest.md` | 396 to 405 |
+| `examples/lsd-3.5-renew-interactive.json` | `releases/lsd/latest.md` | 411 to 419 |
+| `schema/license.schema.json` | `schema/license.schema.json` | all |
+| `schema/link.schema.json` | `schema/link.schema.json` | all |
+| `schema/status.schema.json` | `schema/status.schema.json` | all |

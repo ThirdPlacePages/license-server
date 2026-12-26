@@ -1,0 +1,9 @@
+{
+  "links": [
+    {
+      "rel": "renew",
+      "href": "https://example.org/renew.html?license=aaa-bbbb-ccc&user=dddd-eeee-ffff&token=gggg-hhhh-iiii",
+      "type": "text/html"
+    }
+  ]
+}

@@ -9,37 +9,10 @@
 pub mod canonical;
 pub mod json;
 pub mod link;
+pub mod status;
 pub mod violation;
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the Status Document reader of the next section"
-    )
-)]
 mod encoding;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the Status Document reader of the next section"
-    )
-)]
 mod extract;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the Status Document reader of the next section"
-    )
-)]
 mod text;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used by the Status Document reader of the next section"
-    )
-)]
 mod timestamp;
