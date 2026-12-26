@@ -25,6 +25,7 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
+- For Review: the "Errors." paragraph of docs/crates/lcp-license.md names neither `StatusError` nor `QueryRefusal`.
 - 01: `updated` and `updated.status` move strictly forward (the later of now and stored + 1 s), so a client sees a change made within the same second; record 0021 says so. Sections 04 and 10 follow this instead of their plans' "later of now and stored".
 - Drift from the licensing review: `issue` also refuses a shared status URL, fractional renewal periods and integers over `i64::MAX`; `lcp_protocol::canonical::is_signable` is public.
 
