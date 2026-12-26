@@ -69,3 +69,23 @@ Verdict: request changes.
 | P9 | Nit | docs/crates/lcp-publication-pdf.md | numberOfPages is the root /Count as stated; say so. | |
 | P10 | Nit | .agents/scripts/interop-lcpencrypt.sh | Images not pinned by digest; Go version not recorded. | |
 | P11 | Nit | tests/interop.rs | The empty-file claim rests on an INFO line, not a check. | |
+
+## 05-zip-reader
+
+Verdict: request changes.
+
+| # | Sev | Where (crates/lcp-publication/src/zip_read/mod.rs) | Finding | Outcome |
+|---|---|---|---|---|
+| Z1 | Should | :548, :702, :895 | ZIP64 parsing has no test. | |
+| Z2 | Should | :808 | Links stored in 7-Zip's host-0 form pass. | |
+| Z3 | PO | :671, :162 | Long names multiply memory (name clones, NFD keys); no limit on name length. | |
+| Z4 | PO | :980 | OCF 3.4 forbidden characters and trailing dot or space are not refused. | |
+| Z5 | Nit | :175 | Directory entries may hold data; a name may be both file and directory. | |
+| Z6 | Nit | :357 | Bytes after the end of a Deflate stream are accepted and copied through. | |
+| Z7 | Nit | :575 | A ZIP64 end record shorter than 44 bytes is parsed. | |
+| Z8 | Nit | :809 | LinkEntry also covers FIFOs and devices; undocumented. | |
+| Z9 | Nit | :812 | Extra field 0x000d is refused even without link data. | |
+| Z10 | Nit | :328 | A leftover caller error can be misattributed. | |
+| Z11 | Nit | :683 | Dead check. | |
+| Z12 | Nit | docs/crates/lcp-publication.md | The doc claims more OCF rules than are enforced. | |
+| Z13 | Nit | :401 | The zip crate does little as a second layer. | |
