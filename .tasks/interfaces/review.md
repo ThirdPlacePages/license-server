@@ -106,3 +106,18 @@ Verdict: approve with minor suggestions. All live.
 8. Nit (test). `inspect` of a hostile ZIP is barely tested.
 9. Nit. `offline.rs:252`: a document is parsed twice.
 10. Nit. `output.rs:16`: U+200E, U+200F and U+061C are not escaped.
+
+## 07-cli-admin
+
+Verdict: approve with minor suggestions. All live.
+
+1. Should fix. `lcp-cli/src/admin.rs:56`: every "cannot open" of SQLite is reported as a missing file, and the cause is dropped.
+2. Should fix. `admin.rs:105`, `lcp-service/src/error.rs:57`: a failed service call loses its cause, so the operator cannot tell why. Keep the source in `Internal` and `Unavailable` without changing their text.
+3. Should fix (docs). `docs/crates/lcp-cli.md:146`: "removable kek" covers the live database only; backups still need the key.
+4. Nit. `admin.rs:471`: the `--out` licence file is not restricted to its owner.
+5. Nit. `admin.rs:651`: clear and absent user fields read alike.
+6. Nit. `admin.rs:297`, `:333`, `:609`: free text in `k=v` lines is not quoted.
+7. Nit. `admin.rs:328`: `license status` mixes JSON and device lines on standard output.
+8. Nit. `admin.rs:503`: a failed removal is reported as a failed write.
+9. Nit. `admin.rs:154`: a catch-all arm hides a missing command.
+10. Nit (docs). `docs/crates/lcp-cli.md:49`: shell history and user id arguments are not mentioned.
