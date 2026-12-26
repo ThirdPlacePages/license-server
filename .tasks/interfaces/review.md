@@ -91,3 +91,18 @@ Verdict: approve with minor suggestions. All live.
 7. Should fix (11). `.agents/scripts/dev-setup.sh:46`: `--down` removes the PostgreSQL container of another checkout.
 8. Nit (11). `dev-setup.sh:125`: a checkout path with special characters breaks the SQLite URL.
 9. Nit (11). `docs/crates/lcp-api.md`: states the ignored renew body as designed; goes with the fix of 09.1.
+
+## 03-cli-offline
+
+Verdict: approve with minor suggestions. All live.
+
+1. Should fix. `lcp-cli/src/offline.rs:155`: a failed removal is reported as a failed write, of "the output" even when the key file is left.
+2. Should fix. `lcp-cli/src/keys.rs:109`, `lcp-api/src/serve.rs:429`: the text of `ConfigWarning` is written twice and differs. Give `ConfigWarning` a `Display` in `lcp-service`.
+3. Nit. `offline.rs:53`, `:144`: neither the output nor the key file is synced, and a failed summary write leaves both files with exit 1.
+4. Nit. `keys.rs:49`: a truncated hex User Key is reported as bad Base64.
+5. Nit. `offline.rs:47`: `--title` on an EPUB is silently ignored.
+6. Nit. `offline.rs:204`, `:449`: `--cover`, `--root`, `--intermediate` and `--crl` are read without a bound.
+7. Nit. `lcp-cli/src/lib.rs:11`: a crate-wide test allow (the other library crates have the same line).
+8. Nit (test). `inspect` of a hostile ZIP is barely tested.
+9. Nit. `offline.rs:252`: a document is parsed twice.
+10. Nit. `output.rs:16`: U+200E, U+200F and U+061C are not escaped.
