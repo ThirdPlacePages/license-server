@@ -1,10 +1,10 @@
 # Progress: Licensing engine (Phase 3)
 
-Stage: Prepare
+Stage: Execute
 Updated: 2026-12-26
 Integration branch: task/licensing/integration
 
-Execute starts only once task `crypto-publication` is merged into `main`: this plan relies on its crates.
+Task `crypto-publication` is merged into `main` (ce385d1).
 
 ## Sections
 | # | Section | After | Commit | Status | Notes |
