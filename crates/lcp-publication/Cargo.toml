@@ -11,8 +11,11 @@ publish.workspace = true
 crc32fast.workspace = true
 flate2.workspace = true
 lcp-crypto.workspace = true
+lcp-protocol.workspace = true
+lopdf.workspace = true
 percent-encoding.workspace = true
 quick-xml.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 unicase.workspace = true
 unicode-normalization.workspace = true
@@ -21,6 +24,7 @@ zip.workspace = true
 [dev-dependencies]
 aes.workspace = true
 cbc = { workspace = true, features = ["block-padding", "alloc"] }
+jsonschema.workspace = true
 lcp-test-support.workspace = true
 proptest.workspace = true
 

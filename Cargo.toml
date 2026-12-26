@@ -21,6 +21,7 @@ hex = "0.4.3"
 iri-string = "0.7.16"
 jsonschema = { version = "0.67.0", default-features = false }
 lcp-crypto = { path = "crates/lcp-crypto" }
+lcp-protocol = { path = "crates/lcp-protocol" }
 lcp-test-support = { path = "crates/lcp-test-support" }
 lopdf = { version = "0.48.0", default-features = false }
 percent-encoding = "2.3.2"
