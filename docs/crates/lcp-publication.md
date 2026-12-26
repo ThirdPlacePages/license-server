@@ -92,11 +92,33 @@ No header value sizes an allocation. A document read whole (`read_document`) is 
 
 ## XML documents
 
-Filled when built.
+Every XML document the crate reads (`container.xml`, package documents, `encryption.xml`) goes through the crate-private `xml::parse`, which reads it whole into a small owned tree of elements, attributes and text, built without recursion. It applies the XML rows of the [publication analysis's Hostile input table](../specifications/publication-analysis.md#hostile-input) and the limits of [record 0018](../decisions/0018-publication-processing-details.md), decision 1. In order, each with its error (`Hostile` kinds unless named otherwise):
+
+1. The document is no larger than `max_document_bytes` (`LimitExceeded`, `DocumentBytes`).
+2. Encoding (EPUB 3.3 §3.9): UTF-8, with or without a byte-order mark, or UTF-16 little- or big-endian with its byte-order mark. Anything else, invalid UTF-8, an odd-length or unpaired-surrogate UTF-16 body, or a NUL is `XmlEncoding`, as is an XML declaration whose `encoding` names another encoding than the one found (`UTF-8`; `UTF-16`, `UTF-16LE` or `UTF-16BE`; case ignored).
+3. A `DOCTYPE` whose internal subset declares an entity, general or parameter, internal or external, is `XmlEntityDeclaration` (XML 1.0 §4.1, §4.2.2). A `DOCTYPE` without one, with or without public and system identifiers, is allowed and never fetched.
+4. An element in the XInclude namespace `http://www.w3.org/2001/XInclude` is `XmlInclude`.
+5. Only the five predefined entities (`&lt;`, `&gt;`, `&amp;`, `&apos;`, `&quot;`) and character references are replaced, in text and in attribute values; any other entity reference is `XmlUndeclaredEntity`. A character reference to a character XML does not allow is `Unreadable`, `MalformedXml`.
+6. Nesting deeper than `max_xml_depth` (never more than 256) is `LimitExceeded`, `XmlDepth`; more than `max_xml_attributes` attributes on one element, namespace declarations included, `XmlAttributes`; more than `max_xml_nodes` elements and text nodes in all, `XmlNodes`. Together with the document size they bound the memory of the tree.
+7. Anything not well-formed (a mismatched or missing end tag, two root elements or none, text outside the root, a duplicate attribute, an undeclared namespace prefix, an XML declaration that is not first) is `Unreadable`, `MalformedXml`.
+
+Names are local names with their namespace URI resolved; namespace declarations are not kept as attributes. CDATA sections are text, comments and processing instructions are skipped. Errors carry the index of the document's entry.
 
 ## References
 
-Filled when built.
+References inside the container are resolved by the crate-private `path::resolve`, after OCF 3.2 §3.3 and [record 0018](../decisions/0018-publication-processing-details.md), decision 2. A manifest `href` is resolved against the directory of its package document; `full-path` and `CipherReference/@URI` against the container root. In order:
+
+1. A reference with a URI scheme (RFC 3986 §3.1, so `C:/x` too) is remote: a manifest `href` with one is left alone and never fetched; anywhere else it is `Hostile`, `Reference`.
+2. A reference that starts with `/` (absolute-path or network-path) is `Reference`.
+3. A query or a fragment (`?` or `#`) is `ReferenceQueryOrFragment` (EPUB 3.3 §4.2.6.3.1.3, §5.6.2).
+4. A `%` not followed by two hexadecimal digits is `Reference`. The reference is then percent-decoded, and must be UTF-8 with no NUL and no backslash (`Reference`).
+5. It is joined to its base directory and split on `/`: `.` segments are dropped and `..` removes the segment before it. Going above the root, an empty segment, ending on `.` or `..`, or an empty result is `Reference`.
+
+What is left is the entry name to look for. `CipherReference/@URI` is written from an entry name by `path::encode`, as a percent-encoded relative URL from the root (XML Encryption §3.3.1): every byte but ASCII letters and digits, `-._~`, `!$&'()*+,;=`, `@` and `/` is escaped, so `%` becomes `%25`, a space `%20`, `:` `%3A`, and other characters their UTF-8 octets. Every encoded name resolves back to itself.
+
+## Writing and decrypting entries
+
+The crate-private `pipeline::PackageWriter` writes the output ZIP to a seekable writer, so sizes go into the local headers and no data descriptor is written; names that are not ASCII get general purpose bit 11 (APPNOTE §4.4.4), and an entry gets no extra field unless ZIP64 needs one. A clear entry is copied with its name, method and modification time, its bytes streamed through the checks of `SafeArchive::reader`. The writer cannot add ZIP64 fields once an entry is started, so each entry is sized up front: a copy by its declared sizes, an encrypted entry by the source length its caller gives, and an entry written through `start_entry` (decrypted content) by the most bytes its caller will write. An entry that could reach 4 GiB, allowing for the IV, the padding and a Deflate margin of 1/64 plus 1 KiB, gets ZIP64 fields (APPNOTE §4.3.9.2). An encrypted entry is stored: the resource's bytes, then raw Deflate (RFC 1951, no zlib header) when it is compressed, then AES-256-CBC under the Content Key with a fresh IV in front (LCP-2.2-2, LCP-2.2-3), streamed through fixed buffers. Its `OriginalLength` is the number of bytes read from the source. Decryption reverses the chain into a writer within `max_entry_bytes`, `max_total_bytes` and `max_ratio` (against the encrypted bytes read), counting what it writes. A bad ciphertext length or pad is `Decryption`, `Padding`; a corrupt Deflate stream, or plaintext left after its end, `Decryption`, `Inflate`. A `zip` writer error is kept only when it is an I/O error; any other becomes a fixed message.
 
 ## EPUB
 
