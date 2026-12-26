@@ -13,7 +13,7 @@ Integration branch: task/workspace-protocol/integration
 | 04 | reading-engine-links | 03 | 99480dc | landed | per-crate fmt, clippy, test green (33 unit + earlier). Public API: violation, link::Link. New deps: time, base64, hex, iri-string. |
 | 05 | status-reading | 04 | db21b0c | landed | per-crate fmt, clippy, test green. Public API: status::parse_status. New dev dep: jsonschema. |
 | 06 | license-reading | 05 | ad3fc21 | landed | per-crate fmt, clippy, test green (29 new). Public API: license::parse_license. |
-| 07 | license-building | 06 | - | planned | |
+| 07 | license-building | 06 | eb7141f | landed | per-crate fmt, clippy, test green (17 new). Public API: license builders, timestamp, build_error, link::NewLink. |
 | 08 | status-building-problem-details | 07 | - | planned | |
 
 Stages: Prepare, Execute, PO test, Review.
