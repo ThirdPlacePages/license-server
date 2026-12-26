@@ -58,6 +58,10 @@ Out:
 | D1 | Records 0012, 0014 and 0015 decide the transitions, content, concurrency, sealing and privacy rules. | Settled there. |
 | D2 | `lcp-store` takes no decision of its own: it loads, locks, calls the pure function and writes. | One place for the rules. |
 | D3 | SQLite and PostgreSQL run the same tests. | Record 0014, Concurrency; AGENTS.md, Definition of done. |
+| D4 | What records 0014 and 0015 leave open in `lcp-license` is written into record 0021 by section 01: expiry from the end on, a known device's registration (no event, `updated.status` moves), renew at the maximum and past it, the order of checks, revoke and cancel setting the end (on a purchase too) and their event types, the grammar of interaction values, the Status Document's links and URLs (one base: `{base}/lsd/{license_id}` and `{base}/licenses/{license_id}`), timestamps that never move back, and `ended_at`. | LSD-3.3-17, LSD §3.2 and §2.7, OD-47, OD-54, OD-70; the LSD analysis, Hostile input. Decided under the delegated product-owner role. |
+| D5 | The sealed formats and associated data of the Content Key and the licence material, what stays in clear, key IDs, the schema refusal, the publication `reference`, the limits on admin strings, Issue answering a repeated `reference` before refusing a withdrawn publication, and reads in one transaction are written into record 0022 by section 07. | Record 0012 leaves the format to the implementation; AC6, AC8. Decided under the delegated product-owner role. |
+| D6 | Purge deletes every device row and every event of a licence ended at least the period ago; erasure deletes a user's devices and events and clears the user fields of their ended licences; both move `updated.status` (and erasure `updated`) to now, lock licence rows in id order and checkpoint SQLite's WAL; written into record 0023 by section 10. | Record 0015, Device data and its consequence that a purged revoked licence lists no events; the architecture proposal, Personal data. Decided under the delegated product-owner role. |
+| D7 | `lcp-store` also gives paged lists of licences (by user, publication and status, derived `expired` included) and publications, the re-sealing of values under a retired key, per-key-ID usage counts and a readiness ping (section 11), so Phase 5 builds only on its API. | Record 0012 (rotation, removal of a key ID); the architecture proposal's list and readiness routes. Decided under the delegated product-owner role. |
 
 ## Constraints
 
@@ -73,7 +77,7 @@ Out:
 - AC4 Concurrent transitions on one licence, and two concurrent issues with one `reference`, leave consistent rows and events on both engines.
 - AC5 After the store is reopened, a record renders the same licence bytes as before.
 - AC6 The database holds no Content Key, User Key or encrypted licence value outside its sealed form, and a sealed value moved to another row does not open.
-- AC7 Purge removes device data only of licences ended longer than the period, and erasure removes a user's data.
+- AC7 Purge removes device data only of licences ended at least the period ago, and erasure removes a user's data.
 - AC8 Migrations run on an empty database of each engine, and a database not at the current schema is refused with a typed error.
 - AC9 No licence id, user data or key appears in `Debug` output or errors.
 
