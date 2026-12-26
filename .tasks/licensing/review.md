@@ -34,3 +34,14 @@ Verdict: approve with minor suggestions.
 | I4 | Nit | interop-licensing.sh:261 | The summary does not say why the lcpserver step failed. | |
 | I5 | Nit | lcpchecker_report.py:29 | `lcpchecker` error text is printed without redaction. | |
 | I6 | Nit | license_openssl_check.py:123 | The User Key is not derived independently of our code. | |
+
+## 04-license-verify
+
+Verdict: approve with minor suggestions.
+
+| # | Sev | Where | Finding | Outcome |
+|---|---|---|---|---|
+| V1 | Should | crates/lcp-license/tests/verify.rs:719 | The overwritten-licence property asserts nothing: it must assert that no tampered licence is valid. | |
+| V2 | Nit | crates/lcp-license/tests/verify.rs:272 | No test of duplicate members, added members or a nested `signature` through `verify_license`. | |
+| V3 | Nit | crates/lcp-license/src/verify.rs:12, docs/crates/lcp-license-verification.md:27 | Docs say every check runs; revocation does not when the path fails. | |
+| V4 | Nit | crates/lcp-license/src/verify.rs:362 | Both canonical forms are verified even when their bytes are equal. | |
