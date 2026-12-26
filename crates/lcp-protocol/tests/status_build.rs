@@ -4,7 +4,9 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::unreachable
 )]
 
 mod common;
@@ -24,13 +26,10 @@ use time::format_description::well_known::Rfc3339;
 const LICENSE_TYPE: &str = "application/vnd.readium.lcp.license.v1.0+json";
 const BASIC_PROFILE: &str = "http://readium.org/lcp/basic-profile";
 
-/// Characters record 0010 refuses in a string.
 const FORBIDDEN: [char; 5] = ['\u{0}', '\u{A}', '\u{1F}', '\u{2028}', '\u{2029}'];
 
 type Set = fn(&mut NewStatusDocument, String);
 
-/// Every string of [`sample`] that takes a URI or URI Template: its field, its array position, the
-/// refusal of a value that is none, and its setter.
 type UriField = (&'static str, usize, fn(Field) -> BuildError, Set);
 
 const URI_FIELDS: [UriField; 4] = [
@@ -60,7 +59,6 @@ const URI_FIELDS: [UriField; 4] = [
     ),
 ];
 
-/// Every string of [`sample`] that takes any text.
 const TEXT_FIELDS: [(&str, Option<usize>, Set); 6] = [
     ("id", None, |d, v| d.id = v),
     ("message", None, |d, v| d.message = v),
@@ -140,7 +138,6 @@ fn build(change: impl FnOnce(&mut NewStatusDocument)) -> Result<StatusDocument, 
     document.build()
 }
 
-/// Why `sample`, so changed, is not built.
 fn refused(change: impl FnOnce(&mut NewStatusDocument)) -> BuildError {
     build(change).unwrap_err()
 }
@@ -365,7 +362,6 @@ fn refuses_a_templated_or_missing_license_link() {
 
 #[test]
 fn refuses_non_uris_without_panicking() {
-    // The last three hold a `%` before a multi-byte character, which `iri-string` can panic on.
     for value in [
         "relative path",
         "https://ex.org/a b",
@@ -404,7 +400,6 @@ fn errors_never_echo_values() {
     );
 }
 
-/// Strings near to the URIs, templates and texts the fields take.
 fn text() -> impl Strategy<Value = String> {
     prop_oneof![
         r"\PC{0,16}",
@@ -434,5 +429,116 @@ proptest! {
             }
             Err(error) => prop_assert!(!matches!(error, BuildError::NotReadable(_)), "{error}"),
         }
+    }
+}
+
+#[test]
+fn register_and_return_links_are_templated() {
+    for index in [1, 2] {
+        for href in ["https://provider.example.org/lsd/1/plain", "not a URI"] {
+            let error = refused(|document| {
+                href.clone_into(&mut document.links[index].href);
+                document.links[index].templated = false;
+            });
+            let expected = BuildError::NotTemplated {
+                field: field("links[].href", Some(index)),
+            };
+            assert_eq!(error, expected, "{index} {href}");
+        }
+    }
+    assert_eq!(
+        refused(|document| document.links[1].templated = false).to_string(),
+        "links[1].href is not templated where a template is required"
+    );
+
+    let interactive_renew = build(|document| {
+        "https://provider.example.org/renew".clone_into(&mut document.links[3].href);
+        document.links[3].templated = false;
+    })
+    .unwrap();
+    assert!(!interactive_renew.links()[3].templated());
+}
+
+#[test]
+fn refuses_length_and_hash() {
+    for index in 0..sample().links.len() {
+        let error = refused(|document| document.links[index].length = Some(0));
+        let expected = BuildError::MemberNotAllowed {
+            field: field("links[].length", Some(index)),
+        };
+        assert_eq!(error, expected, "{index}");
+
+        let error = refused(|document| document.links[index].hash = Some([0; 32]));
+        let expected = BuildError::MemberNotAllowed {
+            field: field("links[].hash", Some(index)),
+        };
+        assert_eq!(error, expected, "{index}");
+    }
+}
+
+#[test]
+fn several_license_links_each_need_a_profile() {
+    let other = |profile: Option<&str>| NewLink {
+        profile: profile.map(str::to_owned),
+        ..license_link("https://provider.example.org/licenses/1?profile=other")
+    };
+    let missing = |index| BuildError::MissingProfile {
+        field: field("links[].profile", Some(index)),
+    };
+    assert_eq!(
+        refused(|document| document.links.push(other(None))),
+        missing(4)
+    );
+    assert_eq!(
+        refused(|document| {
+            document.links[0].profile = None;
+            document
+                .links
+                .push(other(Some("https://example.org/other")));
+        }),
+        missing(0)
+    );
+
+    let both = build(|document| {
+        document
+            .links
+            .push(other(Some("https://example.org/other")));
+    });
+    assert_eq!(both.unwrap().warnings().len(), 0);
+    assert!(build(|document| document.links[0].profile = None).is_ok());
+}
+
+#[test]
+fn refuses_an_empty_link_type() {
+    for index in 0..sample().links.len() {
+        let error = refused(|document| document.links[index].media_type = Some(String::new()));
+        let expected = BuildError::Empty {
+            field: field("links[].type", Some(index)),
+        };
+        assert_eq!(error, expected, "{index}");
+    }
+}
+
+#[test]
+fn debug_leaves_out_ids_names_and_messages() {
+    let mut new = sample();
+    new.id = "SECRET-licence".to_owned();
+    new.message = "SECRET-message".to_owned();
+    new.links[0].href = "https://provider.example.org/licenses/SECRET-licence".to_owned();
+    new.links[0].title = Some("SECRET-title".to_owned());
+    new.events[0].id = Some("SECRET-device-id".to_owned());
+    new.events[0].name = Some("SECRET-device-name".to_owned());
+    for shown in [
+        format!("{new:?}"),
+        format!("{new:#?}"),
+        format!("{:?}", new.links[0]),
+        format!("{:?}", new.events[0]),
+    ] {
+        assert!(!shown.contains("SECRET"), "{shown}");
+    }
+
+    let built = new.build().unwrap();
+    for shown in [format!("{built:?}"), format!("{built:#?}")] {
+        assert!(!shown.contains("SECRET"), "{shown}");
     }
 }

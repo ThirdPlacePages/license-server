@@ -27,8 +27,6 @@ impl Value {
         }
     }
 
-    /// The bytes of [`canonical_bytes`](crate::canonical::canonical_bytes), or the place of the
-    /// number that has none.
     pub(crate) fn to_canonical_bytes(&self, form: CanonicalForm) -> Result<Vec<u8>, JsonPointer> {
         let options = Options {
             sort_members: true,
@@ -44,11 +42,9 @@ impl Value {
 struct Options<E> {
     sort_members: bool,
     escapes: CanonicalForm,
-    /// The text of a number that is not an integer, from its bits and place, or its refusal.
     not_integer: fn(u64, Path<'_>) -> Result<String, E>,
 }
 
-/// Recurses once per level of the tree, which no caller can make deeper than the parser allows.
 fn write<E>(
     output: &mut Vec<u8>,
     value: &Value,

@@ -3,10 +3,11 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::unreachable
 )]
 
-/// What the crate may depend on outside its tests, in the order of the manifest.
 const ALLOWED: [&str; 7] = [
     "base64",
     "hex",

@@ -121,13 +121,16 @@ impl Violations {
         self.omitted
     }
 
-    /// Keeps the first [`MAX_VIOLATIONS`] and counts the rest.
     pub(crate) fn push(&mut self, violation: Violation) {
         if self.list.len() < MAX_VIOLATIONS {
             self.list.push(violation);
         } else {
             self.omitted += 1;
         }
+    }
+
+    pub(crate) fn remove_at(&mut self, path: &JsonPointer) {
+        self.list.retain(|violation| violation.path != *path);
     }
 }
 

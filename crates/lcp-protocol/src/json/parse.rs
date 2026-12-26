@@ -105,7 +105,7 @@ impl<'a> ValueSeed<'a> {
         }
     }
 
-    /// Keeps the typed error for [`parse`], as serde's error type can only carry text.
+    // serde's error type carries only text, so the typed error leaves through `failure`.
     fn refuse<E: Error>(&self, error: JsonError) -> E {
         self.failure.replace(Some(error));
         E::custom("refused")

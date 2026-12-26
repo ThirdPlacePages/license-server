@@ -49,11 +49,8 @@ impl fmt::Display for Timestamp {
     }
 }
 
-/// Reads an RFC 3339 §5.6 `date-time` with `T` or `t` between date and time and no leap second
-/// (decision record 0017).
-///
-/// Both are checked here: `time` accepts any separator, and reads a second of `60` as the
-/// nanosecond before it.
+// `time` accepts any separator and reads a second of `60` as the nanosecond before it, so both
+// are refused here (decision record 0017).
 pub(crate) fn parse_rfc3339(text: &str) -> Option<OffsetDateTime> {
     let bytes = text.as_bytes();
     if !matches!(bytes.get(10), Some(b'T' | b't')) || bytes.get(17..19) == Some(b"60".as_slice()) {
@@ -70,19 +67,18 @@ mod tests {
 
     #[test]
     fn accepts_date_times() {
-        // 2016-08-05T00:00:00Z, in seconds since 1970-01-01T00:00:00Z.
-        const MIDNIGHT: i128 = 1_470_355_200;
+        const UNIX_2016_08_05: i128 = 1_470_355_200;
         const SECOND: i128 = 1_000_000_000;
         for (text, nanoseconds) in [
-            ("2016-08-05T00:00:00Z", MIDNIGHT * SECOND),
-            ("2016-08-05t00:00:00z", MIDNIGHT * SECOND),
+            ("2016-08-05T00:00:00Z", UNIX_2016_08_05 * SECOND),
+            ("2016-08-05t00:00:00z", UNIX_2016_08_05 * SECOND),
             (
                 "2016-08-05T00:00:00.5+01:00",
-                (MIDNIGHT - 3600) * SECOND + SECOND / 2,
+                (UNIX_2016_08_05 - 3600) * SECOND + SECOND / 2,
             ),
             (
                 "2016-08-05T00:00:00.123456789Z",
-                MIDNIGHT * SECOND + 123_456_789,
+                UNIX_2016_08_05 * SECOND + 123_456_789,
             ),
         ] {
             let read = parse_rfc3339(text).map(OffsetDateTime::unix_timestamp_nanos);

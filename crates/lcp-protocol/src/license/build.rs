@@ -1,8 +1,8 @@
-//! Building License Documents: only what decision records 0010 and 0011 let us write.
+use std::fmt;
 
 use super::LicenseDocument;
 use super::parse::read_license;
-use crate::build_error::{BuildError, Field};
+use crate::build_error::{BuildError, Field, refuse_warnings};
 use crate::canonical::{self, CanonicalError, CanonicalForm};
 use crate::encoding::encode_base64;
 use crate::json::{Array, Object, Value};
@@ -13,8 +13,8 @@ use crate::timestamp::Timestamp;
 /// A License Document to build (LCP §3).
 ///
 /// The keys, the key check and encrypted user values are given as bytes made elsewhere: nothing
-/// here encrypts.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// here encrypts. [`Debug`](fmt::Debug) leaves out the licence id, the user and the keys.
+#[derive(Clone, PartialEq, Eq)]
 pub struct NewLicense {
     /// The identifier of the licence, not empty.
     pub id: String,
@@ -64,8 +64,8 @@ pub struct NewRights {
     pub end: Option<Timestamp>,
 }
 
-/// The `user` member to write (LCP §3.7).
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// The `user` member to write (LCP §3.7). [`Debug`](fmt::Debug) shows none of its fields.
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct NewUser {
     /// The identifier of the user at the provider, always in clear.
     pub id: Option<String>,
@@ -76,7 +76,8 @@ pub struct NewUser {
 }
 
 /// A user field, in clear or encrypted. Encrypted fields are listed in `encrypted`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// [`Debug`](fmt::Debug) shows which it is, not the value.
+#[derive(Clone, PartialEq, Eq)]
 pub enum UserValue {
     /// The value itself.
     Clear(String),
@@ -95,10 +96,44 @@ pub struct NewSignature {
     pub value: Vec<u8>,
 }
 
-/// A licence with every member but `signature`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A licence with every member but `signature`. [`Debug`](fmt::Debug) shows nothing of it.
+#[derive(Clone, PartialEq, Eq)]
 pub struct UnsignedLicense {
     json: Object,
+}
+
+impl fmt::Debug for NewLicense {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewLicense")
+            .field("issued", &self.issued)
+            .field("updated", &self.updated)
+            .field("provider", &self.provider)
+            .field("profile", &self.encryption.profile)
+            .field("links", &self.links)
+            .field("rights", &self.rights)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for NewUser {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewUser").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for UserValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            UserValue::Clear(_) => "Clear(..)",
+            UserValue::Encrypted(_) => "Encrypted(..)",
+        })
+    }
+}
+
+impl fmt::Debug for UnsignedLicense {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UnsignedLicense").finish_non_exhaustive()
+    }
 }
 
 impl NewLicense {
@@ -201,7 +236,6 @@ impl NewUser {
 }
 
 impl UserValue {
-    /// The string to write, and whether it is encrypted.
     fn write(self, name: &'static str) -> Result<(String, bool), BuildError> {
         match self {
             UserValue::Clear(text) => {
@@ -241,11 +275,12 @@ impl UnsignedLicense {
         let mut json = self.json;
         json.members
             .push(("signature".to_owned(), Value::Object(signature)));
-        read_license(json).map_err(BuildError::NotReadable)
+        let document = read_license(json).map_err(BuildError::NotReadable)?;
+        refuse_warnings(document.warnings())?;
+        Ok(document)
     }
 }
 
-/// The `links` array: distinct links, with a `hint` and a `publication`, none templated.
 fn write_links(links: &[NewLink]) -> Result<Value, BuildError> {
     let items = links
         .iter()
@@ -261,7 +296,6 @@ fn write_links(links: &[NewLink]) -> Result<Value, BuildError> {
     Ok(Value::Array(Array { items }))
 }
 
-/// A member that is not in an array.
 fn field(name: &'static str) -> Field {
     Field { name, index: None }
 }

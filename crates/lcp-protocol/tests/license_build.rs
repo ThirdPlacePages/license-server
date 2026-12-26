@@ -5,7 +5,9 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::unreachable
 )]
 
 mod common;
@@ -24,26 +26,22 @@ use proptest::prelude::*;
 use time::format_description::well_known::Rfc3339;
 use time::{Date, Month, OffsetDateTime, UtcOffset};
 
-/// The SHA-256 of the empty string, and the same in Base64.
 const HASH: [u8; 32] = [
     0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f, 0xb9, 0x24,
     0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c, 0xa4, 0x95, 0x99, 0x1b, 0x78, 0x52, 0xb8, 0x55,
 ];
 const HASH_BASE64: &str = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=";
 
-/// Arbitrary bytes standing in for what a signer and an encrypter make.
 const CONTENT_KEY: &[u8] = b"throwaway content key bytes";
 const KEY_CHECK: &[u8] = b"throwaway key check bytes";
 const EMAIL: &[u8] = b"throwaway email ciphertext";
 const CERTIFICATE: &[u8] = b"throwaway certificate";
 const SIGNATURE: &[u8] = b"throwaway signature";
 
-/// Characters record 0010 refuses in a string.
 const FORBIDDEN: [char; 5] = ['\u{0}', '\u{A}', '\u{1F}', '\u{2028}', '\u{2029}'];
 
 type Set = fn(&mut NewLicense, String);
 
-/// Every string of [`sample`] that takes a URI: its field, its array position and its setter.
 const URI_FIELDS: [(&str, Option<usize>, Set); 6] = [
     ("provider", None, |l, v| l.provider = v),
     ("encryption.profile", None, |l, v| l.encryption.profile = v),
@@ -59,7 +57,6 @@ const URI_FIELDS: [(&str, Option<usize>, Set); 6] = [
     }),
 ];
 
-/// Every string of [`sample`] that takes any text.
 const TEXT_FIELDS: [(&str, Option<usize>, Set); 7] = [
     ("id", None, |l, v| l.id = v),
     ("encryption.user_key.text_hint", None, |l, v| {
@@ -151,14 +148,12 @@ fn sign(license: NewLicense) -> LicenseDocument {
         .unwrap()
 }
 
-/// Why `sample`, so changed, is not built.
 fn refused(change: impl FnOnce(&mut NewLicense)) -> BuildError {
     let mut license = sample();
     change(&mut license);
     license.build().unwrap_err()
 }
 
-/// Why the signature of `sample`, so changed, is not added.
 fn refused_signature(change: impl FnOnce(&mut NewSignature)) -> BuildError {
     let mut signature = signature();
     change(&mut signature);
@@ -169,7 +164,6 @@ fn refused_signature(change: impl FnOnce(&mut NewSignature)) -> BuildError {
         .unwrap_err()
 }
 
-/// The tree of `sample`, so changed, before it is signed.
 fn written(change: impl FnOnce(&mut NewLicense)) -> Object {
     let mut license = sample();
     change(&mut license);
@@ -364,7 +358,6 @@ fn accepts_every_other_character() {
 
 #[test]
 fn refuses_non_uris() {
-    // The last three hold a `%` before a multi-byte character, which `iri-string` can panic on.
     for value in [
         "",
         "basic",
@@ -506,7 +499,6 @@ fn timestamps_are_utc_seconds() {
         date(-1, Month::December, 31).midnight().assume_utc(),
         datetime("0000-01-01T00:00:00+00:01"),
         datetime("9999-12-31T23:59:59-00:01"),
-        // Beyond what `time` can hold once in UTC.
         date(-9999, Month::January, 1)
             .midnight()
             .assume_offset(hour),
@@ -591,7 +583,6 @@ fn member_names_are_ascii() {
     assert_ascii_names(&Value::Object(sign(sample()).as_json().clone()));
 }
 
-/// Strings near to the URIs, templates and texts the fields take.
 fn text() -> impl Strategy<Value = String> {
     prop_oneof![
         r"\PC{0,16}",
@@ -618,4 +609,49 @@ proptest! {
             Err(error) => prop_assert!(!matches!(error, BuildError::NotReadable(_)), "{error}"),
         }
     }
+}
+
+#[test]
+fn refuses_an_empty_link_type() {
+    for index in 0..sample().links.len() {
+        let error = refused(|license| license.links[index].media_type = Some(String::new()));
+        let expected = BuildError::Empty {
+            field: field("links[].type", Some(index)),
+        };
+        assert_eq!(error, expected, "{index}");
+    }
+}
+
+#[test]
+fn debug_leaves_out_the_licence_id_and_the_user() {
+    let mut license = sample();
+    license.id = "SECRET-licence".to_owned();
+    license.links[2].href = "https://provider.example.org/status/SECRET-licence".to_owned();
+    license.links[1].title = Some("SECRET-title".to_owned());
+    license.encryption.text_hint = "SECRET-hint".to_owned();
+    license.user = NewUser {
+        id: Some("SECRET-user".to_owned()),
+        email: Some(UserValue::Clear("SECRET-email".to_owned())),
+        name: Some(UserValue::Clear("SECRET-name".to_owned())),
+    };
+    let unsigned = license.clone().build().unwrap();
+    let document = sign(license.clone());
+    for shown in [
+        format!("{license:?}"),
+        format!("{license:#?}"),
+        format!("{:?}", license.user),
+        format!("{:?}", license.user.email),
+        format!("{:?}", license.links),
+        format!("{unsigned:?}"),
+        format!("{document:?}"),
+        format!("{document:#?}"),
+        format!("{:?}", document.user()),
+        format!("{:?}", document.links()),
+    ] {
+        assert!(!shown.contains("SECRET"), "{shown}");
+    }
+    assert_eq!(
+        format!("{:?}", UserValue::Encrypted(EMAIL.to_vec())),
+        "Encrypted(..)"
+    );
 }

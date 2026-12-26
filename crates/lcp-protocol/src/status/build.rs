@@ -1,15 +1,17 @@
-//! Building Status Documents: only what decision records 0010 and 0011 let us write.
+use std::fmt;
 
 use super::parse::read_status;
 use super::{EventType, Status, StatusDocument};
-use crate::build_error::{BuildError, Field};
+use crate::build_error::{BuildError, Field, refuse_warnings};
 use crate::json::{Array, Value};
 use crate::link::{LinkRelation, NewLink, check_distinct, object, write_link};
 use crate::text::check_text;
 use crate::timestamp::Timestamp;
 
 /// A Status Document to build (LSD §2).
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// [`Debug`](fmt::Debug) leaves out the licence id and the message.
+#[derive(Clone, PartialEq, Eq)]
 pub struct NewStatusDocument {
     /// The identifier of the licence this is the status of, not empty.
     pub id: String,
@@ -21,7 +23,9 @@ pub struct NewStatusDocument {
     pub updated_license: Timestamp,
     /// When the Status Document was last updated.
     pub updated_status: Timestamp,
-    /// The links, in order: at least one with the relation `license`, none of those templated.
+    /// The links, in order: at least one with the relation `license`, none of those templated,
+    /// each with a `profile` when there are several (LSD §3.2). `register` and `return` links are
+    /// templated (LSD §3.3, §3.4), and no link has a `length` or `hash` (LSD §2.5).
     pub links: Vec<NewLink>,
     /// The latest end the licence could be given; `potential_rights` is omitted when `None`.
     pub potential_rights_end: Option<Timestamp>,
@@ -30,7 +34,9 @@ pub struct NewStatusDocument {
 }
 
 /// An element of the `events` member to write (LSD §2.7).
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// [`Debug`](fmt::Debug) leaves out the device's `id` and `name`.
+#[derive(Clone, PartialEq, Eq)]
 pub struct NewEvent {
     /// What happened, the `type` member.
     pub event_type: EventType,
@@ -40,6 +46,28 @@ pub struct NewEvent {
     pub id: Option<String>,
     /// The name the client gave.
     pub name: Option<String>,
+}
+
+impl fmt::Debug for NewStatusDocument {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewStatusDocument")
+            .field("status", &self.status)
+            .field("updated_license", &self.updated_license)
+            .field("updated_status", &self.updated_status)
+            .field("links", &self.links)
+            .field("potential_rights_end", &self.potential_rights_end)
+            .field("events", &self.events)
+            .finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for NewEvent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewEvent")
+            .field("event_type", &self.event_type)
+            .field("timestamp", &self.timestamp)
+            .finish_non_exhaustive()
+    }
 }
 
 impl NewStatusDocument {
@@ -79,7 +107,9 @@ impl NewStatusDocument {
             potential_rights.map(|rights| ("potential_rights", rights)),
             events.map(|events| ("events", events)),
         ]);
-        read_status(json).map_err(BuildError::NotReadable)
+        let document = read_status(json).map_err(BuildError::NotReadable)?;
+        refuse_warnings(document.warnings())?;
+        Ok(document)
     }
 }
 
@@ -100,26 +130,48 @@ impl NewEvent {
     }
 }
 
-impl StatusDocument {
-    /// The tree, compact, members in their order ([`Value::to_json_bytes`]).
-    pub fn to_json_bytes(&self) -> Vec<u8> {
-        Value::Object(self.json.clone()).to_json_bytes()
-    }
-}
-
-/// The `links` array: distinct links, with a `license` link, no `license` link templated.
 fn write_links(links: &[NewLink]) -> Result<Value, BuildError> {
     let items = links
         .iter()
         .enumerate()
-        .map(|(index, link)| write_link(link, index, link.rel != LinkRelation::License))
+        .map(|(index, link)| write_status_link(link, index))
         .collect::<Result<Vec<_>, _>>()?;
-    let rel = LinkRelation::License;
-    if !links.iter().any(|link| link.rel == rel) {
-        return Err(BuildError::MissingLink { rel });
-    }
+    check_license_links(links)?;
     check_distinct(&items)?;
     Ok(Value::Array(Array { items }))
+}
+
+fn write_status_link(link: &NewLink, index: usize) -> Result<Value, BuildError> {
+    let refused = |name| field(name, Some(index));
+    let needs_template = matches!(link.rel, LinkRelation::Register | LinkRelation::Return);
+    if needs_template && !link.templated {
+        let field = refused("links[].href");
+        return Err(BuildError::NotTemplated { field });
+    }
+    if link.length.is_some() {
+        let field = refused("links[].length");
+        return Err(BuildError::MemberNotAllowed { field });
+    }
+    if link.hash.is_some() {
+        let field = refused("links[].hash");
+        return Err(BuildError::MemberNotAllowed { field });
+    }
+    write_link(link, index, link.rel != LinkRelation::License)
+}
+
+fn check_license_links(links: &[NewLink]) -> Result<(), BuildError> {
+    let rel = LinkRelation::License;
+    let license_links = || links.iter().enumerate().filter(|(_, link)| link.rel == rel);
+    match license_links().count() {
+        0 => Err(BuildError::MissingLink { rel }),
+        1 => Ok(()),
+        _ => match license_links().find(|(_, link)| link.profile.is_none()) {
+            Some((index, _)) => Err(BuildError::MissingProfile {
+                field: field("links[].profile", Some(index)),
+            }),
+            None => Ok(()),
+        },
+    }
 }
 
 fn field(name: &'static str, index: Option<usize>) -> Field {

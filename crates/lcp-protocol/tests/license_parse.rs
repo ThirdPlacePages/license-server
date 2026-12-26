@@ -5,7 +5,9 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::unreachable
 )]
 
 mod common;
@@ -21,6 +23,7 @@ use lcp_protocol::violation::{ProtocolError, ViolationKind, Violations};
 use proptest::prelude::*;
 use serde_json::json;
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 const EXAMPLE_2: &str = "readium/examples/lcp-3.4-example-2.json";
 const EXAMPLE_3: &str = "readium/examples/lcp-3.5-example-3.json";
@@ -38,12 +41,10 @@ const FULL: &str = "hand/license-full.json";
 const OBSERVED: &str = "hand/license-observed-shape.json";
 const EXTENSIONS: &str = "hand/license-extensions.json";
 
-/// The extension right of Example 4, as a JSON Pointer token.
 const TWEET: &str = "/rights/https:~1~1www.imaginaryebookretailer.com~1lcp~1rights~1tweet";
-/// The SHA-256 of Example 3, in the hex it is written in there.
 const EXAMPLE_3_HASH: &str = "8b752f93e5e73a3efff1c706c1c2e267dffc6ec01c382cbe2a6ca9bd57cc8378";
+const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
-/// Path, requirement and kind of a violation.
 type Found = (String, &'static str, ViolationKind);
 
 fn at(path: &str, requirement: &'static str, kind: ViolationKind) -> Found {
@@ -62,7 +63,6 @@ fn missing_link(rel: &'static str, requirement: &'static str) -> Found {
     at("/links", requirement, ViolationKind::MissingLink { rel })
 }
 
-/// The violations, sorted by path and requirement.
 fn found(violations: &Violations) -> Vec<Found> {
     let mut found: Vec<Found> = violations
         .iter()
@@ -101,7 +101,6 @@ fn accepted(document: &serde_json::Value) -> LicenseDocument {
     parse(&serde_json::to_vec(document).unwrap()).unwrap()
 }
 
-/// A licence in which every member the reader knows is present.
 fn full() -> serde_json::Value {
     serde_json::from_slice(&fixture(FULL)).unwrap()
 }
@@ -112,7 +111,6 @@ fn with(pointer: &str, value: serde_json::Value) -> serde_json::Value {
     document
 }
 
-/// The complete licence with `value` added as the member `name` of the object at `parent`.
 fn adding(parent: &str, name: &str, value: serde_json::Value) -> serde_json::Value {
     let mut document = full();
     let parent = document.pointer_mut(parent).unwrap();
@@ -130,19 +128,15 @@ fn without(parent: &str, name: &str) -> serde_json::Value {
     document
 }
 
-/// The complete licence with the value at `pointer` written as `literal`, which `serde_json`
-/// would not keep as it is.
 fn with_literal(pointer: &str, literal: &str) -> Vec<u8> {
     let document = serde_json::to_string(&with(pointer, json!("@literal@"))).unwrap();
     document.replace(r#""@literal@""#, literal).into_bytes()
 }
 
-fn seconds(date: Option<OffsetDateTime>) -> Option<i64> {
-    date.map(OffsetDateTime::unix_timestamp)
+fn utc(text: &str) -> OffsetDateTime {
+    OffsetDateTime::parse(text, &Rfc3339).unwrap()
 }
 
-/// The rules an example of the specification breaks: it writes `"..."` for objects and arrays it
-/// leaves out, and the examples of §5 are not complete licences.
 fn example_errors(path: &str) -> Vec<Found> {
     let encryption = || wrong("/encryption", "LCP-3.4-1", JsonType::Object);
     let links = || wrong("/links", "LCP-schema-3", JsonType::Array);
@@ -214,9 +208,8 @@ fn reads_a_complete_license() {
     let document = read(FULL);
     assert_eq!(found(document.warnings()), []);
     assert_eq!(document.id(), "ef15e740-697f-11e3-949a-0800200c9a66");
-    // 2013-11-04T00:08:15Z and 2014-02-21T08:44:17Z.
-    assert_eq!(document.issued().unix_timestamp(), 1_383_523_695);
-    assert_eq!(seconds(document.updated()), Some(1_392_972_257));
+    assert_eq!(document.issued(), utc("2013-11-04T00:08:15Z"));
+    assert_eq!(document.updated(), Some(utc("2014-02-21T08:44:17Z")));
     assert_eq!(
         document.provider(),
         "https://www.imaginaryebookretailer.com"
@@ -277,8 +270,8 @@ fn reads_a_complete_license() {
     let rights = document.rights().unwrap();
     assert_eq!(rights.print(), Some(10));
     assert_eq!(rights.copy(), Some(10_000));
-    assert_eq!(seconds(rights.start()), Some(1_383_523_695));
-    assert_eq!(seconds(rights.end()), Some(1_385_338_095));
+    assert_eq!(rights.start(), Some(utc("2013-11-04T00:08:15Z")));
+    assert_eq!(rights.end(), Some(utc("2013-11-25T00:08:15Z")));
 
     let user = document.user().unwrap();
     assert_eq!(user.id(), Some("d9f298a7-7f34-49e7-8aae-4378ecb1d597"));
@@ -296,7 +289,6 @@ fn reads_a_complete_license() {
         signature.algorithm(),
         "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"
     );
-    // A DER sequence of 790 bytes, and the 256 bytes of an RSA-2048 signature.
     assert_eq!(signature.certificate().len(), 790);
     assert!(
         signature
@@ -340,12 +332,8 @@ fn reads_the_observed_server_shape() {
             "signature"
         ]
     );
-    // 2026-12-25T21:34:49.152494796Z and 2026-12-25T21:37:41Z.
-    assert_eq!(
-        document.issued().unix_timestamp_nanos(),
-        1_798_234_489_152_494_796
-    );
-    assert_eq!(seconds(document.updated()), Some(1_798_234_661));
+    assert_eq!(document.issued(), utc("2026-12-25T21:34:49.152494796Z"));
+    assert_eq!(document.updated(), Some(utc("2026-12-25T21:37:41Z")));
 
     let rels: Vec<&[String]> = document.links().iter().map(Link::rel).collect();
     assert_eq!(rels, [["publication"], ["status"], ["hint"]]);
@@ -353,10 +341,9 @@ fn reads_the_observed_server_shape() {
     assert_eq!(publication.title(), Some("A Sample Publication"));
     assert_eq!(publication.media_type(), Some("application/epub+zip"));
     assert_eq!(publication.length(), Some(4821));
-    // The SHA-256 of the empty string.
     assert_eq!(
         publication.hash().map(hex::encode).as_deref(),
-        Some("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        Some(EMPTY_SHA256)
     );
 
     let rights = document.rights().unwrap();
@@ -370,6 +357,60 @@ fn reads_the_observed_server_shape() {
         user.name(),
         Some("EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8=")
     );
+}
+
+#[test]
+fn canonical_form_of_the_observed_server_shape() {
+    let expected = concat!(
+        r#"{"encryption":{"content_key":{"algorithm":"http://www.w3.org/2001/04/xmlenc#aes256-cbc","#,
+        r#""encrypted_value":"QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl9gYWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1+fw=="},"#,
+        r#""profile":"http://readium.org/lcp/basic-profile","#,
+        r#""user_key":{"algorithm":"http://www.w3.org/2001/04/xmlenc#sha256","#,
+        r#""key_check":"gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp+goaKjpKWmp6ipqqusra6vsLGys7S1tre4ubq7vL2+vw==","#,
+        r#""text_hint":"The passphrase you chose at the library"}},"#,
+        r#""id":"6f1c2a9e-3b7d-4c15-9a0e-8d2f4b6a1c33","#,
+        r#""issued":"2026-12-25T21:34:49.152494796Z","#,
+        r#""links":[{"hash":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","#,
+        r#""href":"https://example.org/publications/2b9d7c41","length":4821,"rel":"publication","#,
+        r#""title":"A Sample Publication","type":"application/epub+zip"},"#,
+        r#"{"href":"https://example.org/status/6f1c2a9e-3b7d-4c15-9a0e-8d2f4b6a1c33","rel":"status","#,
+        r#""type":"application/vnd.readium.license.status.v1.0+json"},"#,
+        r#"{"href":"https://example.org/hint/6f1c2a9e-3b7d-4c15-9a0e-8d2f4b6a1c33","rel":"hint","#,
+        r#""type":"text/html"}],"#,
+        r#""provider":"https://example.org","#,
+        r#""rights":{},"#,
+        r#""updated":"2026-12-25T21:37:41Z","#,
+        r#""user":{"email":"wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v","#,
+        r#""encrypted":["email","name"],"id":"user-0001","#,
+        r#""name":"EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8="}}"#,
+    );
+    let document = read(OBSERVED);
+    for form in CanonicalForm::ALL {
+        let canonical = document.canonical_bytes(form).unwrap();
+        assert_eq!(String::from_utf8(canonical).unwrap(), expected, "{form:?}");
+    }
+}
+
+#[test]
+fn debug_leaves_out_the_licence_id_and_the_user() {
+    let mut license = full();
+    license["id"] = json!("SECRET-licence");
+    license["user"]["id"] = json!("SECRET-user");
+    license["user"]["email"] = json!("SECRET-email");
+    license["user"]["name"] = json!("SECRET-name");
+    license["encryption"]["user_key"]["text_hint"] = json!("SECRET-hint");
+    license["links"][2]["href"] = json!("https://example.org/status/SECRET-licence");
+    license["links"][2]["title"] = json!("SECRET-title");
+    let document = accepted(&license);
+    for shown in [
+        format!("{document:?}"),
+        format!("{document:#?}"),
+        format!("{:?}", document.user()),
+        format!("{:?}", document.links()),
+    ] {
+        assert!(!shown.contains("SECRET"), "{shown}");
+    }
+    assert!(format!("{document:?}").starts_with("LicenseDocument { issued: "));
 }
 
 #[test]
@@ -505,7 +546,6 @@ fn refuses_wrong_types() {
     ];
     assert_eq!(found(accepted(&full()).warnings()), []);
 
-    // The link at index 2 is the `status` link, which no rule requires.
     for (pointer, takes, requirement) in [
         ("/id", JsonType::String, "LCP-3.3-1"),
         ("/issued", JsonType::String, "LCP-3.3-2"),
@@ -594,7 +634,7 @@ fn refuses_rights_that_are_not_integers() {
     ] {
         for right in ["print", "copy"] {
             let path = format!("/rights/{right}");
-            let expected = at(&path, "LCP-schema-7", ViolationKind::NotInteger);
+            let expected = at(&path, "LCP-5.3-6", ViolationKind::NotInteger);
             let errors = found(&errors(&with_literal(&path, literal)));
             assert_eq!(errors, [expected], "{path}: {literal}");
         }
@@ -688,7 +728,6 @@ fn finds_the_required_links_by_any_of_their_relations() {
         refused(&with("/links", json!([link(json!(["hint"]), false)]))),
         [missing_link("publication", "LCP-3.5-12")]
     );
-    // A required link refused for another member is not also reported missing.
     assert_eq!(
         refused(&with("/links/0/href", json!(1))),
         [wrong("/links/0/href", "LCP-3.5-2", JsonType::String)]
@@ -696,7 +735,7 @@ fn finds_the_required_links_by_any_of_their_relations() {
 }
 
 #[test]
-fn warns_when_every_required_link_is_templated() {
+fn warns_when_no_required_link_has_a_uri() {
     let link = |rel: &str, templated: bool| json!({ "rel": rel, "href": "https://example.org/l{?id}", "templated": templated });
     let templated = |requirement| at("/links", requirement, ViolationKind::TemplatedLink);
 
@@ -719,6 +758,15 @@ fn warns_when_every_required_link_is_templated() {
         ]),
     ));
     assert_eq!(found(one_of_each.warnings()), []);
+
+    let plain_uris = accepted(&with(
+        "/links",
+        json!([
+            { "rel": "hint", "href": "https://example.org/h", "templated": true },
+            { "rel": "publication", "href": "https://example.org/p", "templated": true },
+        ]),
+    ));
+    assert_eq!(found(plain_uris.warnings()), []);
 }
 
 #[test]
@@ -846,7 +894,6 @@ fn canonical_form_keeps_unknown_members_and_drops_signature() {
         let canonical = document.canonical_bytes(form).unwrap();
         assert_eq!(String::from_utf8(canonical).unwrap(), expected, "{form:?}");
     }
-    // The document itself keeps its signature.
     assert!(document.as_json().get("signature").is_some());
 }
 
@@ -971,6 +1018,13 @@ fn agrees_with_license_schema() {
     let mut templated_hint = full();
     templated_hint["links"][0]["href"] = json!("https://example.org/hint{?id}");
     templated_hint["links"][0]["templated"] = json!(true);
+    let mut templated_plain_hint = full();
+    templated_plain_hint["links"][0]["templated"] = json!(true);
+    let mut empty_rel = full();
+    empty_rel["links"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "rel": [], "href": "https://example.org/e" }));
     let mut repeated_link = full();
     let links = repeated_link["links"].as_array_mut().unwrap();
     links.push(links[2].clone());
@@ -1051,6 +1105,70 @@ fn agrees_with_license_schema() {
             false,
         ),
         (
+            "templated hint link with a URI",
+            json(templated_plain_hint),
+            vec![],
+            vec![],
+            true,
+        ),
+        (
+            "print written with an exponent",
+            with_literal("/rights/print", "1E2"),
+            vec![at("/rights/print", "LCP-5.3-6", ViolationKind::NotInteger)],
+            vec![],
+            true,
+        ),
+        (
+            "copy written with a fraction",
+            with_literal("/rights/copy", "1.0"),
+            vec![at("/rights/copy", "LCP-5.3-6", ViolationKind::NotInteger)],
+            vec![],
+            true,
+        ),
+        (
+            "print written as -0",
+            with_literal("/rights/print", "-0"),
+            vec![at("/rights/print", "LCP-5.3-6", ViolationKind::NotInteger)],
+            vec![],
+            true,
+        ),
+        (
+            "print beyond u64",
+            with_literal("/rights/print", "18446744073709551616"),
+            vec![at("/rights/print", "LCP-5.3-6", ViolationKind::NotInteger)],
+            vec![],
+            true,
+        ),
+        (
+            "empty rel",
+            json(empty_rel),
+            vec![at(
+                "/links/3/rel",
+                "LCP-3.5-3",
+                ViolationKind::RelNotStrings,
+            )],
+            vec![],
+            true,
+        ),
+        (
+            "leap second",
+            json(with("/issued", json!("2016-12-31T23:59:60Z"))),
+            vec![at("/issued", "LCP-schema-2", ViolationKind::NotRfc3339)],
+            vec![],
+            true,
+        ),
+        (
+            "length with a fraction",
+            with_literal("/links/1/length", "1.0"),
+            vec![],
+            vec![at(
+                "/links/1/length",
+                "LCP-3.5-8",
+                ViolationKind::InvalidLength,
+            )],
+            true,
+        ),
+        (
             "provider not a URI",
             json(with("/provider", json!("retailer"))),
             vec![],
@@ -1119,7 +1237,6 @@ fn agrees_with_license_schema() {
     }
 }
 
-/// Any JSON value, with the names and values a License Document uses among them.
 fn json_value() -> impl Strategy<Value = serde_json::Value> {
     let leaf = prop_oneof![
         Just(json!(null)),

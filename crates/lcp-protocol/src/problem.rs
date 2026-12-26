@@ -4,6 +4,8 @@
 //! [`parse_problem_details`] reads one. How a faulty body is read is recorded in decision record
 //! 0017 (`docs/decisions/0017-reading-and-canonicalising-documents.md`).
 
+use std::fmt;
+
 use crate::build_error::{BuildError, Field};
 use crate::json::{self, JsonPointer, JsonType, Limits, Object, Value};
 use crate::link::{integer, object};
@@ -124,8 +126,9 @@ impl ProblemType {
 
 /// A Problem Details body: one made to be served, or one read.
 ///
-/// Problem Details are not signed, so they have no canonical form.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Problem Details are not signed, so they have no canonical form. A body can name a licence or a
+/// device, so [`Debug`](fmt::Debug) shows only the type, the status and the warnings.
+#[derive(Clone, PartialEq, Eq)]
 pub struct ProblemDetails {
     json: Object,
     problem_type: ProblemType,
@@ -133,6 +136,16 @@ pub struct ProblemDetails {
     status: Option<u16>,
     detail: Option<String>,
     warnings: Violations,
+}
+
+impl fmt::Debug for ProblemDetails {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ProblemDetails")
+            .field("problem_type", &self.problem_type)
+            .field("status", &self.status)
+            .field("warnings", &self.warnings)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ProblemDetails {
@@ -147,7 +160,8 @@ impl ProblemDetails {
         )
     }
 
-    /// An `about:blank` problem, titled with the reason phrase of `status` (RFC 9457 §4.2.1).
+    /// An `about:blank` problem, titled with the reason phrase of `status` (RFC 9457 §4.2.1;
+    /// the phrases of RFC 9110 §15.5 and §15.6, and of RFC 6585 §4 for 429).
     ///
     /// `None` for any status but 400, 401, 403, 404, 405, 409, 413, 414, 422, 429 and 503.
     pub fn about_blank(status: u16) -> Option<Self> {
@@ -176,19 +190,22 @@ impl ProblemDetails {
         }
     }
 
-    /// The same problem with another `status`.
+    /// The same problem with another `status`, without any warning about the one it replaces.
     ///
-    /// `None` unless the type is an LSD one that [allows](LsdProblem::allows_status) `status`:
-    /// the title of an `about:blank` problem names its status, and the statuses of other types
-    /// are unknown.
-    pub fn with_status(mut self, status: u16) -> Option<Self> {
+    /// Gives the problem back, unchanged, as the error unless the type is an LSD one that
+    /// [allows](LsdProblem::allows_status) `status`: the title of an `about:blank` problem names
+    /// its status, and the statuses of other types are unknown.
+    #[allow(clippy::result_large_err)]
+    pub fn with_status(mut self, status: u16) -> Result<Self, Self> {
         match self.problem_type {
             ProblemType::Lsd(problem) if problem.allows_status(status) => {
                 set(&mut self.json, "status", integer(status.into()));
+                self.warnings
+                    .remove_at(&JsonPointer::root().member("status"));
                 self.status = Some(status);
-                Some(self)
+                Ok(self)
             }
-            _ => None,
+            _ => Err(self),
         }
     }
 
@@ -200,6 +217,8 @@ impl ProblemDetails {
         };
         check_text(&detail, field)?;
         set(&mut self.json, "detail", Value::String(detail.clone()));
+        self.warnings
+            .remove_at(&JsonPointer::root().member("detail"));
         self.detail = Some(detail);
         Ok(self)
     }
@@ -294,7 +313,6 @@ fn read_problem(json: Object) -> ProblemDetails {
     }
 }
 
-/// The member `name` as `read` takes it; one it refuses is ignored, with a warning.
 fn read_member<'a, T>(
     json: &'a Object,
     name: &str,
@@ -332,7 +350,6 @@ fn http_status(value: &Value) -> Result<u16, ViolationKind> {
         .ok_or(ViolationKind::OutOfRange)
 }
 
-/// Replaces the member called `name`, or appends it.
 fn set(object: &mut Object, name: &str, value: Value) {
     match object.members.iter_mut().find(|(member, _)| member == name) {
         Some((_, old)) => *old = value,
@@ -340,8 +357,6 @@ fn set(object: &mut Object, name: &str, value: Value) {
     }
 }
 
-/// The RFC 9110 §15.5 and §15.6 phrases, and RFC 6585 §4 for 429, of the statuses we serve as
-/// `about:blank`.
 fn reason_phrase(status: u16) -> Option<&'static str> {
     Some(match status {
         400 => "Bad Request",

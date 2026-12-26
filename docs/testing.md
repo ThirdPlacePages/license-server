@@ -17,10 +17,18 @@ cargo test -p <crate>
 - Each integration test file starts with a `//!` line saying what it tests, followed by:
 
   ```rust
-  #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+  #![allow(
+      clippy::unwrap_used,
+      clippy::expect_used,
+      clippy::panic,
+      clippy::indexing_slicing,
+      clippy::string_slice,
+      clippy::unreachable
+  )]
   ```
 
   The test allowances of `clippy.toml` do not reach the helpers in those files, and `missing_docs` applies to them.
+- `clippy.toml` has no test allowance for `string_slice` and `unreachable`, so each library crate root also has `#![cfg_attr(test, allow(clippy::string_slice, clippy::unreachable))]` for its unit tests.
 
 ## What every parser needs
 

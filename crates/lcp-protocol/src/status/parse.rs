@@ -36,7 +36,6 @@ pub fn parse_status(input: &[u8], limits: Limits) -> Result<StatusDocument, Prot
     }
 }
 
-/// Reads the members of a Status Document from its tree.
 pub(crate) fn read_status(json: Object) -> Result<StatusDocument, ProtocolError> {
     let mut checker = Checker::new();
     let root = JsonPointer::root();
@@ -81,15 +80,12 @@ pub(crate) fn read_status(json: Object) -> Result<StatusDocument, ProtocolError>
         .map(|events| read_events(&mut checker, events, &root.member("events")))
         .unwrap_or_default();
 
+    let warnings = checker.finish()?;
     let (Some(id), Some(message), Some(status), Some(updated), Some(links)) =
         (id, message, status, updated, links)
     else {
-        // Each of these is `None` only once an error is recorded, so `finish` fails.
-        return checker
-            .finish()
-            .and(Err(ProtocolError::Invalid(Violations::default())));
+        return Err(ProtocolError::Invalid(Violations::default()));
     };
-    let warnings = checker.finish()?;
 
     Ok(StatusDocument {
         id: id.to_owned(),
@@ -104,7 +100,6 @@ pub(crate) fn read_status(json: Object) -> Result<StatusDocument, ProtocolError>
     })
 }
 
-/// The value `text`, the member `name` of the object at `at`, stands for.
 fn enumerated<T>(
     checker: &mut Checker,
     text: Option<&str>,
@@ -146,9 +141,8 @@ fn read_status_links(checker: &mut Checker, values: &[Value], at: &JsonPointer) 
         let kind = ViolationKind::MissingLink { rel: "license" };
         checker.error(at.clone(), kind, "LSD-2.5-8");
     }
-    // The indices are those of `values` unless a link was refused, and then warnings are dropped.
-    for (index, link) in links.iter().enumerate() {
-        if link.has_rel("license") && link.templated() {
+    for (index, value) in values.iter().enumerate() {
+        if has_license_rel(value) && is_templated(value) {
             let path = at.index(index).member("templated");
             checker.warn(path, ViolationKind::TemplatedLink, "LSD-2.5-9");
         }
@@ -162,6 +156,11 @@ fn has_license_rel(link: &Value) -> bool {
         Some(Value::Array(rel)) => rel.iter().any(|rel| rel.as_str() == Some("license")),
         _ => false,
     }
+}
+
+fn is_templated(link: &Value) -> bool {
+    let templated = link.as_object().and_then(|link| link.get("templated"));
+    templated.and_then(Value::as_bool) == Some(true)
 }
 
 fn read_events(checker: &mut Checker, events: &[Value], at: &JsonPointer) -> Vec<Event> {

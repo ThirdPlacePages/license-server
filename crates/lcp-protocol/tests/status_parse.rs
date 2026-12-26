@@ -4,7 +4,9 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::unreachable
 )]
 
 mod common;
@@ -19,6 +21,7 @@ use lcp_protocol::violation::{ProtocolError, ViolationKind, Violations};
 use proptest::prelude::*;
 use serde_json::json;
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 const EXAMPLE: &str = "readium/examples/lsd-1.3-status.json";
 const FRAGMENTS: [&str; 4] = [
@@ -27,21 +30,18 @@ const FRAGMENTS: [&str; 4] = [
     "readium/examples/lsd-3.5-renew.json",
     "readium/examples/lsd-3.5-renew-interactive.json",
 ];
-/// The members every document needs, to which a test adds one fault.
 const MINIMAL: &str = concat!(
     r#"{"id":"i","status":"ready","message":"m","#,
     r#""updated":{"license":"2016-08-05T00:00:00Z","status":"2016-08-05T00:00:00Z"},"#,
     r#""links":[{"rel":"license","href":"https://example.org/l"}]}"#,
 );
 
-/// Path, requirement and kind of a violation.
 type Found = (String, &'static str, ViolationKind);
 
 fn at(path: &str, requirement: &'static str, kind: ViolationKind) -> Found {
     (path.to_owned(), requirement, kind)
 }
 
-/// The violations, sorted by path and requirement.
 fn found(violations: &Violations) -> Vec<Found> {
     let mut found: Vec<Found> = violations
         .iter()
@@ -80,7 +80,6 @@ fn accepted(document: &serde_json::Value) -> StatusDocument {
     parse(&serde_json::to_vec(document).unwrap()).unwrap()
 }
 
-/// A document in which every member the reader knows is present.
 fn full() -> serde_json::Value {
     serde_json::from_slice(&fixture("hand/status-full.json")).unwrap()
 }
@@ -91,7 +90,6 @@ fn with(pointer: &str, value: serde_json::Value) -> serde_json::Value {
     document
 }
 
-/// What LSD §2 requires and a fragment of §3 does not hold.
 fn fragment_errors() -> [Found; 5] {
     [
         at("/id", "LSD-2.2-1", ViolationKind::MissingMember),
@@ -111,8 +109,8 @@ fn templated_license(index: usize) -> Found {
     at(&path, "LSD-2.5-9", ViolationKind::TemplatedLink)
 }
 
-fn seconds(date: Option<OffsetDateTime>) -> Option<i64> {
-    date.map(OffsetDateTime::unix_timestamp)
+fn utc(text: &str) -> OffsetDateTime {
+    OffsetDateTime::parse(text, &Rfc3339).unwrap()
 }
 
 #[test]
@@ -126,9 +124,8 @@ fn parses_lsd_1_3_example() {
         "Your license is currently active and has been used on one device."
     );
     let updated: &Updated = document.updated();
-    // 2016-08-05T00:00:00Z and 2016-08-08T00:00:00Z.
-    assert_eq!(updated.license().unix_timestamp(), 1_470_355_200);
-    assert_eq!(updated.status().unix_timestamp(), 1_470_614_400);
+    assert_eq!(updated.license(), utc("2016-08-05T00:00:00Z"));
+    assert_eq!(updated.status(), utc("2016-08-08T00:00:00Z"));
 
     let links = document.links();
     let rels: Vec<&[String]> = links.iter().map(Link::rel).collect();
@@ -136,10 +133,9 @@ fn parses_lsd_1_3_example() {
     assert!(!links[0].templated());
     assert!(links[1..].iter().all(Link::templated));
 
-    // 2014-09-13T00:00:00Z.
     assert_eq!(
-        seconds(document.potential_rights_end()),
-        Some(1_410_566_400)
+        document.potential_rights_end(),
+        Some(utc("2014-09-13T00:00:00Z"))
     );
     let [event] = document.events() else {
         panic!("one event");
@@ -147,8 +143,7 @@ fn parses_lsd_1_3_example() {
     assert_eq!(event.event_type(), Some(EventType::Register));
     assert_eq!(event.name(), Some("eBook App (Android)"));
     assert_eq!(event.id(), Some("709e1380-3528-11e5-a2cb-0800200c9a66"));
-    // 2016-07-14T00:00:00Z.
-    assert_eq!(seconds(event.timestamp()), Some(1_468_454_400));
+    assert_eq!(event.timestamp(), Some(utc("2016-07-14T00:00:00Z")));
 
     assert_eq!(
         STATUS_MEDIA_TYPE,
@@ -170,10 +165,9 @@ fn reads_the_observed_server_shape() {
     assert_eq!(document.status(), Status::Active);
     assert_eq!(document.links().len(), 4);
     assert!(document.links()[0].templated());
-    // 2026-12-01T10:15:30.123456789Z.
     assert_eq!(
-        document.updated().license().unix_timestamp_nanos(),
-        1_796_120_130_123_456_789
+        document.updated().license(),
+        utc("2026-12-01T10:15:30.123456789Z")
     );
     assert!(document.potential_rights_end().is_some());
 
@@ -554,6 +548,64 @@ fn agrees_with_status_schema() {
             false,
         ),
         (
+            "hand/status-non-uri-profile.json",
+            vec![],
+            vec![at(
+                "/links/1/profile",
+                "LCP-schema-12",
+                ViolationKind::NotUri,
+            )],
+            false,
+        ),
+        (
+            "hand/status-bad-hash.json",
+            vec![],
+            vec![at("/links/1/hash", "LCP-3.5-9", ViolationKind::InvalidHash)],
+            false,
+        ),
+        (
+            "hand/status-templated-license.json",
+            vec![],
+            vec![templated_license(0)],
+            false,
+        ),
+        (
+            "hand/status-duplicate-links-number.json",
+            vec![],
+            vec![],
+            false,
+        ),
+        (
+            "hand/status-empty-rel.json",
+            vec![at(
+                "/links/1/rel",
+                "LSD-2.5-3",
+                ViolationKind::RelNotStrings,
+            )],
+            vec![],
+            true,
+        ),
+        (
+            "hand/status-leap-second.json",
+            vec![at(
+                "/potential_rights/end",
+                "LSD-schema-2",
+                ViolationKind::NotRfc3339,
+            )],
+            vec![],
+            true,
+        ),
+        (
+            "hand/status-length-float.json",
+            vec![],
+            vec![at(
+                "/links/1/length",
+                "LCP-3.5-8",
+                ViolationKind::InvalidLength,
+            )],
+            true,
+        ),
+        (
             "hand/status-observed-shape.json",
             vec![],
             vec![templated_license(0)],
@@ -578,7 +630,21 @@ fn agrees_with_status_schema() {
     }
 }
 
-/// Any JSON value, with the names and values a Status Document uses among them.
+#[test]
+fn warns_on_lengths_the_status_schema_accepts() {
+    let validator = status_schema();
+    for length in ["-1", "-0", "1E2", "18446744073709551616"] {
+        let input = format!(
+            "{},\"length\":{length}}}]}}",
+            MINIMAL.strip_suffix("}]}").unwrap()
+        );
+        let document = parse(input.as_bytes()).unwrap();
+        let expected = at("/links/0/length", "LCP-3.5-8", ViolationKind::InvalidLength);
+        assert_eq!(found(document.warnings()), [expected], "{length}");
+        assert!(schema_valid(&validator, input.as_bytes()), "{length}");
+    }
+}
+
 fn json_value() -> impl Strategy<Value = serde_json::Value> {
     let leaf = prop_oneof![
         Just(json!(null)),
@@ -634,4 +700,25 @@ proptest! {
     ) {
         let _ = parse(&serde_json::to_vec(&with(pointer, value)).unwrap());
     }
+}
+
+#[test]
+fn debug_leaves_out_ids_names_and_messages() {
+    let mut document = full();
+    document["id"] = json!("SECRET-licence");
+    document["message"] = json!("SECRET-message");
+    document["links"][0]["href"] = json!("https://example.org/licenses/SECRET-licence");
+    document["links"][0]["title"] = json!("SECRET-title");
+    document["events"][0]["id"] = json!("SECRET-device-id");
+    document["events"][0]["name"] = json!("SECRET-device-name");
+    let document = accepted(&document);
+    for shown in [
+        format!("{document:?}"),
+        format!("{document:#?}"),
+        format!("{:?}", document.links()),
+        format!("{:?}", document.events()),
+    ] {
+        assert!(!shown.contains("SECRET"), "{shown}");
+    }
+    assert!(format!("{document:?}").starts_with("StatusDocument { status: "));
 }

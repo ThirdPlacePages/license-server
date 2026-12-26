@@ -4,7 +4,9 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::unreachable
 )]
 
 mod common;
@@ -18,7 +20,6 @@ use lcp_protocol::problem::{
 use lcp_protocol::violation::{ProtocolError, ViolationKind, Violations};
 use proptest::prelude::*;
 
-/// Each LSD failure type with what we write for it, from the tables of LSD §3.3 to §3.5.
 const LSD: [(LsdProblem, &str); 7] = [
     (
         LsdProblem::Registration,
@@ -50,7 +51,6 @@ const LSD: [(LsdProblem, &str); 7] = [
     ),
 ];
 
-/// Path, requirement and kind of a violation.
 type Found = (String, &'static str, ViolationKind);
 
 fn at(path: &str, requirement: &'static str, kind: ViolationKind) -> Found {
@@ -113,14 +113,14 @@ fn statuses_follow_lsd() {
     let server = ProblemDetails::lsd(LsdProblem::Server).with_status(503);
     assert_eq!(server.unwrap().status(), Some(503));
 
-    let registration = ProblemDetails::lsd(LsdProblem::Registration);
-    assert_eq!(registration.with_status(422), None);
-    let server = ProblemDetails::lsd(LsdProblem::Server);
-    assert_eq!(server.with_status(404), None);
-    let not_found = ProblemDetails::about_blank(404).unwrap();
-    assert_eq!(not_found.with_status(500), None);
-    let other = read(r#"{"type":"https://example.org/p","title":"t"}"#);
-    assert_eq!(other.with_status(400), None);
+    for (problem, status) in [
+        (ProblemDetails::lsd(LsdProblem::Registration), 422),
+        (ProblemDetails::lsd(LsdProblem::Server), 404),
+        (ProblemDetails::about_blank(404).unwrap(), 500),
+        (read(r#"{"type":"https://example.org/p","title":"t"}"#), 400),
+    ] {
+        assert_eq!(problem.clone().with_status(status), Err(problem));
+    }
 
     for (problem, _) in LSD {
         let allowed: Vec<u16> = (0..=999)
@@ -166,6 +166,46 @@ fn with_status_keeps_other_members() {
         written(&changed),
         format!(r#"{{"type":"{renew}","title":"t","detail":"new","x":1,"status":403}}"#)
     );
+}
+
+#[test]
+fn a_replaced_member_loses_its_warning() {
+    let renew = "http://readium.org/license-status-document/error/renew";
+    let parsed = read(&format!(
+        r#"{{"type":"{renew}","status":"x","detail":1,"instance":2}}"#
+    ));
+    let paths = |problem: &ProblemDetails| -> Vec<String> {
+        problem
+            .warnings()
+            .iter()
+            .map(|warning| warning.path.to_string())
+            .collect()
+    };
+    assert_eq!(
+        paths(&parsed),
+        ["/title", "/status", "/detail", "/instance"]
+    );
+
+    let refused = parsed.with_status(500).unwrap_err();
+    assert_eq!(
+        paths(&refused),
+        ["/title", "/status", "/detail", "/instance"]
+    );
+    let changed = refused.with_status(403).unwrap();
+    assert_eq!(paths(&changed), ["/title", "/detail", "/instance"]);
+    let changed = changed.with_detail("new".to_owned()).unwrap();
+    assert_eq!(paths(&changed), ["/title", "/instance"]);
+}
+
+#[test]
+fn debug_shows_no_text_of_the_body() {
+    let details = read(concat!(
+        r#"{"type":"about:blank","title":"SECRET-title","detail":"SECRET-device","#,
+        r#""instance":"/licenses/SECRET-licence/register","device":"SECRET-device-id"}"#,
+    ));
+    for shown in [format!("{details:?}"), format!("{details:#?}")] {
+        assert!(!shown.contains("SECRET"), "{shown}");
+    }
 }
 
 #[test]
@@ -398,7 +438,6 @@ fn refuses_hostile_input() {
 
 #[test]
 fn reads_any_type_and_instance_without_panicking() {
-    // The first three hold a `%` before a multi-byte character, which `iri-string` can panic on.
     for uri in ["%€", "https://ex.org/%€{id}", "{%€}", "", "relative", "a b"] {
         let details = read(&format!(
             r#"{{"type":"{uri}","title":"t","instance":"{uri}"}}"#

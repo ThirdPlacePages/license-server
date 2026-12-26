@@ -3,14 +3,15 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::unreachable
 )]
 
 use lcp_protocol::canonical::{CanonicalForm, canonical_bytes};
 use lcp_protocol::json::{JsonError, Limits, Value, parse};
 use proptest::prelude::*;
 
-/// None of them is escaped differently by the two canonical forms.
 const NAME_CHARACTERS: [char; 8] = ['a', 'b', 'Z', '"', '\\', '\u{E9}', '\u{E000}', '\u{1F600}'];
 
 fn any_character() -> BoxedStrategy<char> {
@@ -61,11 +62,10 @@ fn quoted(string: &str) -> String {
     serde_json::to_string(string).unwrap()
 }
 
-/// Documents read from JSON text whose members are in no particular order.
 fn documents(
     character: BoxedStrategy<char>,
     number: BoxedStrategy<String>,
-) -> impl Strategy<Value = Value> {
+) -> impl Strategy<Value = (String, Value)> {
     let scalar = prop_oneof![
         Just("null".to_owned()),
         any::<bool>().prop_map(|boolean| boolean.to_string()),
@@ -94,7 +94,7 @@ fn documents(
         })
         .prop_filter_map("duplicate member name", |text| {
             match parse(text.as_bytes(), Limits::DEFAULT) {
-                Ok(value) => Some(value),
+                Ok(value) => Some((text, value)),
                 Err(JsonError::DuplicateMember { .. }) => None,
                 Err(error) => panic!("{error}: {text}"),
             }
@@ -116,7 +116,6 @@ fn members_are_sorted(value: &Value) -> bool {
     }
 }
 
-/// Equal but for the order of members.
 fn same_content(left: &Value, right: &Value) -> bool {
     match (left, right) {
         (Value::Object(left), Value::Object(right)) => {
@@ -140,7 +139,7 @@ fn same_content(left: &Value, right: &Value) -> bool {
 
 proptest! {
     #[test]
-    fn canonical_is_idempotent(value in documents(any_character(), integers())) {
+    fn canonical_is_idempotent((_text, value) in documents(any_character(), integers())) {
         for form in CanonicalForm::ALL {
             let once = canonical_bytes(&value, form).unwrap();
             let read_back = parse(&once, Limits::DEFAULT).unwrap();
@@ -149,7 +148,7 @@ proptest! {
     }
 
     #[test]
-    fn canonical_members_are_sorted(value in documents(any_character(), integers())) {
+    fn canonical_members_are_sorted((_text, value) in documents(any_character(), integers())) {
         for form in CanonicalForm::ALL {
             let bytes = canonical_bytes(&value, form).unwrap();
             let read_back = parse(&bytes, Limits::DEFAULT).unwrap();
@@ -159,13 +158,13 @@ proptest! {
     }
 
     #[test]
-    fn writer_round_trips(value in documents(any_character(), numbers())) {
+    fn writer_round_trips((_text, value) in documents(any_character(), numbers())) {
         prop_assert_eq!(parse(&value.to_json_bytes(), Limits::DEFAULT), Ok(value));
     }
 
     #[test]
     fn forms_agree_without_forbidden_characters(
-        value in documents(character_both_forms_write_alike(), integers()),
+        (_text, value) in documents(character_both_forms_write_alike(), integers()),
     ) {
         prop_assert_eq!(
             canonical_bytes(&value, CanonicalForm::Specification),

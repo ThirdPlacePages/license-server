@@ -5,8 +5,9 @@
 
 use std::fmt;
 
+use crate::canonical::CanonicalError;
 use crate::link::LinkRelation;
-use crate::violation::ProtocolError;
+use crate::violation::{ProtocolError, Violations};
 
 /// A field of a document being built.
 ///
@@ -62,6 +63,24 @@ pub enum BuildError {
         /// The `href` of the link.
         field: Field,
     },
+    /// A link the specification requires to be templated is not.
+    #[error("{field} is not templated where a template is required")]
+    NotTemplated {
+        /// The `href` of the link.
+        field: Field,
+    },
+    /// A value is one the document's specification does not define.
+    #[error("{field} is not allowed in this document")]
+    MemberNotAllowed {
+        /// The value.
+        field: Field,
+    },
+    /// A document with several `license` links has one without `profile` (LSD §3.2).
+    #[error("{field} is missing where several license links need one each")]
+    MissingProfile {
+        /// The missing `profile`.
+        field: Field,
+    },
     /// A link the document must hold is absent.
     #[error("no link with the relation {rel}")]
     MissingLink {
@@ -80,4 +99,39 @@ pub enum BuildError {
     /// What the builder wrote was refused by the crate's own reader: a defect of the builder.
     #[error("the built document does not read back: {0}")]
     NotReadable(ProtocolError),
+    /// The crate's own reader warns about what the builder wrote: a defect of the builder.
+    #[error("the built document reads back with warnings: {0}")]
+    ReadsBackWithWarnings(Violations),
+    /// A written link has no canonical form: a defect of the builder.
+    #[error("a written link has no canonical form: {0}")]
+    NoCanonicalForm(CanonicalError),
+}
+
+pub(crate) fn refuse_warnings(warnings: &Violations) -> Result<(), BuildError> {
+    if warnings.is_empty() {
+        return Ok(());
+    }
+    Err(BuildError::ReadsBackWithWarnings(warnings.clone()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::json::JsonPointer;
+    use crate::violation::{Violation, ViolationKind};
+
+    #[test]
+    fn refuses_a_document_that_reads_back_with_warnings() {
+        let mut warnings = Violations::default();
+        assert_eq!(refuse_warnings(&warnings), Ok(()));
+        warnings.push(Violation {
+            path: JsonPointer::root().member("links"),
+            kind: ViolationKind::NotUri,
+            requirement: "LCP-schema-11",
+        });
+        assert_eq!(
+            refuse_warnings(&warnings),
+            Err(BuildError::ReadsBackWithWarnings(warnings.clone()))
+        );
+    }
 }

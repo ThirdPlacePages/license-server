@@ -1,0 +1,21 @@
+{
+  "id": "b0f4a1d2-5c1e-4a7e-9d3b-2f6c8e1a4b70",
+  "status": "active",
+  "message": "The license is active.",
+  "updated": {
+    "license": "2026-01-10T09:00:00Z",
+    "status": "2026-01-12T17:30:00Z"
+  },
+  "links": [
+    {
+      "rel": "license",
+      "href": "https://lsd.example.org/licenses/b0f4a1d2-5c1e-4a7e-9d3b-2f6c8e1a4b70",
+      "type": "application/vnd.readium.lcp.license.v1.0+json"
+    },
+    {
+      "rel": "help",
+      "href": "https://lsd.example.org/help",
+      "hash": "not base64!"
+    }
+  ]
+}

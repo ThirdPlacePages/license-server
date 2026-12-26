@@ -6,13 +6,14 @@ const DISPLAYED_CHARACTERS: usize = 64;
 ///
 /// Member names come from the input, so [`Display`](fmt::Display) writes every character outside
 /// U+0020 to U+007E as `\u{XXXX}` and cuts a name after 64 characters, appending `...`. The text
-/// is for people: it is not always a pointer that can be resolved.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// is for people: it is not always a pointer that can be resolved. [`Debug`](fmt::Debug) writes
+/// that same text.
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct JsonPointer {
     segments: Vec<Segment>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 enum Segment {
     Member(String),
     Index(usize),
@@ -59,6 +60,14 @@ impl fmt::Display for JsonPointer {
     }
 }
 
+impl fmt::Debug for JsonPointer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("JsonPointer")
+            .field(&format_args!("\"{self}\""))
+            .finish()
+    }
+}
+
 fn write_name(f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
     let mut characters = name.chars();
     for character in characters.by_ref().take(DISPLAYED_CHARACTERS) {
@@ -75,8 +84,6 @@ fn write_name(f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
     Ok(())
 }
 
-/// A pointer borrowed from the stack of whoever walks a document, so that no [`JsonPointer`] is
-/// built unless an error needs one.
 #[derive(Clone, Copy)]
 pub(crate) enum Path<'a> {
     Root,

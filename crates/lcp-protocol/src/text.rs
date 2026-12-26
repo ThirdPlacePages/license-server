@@ -1,12 +1,8 @@
-//! Checks of the text formats the Readium JSON schemas name.
-
 use iri_string::template::UriTemplateStr;
 use iri_string::types::UriStr;
 
 use crate::build_error::{BuildError, Field};
 
-/// Refuses a string we would sign that holds U+0000 to U+001F, U+2028 or U+2029 (decision record
-/// 0010).
 pub(crate) fn check_text(value: &str, field: Field) -> Result<(), BuildError> {
     let forbidden = |c| matches!(c, '\0'..='\u{1F}' | '\u{2028}' | '\u{2029}');
     if value.contains(forbidden) {
@@ -15,12 +11,10 @@ pub(crate) fn check_text(value: &str, field: Field) -> Result<(), BuildError> {
     Ok(())
 }
 
-/// Whether `s` is an RFC 3986 URI, scheme included: the `uri` format of JSON Schema.
 pub(crate) fn is_uri(s: &str) -> bool {
     UriStr::new(s).is_ok()
 }
 
-/// Whether `s` is an RFC 6570 URI Template.
 pub(crate) fn is_uri_template(s: &str) -> bool {
     // iri-string 0.7.16 panics on a `%` followed by a multi-byte character, so every `%` is
     // checked first; a template holds none outside a percent-encoded octet.

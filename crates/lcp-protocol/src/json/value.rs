@@ -110,13 +110,8 @@ pub struct Number(pub(crate) NumberKind);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NumberKind {
     Unsigned(u64),
-    /// Below zero.
     Negative(i64),
-    /// Delivered by serde_json as a float: a fraction, an exponent, `-0`, or an integer beyond
-    /// the u64 and i64 ranges. Stored as `f64::to_bits` so the tree stays `Eq`.
-    NotInteger {
-        bits: u64,
-    },
+    NotInteger { bits: u64 },
 }
 
 impl Number {

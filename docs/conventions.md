@@ -6,8 +6,8 @@ What every crate of the workspace follows. `AGENTS.md` holds the rules for all w
 
 - Each crate has its own typed error enums, built with `thiserror`. An enum that may grow is `#[non_exhaustive]`.
 - A message names what failed (a member, a field, a rule) and never contains input values, keys, plaintext or ciphertext.
-- Production paths do not panic. The workspace denies Clippy's `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, `todo` and `unimplemented`.
-- Tests may unwrap, expect, panic and index: there a panic is how a test fails.
+- Production paths do not panic. The workspace denies Clippy's `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, `string_slice`, `unreachable`, `todo` and `unimplemented`.
+- Tests may unwrap, expect, panic, index, slice strings and use `unreachable!`: there a panic is how a test fails.
 
 ## Secrets
 
@@ -32,7 +32,7 @@ What every crate of the workspace follows. `AGENTS.md` holds the rules for all w
 | What | Configured in |
 |---|---|
 | Rust and Clippy lints | `Cargo.toml`, `[workspace.lints]`; each crate takes them with `[lints] workspace = true` |
-| Allowances for tests | `clippy.toml` |
+| Allowances for tests | `clippy.toml`, and [`allow` attributes](testing.md#layout) for the lints it has no option for |
 | Formatting | `rustfmt.toml` |
 | Toolchain version | `rust-toolchain.toml` |
 

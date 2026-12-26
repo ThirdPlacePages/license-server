@@ -35,7 +35,7 @@ With only one of the two groups, one of our forms produces the same bytes. No pr
 
 ### Errors and warnings on reading
 
-- An error refuses the document: structure, a wrong JSON type (but see `length` and `hash` below), a missing required member, key material that is not Base64, a bad date, a value outside an enumeration, a missing required link, a `print` or `copy` that is not an integer.
+- An error refuses the document: structure, a wrong JSON type (but see `length` and `hash` below), a missing required member, key material that is not Base64, a bad date, a value outside an enumeration, a missing required link, an empty `rel` array, a `print` or `copy` that is not an integer and so has no canonical form (record [0010](0010-canonical-form-and-signing.md)).
 - A warning keeps the document and is recorded on it:
   - a value that is not a URI or URI Template where one is expected;
   - a `length` that is not a non-negative integer, whatever its JSON type;
@@ -44,7 +44,7 @@ With only one of the two groups, one of our forms produces the same bytes. No pr
   - extra members in `user_key` and `signature`;
   - identical links;
   - a templated `license` link (LSD-2.5-9; the observed server writes one, OBS-19);
-  - `hint` or `publication` links that are all templated (LCP-schema-8, LCP-schema-9).
+  - `hint` or `publication` links that are all templates with no URI as their `href` (LCP-schema-8, LCP-schema-9).
 - Unknown members are kept silently (LCP-7.2-1).
 
 ### Dates
@@ -69,7 +69,8 @@ Every License Document and Status Document that our builders produce validates a
 
 - A licence with a non-integer number cannot be verified (record [0010](0010-canonical-form-and-signing.md)).
 - A licence signed in the second reading of rule 5 with both groups of characters fails verification.
-- We accept some foreign documents that the schemas refuse, and say so in warnings.
+- We accept some foreign documents that the schemas refuse, and say so in warnings; only identical links that hold a number that is not an integer pass without one.
+- We refuse some documents that the schemas accept: an empty `rel` array, a `print` or `copy` written as `1.0`, `1E2`, `-0` or beyond the `u64` range, and a date with a leap second.
 - A document over the limits, or with a leap second in a date, is refused even if another reader accepts it.
 
 ## Sources

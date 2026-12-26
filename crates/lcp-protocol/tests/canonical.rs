@@ -4,7 +4,9 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::unreachable
 )]
 
 use std::time::{Duration, Instant};
@@ -33,8 +35,6 @@ fn assert_in_both_forms(input: &str, expected: &str) {
     }
 }
 
-/// `"` `\` `/` U+0000 U+0001 U+0008 U+0009 U+000A U+000C U+000D U+001F U+007F U+2028 U+2029
-/// U+00E9 U+1F600 `<>&`.
 const EVERY_KIND_OF_CHARACTER: &str =
     r#""\"\\\/\u0000\u0001\b\t\n\f\r\u001f\u007f\u2028\u2029\u00e9\ud83d\ude00<>&""#;
 

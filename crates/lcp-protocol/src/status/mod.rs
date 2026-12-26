@@ -5,9 +5,11 @@
 //! record 0017 (`docs/decisions/0017-reading-and-canonicalising-documents.md`).
 //! [`NewStatusDocument`] builds one.
 
+use std::fmt;
+
 use time::OffsetDateTime;
 
-use crate::json::Object;
+use crate::json::{Object, Value};
 use crate::link::Link;
 use crate::violation::Violations;
 
@@ -21,7 +23,9 @@ pub use parse::parse_status;
 pub const STATUS_MEDIA_TYPE: &str = "application/vnd.readium.license.status.v1.0+json";
 
 /// A Status Document that breaks no rule that refuses it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// [`Debug`](fmt::Debug) leaves out the licence id, the message and the tree.
+#[derive(Clone, PartialEq, Eq)]
 pub struct StatusDocument {
     json: Object,
     id: String,
@@ -78,6 +82,24 @@ impl StatusDocument {
     /// The whole tree as read, unknown members included.
     pub fn as_json(&self) -> &Object {
         &self.json
+    }
+
+    /// The tree, compact, members in their order ([`Value::to_json_bytes`]).
+    pub fn to_json_bytes(&self) -> Vec<u8> {
+        Value::Object(self.json.clone()).to_json_bytes()
+    }
+}
+
+impl fmt::Debug for StatusDocument {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StatusDocument")
+            .field("status", &self.status)
+            .field("updated", &self.updated)
+            .field("links", &self.links)
+            .field("potential_rights_end", &self.potential_rights_end)
+            .field("events", &self.events)
+            .field("warnings", &self.warnings)
+            .finish_non_exhaustive()
     }
 }
 
@@ -190,8 +212,9 @@ impl EventType {
 
 /// An element of the `events` member (LSD §2.7).
 ///
-/// Every member is optional, as the Readium status schema requires none.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Every member is optional, as the Readium status schema requires none. [`Debug`](fmt::Debug)
+/// leaves out the device's `id` and `name`.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Event {
     event_type: Option<EventType>,
     name: Option<String>,
@@ -218,5 +241,14 @@ impl Event {
     /// When the event occurred.
     pub fn timestamp(&self) -> Option<OffsetDateTime> {
         self.timestamp
+    }
+}
+
+impl fmt::Debug for Event {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Event")
+            .field("event_type", &self.event_type)
+            .field("timestamp", &self.timestamp)
+            .finish_non_exhaustive()
     }
 }

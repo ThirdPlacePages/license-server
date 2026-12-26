@@ -3,7 +3,9 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::indexing_slicing
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::unreachable
 )]
 
 use std::collections::HashSet;
@@ -434,4 +436,21 @@ fn errors_never_echo_values() {
         variants.insert(discriminant(&error));
     }
     assert_eq!(variants.len(), 7);
+}
+
+#[test]
+fn debug_of_a_pointer_is_escaped_and_truncated() {
+    let name = format!("\u{202E}{}", "a".repeat(1_000));
+    let input = format!(r#"{{"{name}":1,"{name}":2}}"#);
+    let error = refusal(input.as_bytes());
+    let JsonError::DuplicateMember { path } = &error else {
+        panic!("{error}");
+    };
+    let shown = format!("\\u{{202E}}{}...", "a".repeat(63));
+    assert_eq!(format!("{path:?}"), format!("JsonPointer(\"/{shown}\")"));
+    for debug in [format!("{error:?}"), format!("{error:#?}")] {
+        assert!(!debug.contains('\u{202E}'), "{debug}");
+        assert!(debug.contains(&shown), "{debug}");
+        assert!(debug.len() < 200, "{debug}");
+    }
 }

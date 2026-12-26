@@ -11,6 +11,8 @@
 //! [`NewLicense`] builds one of our own: an [`UnsignedLicense`], whose canonical form is signed
 //! elsewhere, then the [`LicenseDocument`] that holds the signature.
 
+use std::fmt;
+
 use time::OffsetDateTime;
 
 use crate::canonical::{self, CanonicalError, CanonicalForm};
@@ -31,8 +33,9 @@ pub const LICENSE_MEDIA_TYPE: &str = "application/vnd.readium.lcp.license.v1.0+j
 
 /// A License Document that breaks no rule that refuses it.
 ///
-/// Its signature has not been verified.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Its signature has not been verified. [`Debug`](fmt::Debug) leaves out the licence id, the user,
+/// the keys, the signature and the tree.
+#[derive(Clone, PartialEq, Eq)]
 pub struct LicenseDocument {
     json: Object,
     id: String,
@@ -117,6 +120,20 @@ impl LicenseDocument {
     /// The tree, compact, members in their order ([`Value::to_json_bytes`]).
     pub fn to_json_bytes(&self) -> Vec<u8> {
         Value::Object(self.json.clone()).to_json_bytes()
+    }
+}
+
+impl fmt::Debug for LicenseDocument {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LicenseDocument")
+            .field("issued", &self.issued)
+            .field("updated", &self.updated)
+            .field("provider", &self.provider)
+            .field("profile", &self.encryption.profile)
+            .field("links", &self.links)
+            .field("rights", &self.rights)
+            .field("warnings", &self.warnings)
+            .finish_non_exhaustive()
     }
 }
 
@@ -223,7 +240,8 @@ impl Rights {
 /// The `user` member (LCP §3.7).
 ///
 /// Each field is the string as stored: the ciphertext in Base64 when the field is encrypted.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// [`Debug`](fmt::Debug) shows none of them.
+#[derive(Clone, PartialEq, Eq)]
 pub struct User {
     id: Option<String>,
     email: Option<String>,
@@ -255,6 +273,12 @@ impl User {
     /// Whether `encrypted` lists `field`.
     pub fn is_encrypted(&self, field: &str) -> bool {
         self.encrypted.iter().any(|encrypted| encrypted == field)
+    }
+}
+
+impl fmt::Debug for User {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("User").finish_non_exhaustive()
     }
 }
 

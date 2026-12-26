@@ -2,6 +2,7 @@ use super::{ContentKey, Encryption, LicenseDocument, Rights, Signature, User, Us
 use crate::extract::{Checker, Presence};
 use crate::json::{self, JsonPointer, JsonType, Limits, Object, Value};
 use crate::link::{Link, LinkRules, read_links};
+use crate::text::is_uri;
 use crate::violation::{ProtocolError, Violation, ViolationKind, Violations};
 
 const LICENSE_LINK_RULES: LinkRules = LinkRules {
@@ -15,25 +16,22 @@ const LICENSE_LINK_RULES: LinkRules = LinkRules {
     duplicate: "LCP-schema-4",
 };
 
-/// A relation every License Document links to.
 struct RequiredLink {
     rel: &'static str,
-    /// The requirement that a link has the relation.
     missing: &'static str,
-    /// The requirement of the schema that one such link has a URI as its `href`.
-    templated: &'static str,
+    no_uri: &'static str,
 }
 
 const REQUIRED_LINKS: [RequiredLink; 2] = [
     RequiredLink {
         rel: "hint",
         missing: "LCP-3.5-11",
-        templated: "LCP-schema-8",
+        no_uri: "LCP-schema-8",
     },
     RequiredLink {
         rel: "publication",
         missing: "LCP-3.5-12",
-        templated: "LCP-schema-9",
+        no_uri: "LCP-schema-9",
     },
 ];
 
@@ -58,7 +56,6 @@ pub fn parse_license(input: &[u8], limits: Limits) -> Result<LicenseDocument, Pr
     }
 }
 
-/// Reads the members of a License Document from its tree.
 pub(crate) fn read_license(json: Object) -> Result<LicenseDocument, ProtocolError> {
     let mut checker = Checker::new();
     let root = JsonPointer::root();
@@ -86,7 +83,6 @@ pub(crate) fn read_license(json: Object) -> Result<LicenseDocument, ProtocolErro
         .and_then(|encryption| {
             read_encryption(&mut checker, encryption, &root.member("encryption"))
         });
-    // A missing `links` breaks the specification, another type the schema.
     let requirement = if json.get("links").is_some() {
         "LCP-schema-3"
     } else {
@@ -105,15 +101,12 @@ pub(crate) fn read_license(json: Object) -> Result<LicenseDocument, ProtocolErro
         .object(&json, &root, "signature", Presence::Required, "LCP-3.8-1")
         .and_then(|signature| read_signature(&mut checker, signature, &root.member("signature")));
 
+    let warnings = checker.finish()?;
     let (Some(id), Some(issued), Some(provider), Some(encryption), Some(links), Some(signature)) =
         (id, issued, provider, encryption, links, signature)
     else {
-        // Each of these is `None` only once an error is recorded, so `finish` fails.
-        return checker
-            .finish()
-            .and(Err(ProtocolError::Invalid(Violations::default())));
+        return Err(ProtocolError::Invalid(Violations::default()));
     };
-    let warnings = checker.finish()?;
 
     Ok(LicenseDocument {
         id: id.to_owned(),
@@ -187,8 +180,10 @@ fn read_license_links(checker: &mut Checker, values: &[Value], at: &JsonPointer)
             checker.error(at.clone(), kind, required.missing);
         }
         let mut with_rel = links.iter().filter(|link| link.has_rel(rel)).peekable();
-        if with_rel.peek().is_some() && with_rel.all(Link::templated) {
-            checker.warn(at.clone(), ViolationKind::TemplatedLink, required.templated);
+        if with_rel.peek().is_some()
+            && with_rel.all(|link| link.templated() && !is_uri(link.href()))
+        {
+            checker.warn(at.clone(), ViolationKind::TemplatedLink, required.no_uri);
         }
     }
     links

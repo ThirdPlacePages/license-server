@@ -5,6 +5,7 @@
 //! no logs. Its modules are its API.
 
 #![deny(clippy::print_stdout, clippy::print_stderr)]
+#![cfg_attr(test, allow(clippy::string_slice, clippy::unreachable))]
 
 pub mod build_error;
 pub mod canonical;

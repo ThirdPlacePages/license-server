@@ -14,8 +14,9 @@ use crate::violation::ViolationKind;
 /// A Link Object read from a document.
 ///
 /// `rel` is read as a string or an array of strings, and `hash` as Base64 or hex (decision record
-/// 0011). Members the specifications do not define stay in the document's value tree only.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// 0011). Members the specifications do not define stay in the document's value tree only. An
+/// `href` can name a licence, so [`Debug`](fmt::Debug) leaves it and the title out.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Link {
     href: String,
     rel: Vec<String>,
@@ -74,6 +75,19 @@ impl Link {
     }
 }
 
+impl fmt::Debug for Link {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Link")
+            .field("rel", &self.rel)
+            .field("media_type", &self.media_type)
+            .field("templated", &self.templated)
+            .field("profile", &self.profile)
+            .field("length", &self.length)
+            .field("hash", &self.hash)
+            .finish_non_exhaustive()
+    }
+}
+
 /// The relation of a link a builder writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -121,8 +135,11 @@ impl fmt::Display for LinkRelation {
     }
 }
 
-/// A Link Object for a builder to write: one relation, and only the members of LCP §3.5.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A Link Object for a builder to write: one relation, and only the members of LCP §3.5. LSD §2.5
+/// has no `length` and no `hash`, so the Status Document builder refuses them.
+///
+/// An `href` can name a licence, so [`Debug`](fmt::Debug) leaves it and the title out.
+#[derive(Clone, PartialEq, Eq)]
 pub struct NewLink {
     /// The relation of the link to the document.
     pub rel: LinkRelation,
@@ -136,9 +153,9 @@ pub struct NewLink {
     pub profile: Option<String>,
     /// Whether `href` is a URI Template.
     pub templated: bool,
-    /// The length of the resource in bytes.
+    /// The length of the resource in bytes; License Documents only.
     pub length: Option<u64>,
-    /// The SHA-256 of the resource.
+    /// The SHA-256 of the resource; License Documents only.
     pub hash: Option<[u8; 32]>,
 }
 
@@ -158,7 +175,19 @@ impl NewLink {
     }
 }
 
-/// The Link Object of the link at `index` of a document's `links`.
+impl fmt::Debug for NewLink {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NewLink")
+            .field("rel", &self.rel)
+            .field("media_type", &self.media_type)
+            .field("templated", &self.templated)
+            .field("profile", &self.profile)
+            .field("length", &self.length)
+            .field("hash", &self.hash)
+            .finish_non_exhaustive()
+    }
+}
+
 pub(crate) fn write_link(
     link: &NewLink,
     index: usize,
@@ -178,6 +207,10 @@ pub(crate) fn write_link(
         if let Some(text) = text {
             check_text(text, field(name))?;
         }
+    }
+    if link.media_type.as_deref() == Some("") {
+        let field = field("links[].type");
+        return Err(BuildError::Empty { field });
     }
     let href = field("links[].href");
     if link.templated && !allow_templated {
@@ -217,7 +250,6 @@ pub(crate) fn write_link(
     ])))
 }
 
-/// An object of the members that are present, in the order given. Their names must be distinct.
 pub(crate) fn object<const N: usize>(members: [Option<(&str, Value)>; N]) -> Object {
     Object {
         members: members
@@ -228,26 +260,22 @@ pub(crate) fn object<const N: usize>(members: [Option<(&str, Value)>; N]) -> Obj
     }
 }
 
-/// A JSON integer.
 pub(crate) fn integer(value: u64) -> Value {
     Value::Number(Number(NumberKind::Unsigned(value)))
 }
 
-/// Refuses written links of which two have the same canonical form (LCP-schema-4).
 pub(crate) fn check_distinct(links: &[Value]) -> Result<(), BuildError> {
     let mut seen = HashSet::new();
     for (index, link) in links.iter().enumerate() {
-        // A written link holds only integers, so each has a canonical form.
-        if let Ok(bytes) = canonical_bytes(link, CanonicalForm::Specification)
-            && !seen.insert(bytes)
-        {
+        let bytes = canonical_bytes(link, CanonicalForm::Specification)
+            .map_err(BuildError::NoCanonicalForm)?;
+        if !seen.insert(bytes) {
             return Err(BuildError::DuplicateLink { index });
         }
     }
     Ok(())
 }
 
-/// The requirement IDs a document names for each link rule.
 pub(crate) struct LinkRules {
     pub(crate) element: &'static str,
     pub(crate) href: &'static str,
@@ -259,7 +287,6 @@ pub(crate) struct LinkRules {
     pub(crate) duplicate: &'static str,
 }
 
-/// Reads the elements of the `links` array at `at`, leaving out those with an error.
 pub(crate) fn read_links(
     checker: &mut Checker,
     links: &[Value],
@@ -407,7 +434,6 @@ mod tests {
         (links, checker.finish())
     }
 
-    /// Path, requirement and kind of each violation, sorted by the first two.
     fn found(violations: &Violations) -> Vec<Found> {
         let mut found: Vec<Found> = violations
             .iter()
@@ -427,13 +453,11 @@ mod tests {
         (path.to_owned(), requirement, kind)
     }
 
-    /// The links and warnings of an array that has no error.
     fn accepted(links: &str) -> (Vec<Link>, Vec<Found>) {
         let (links, result) = read(links);
         (links, found(&result.unwrap()))
     }
 
-    /// The errors of an array whose links are all left out.
     fn refused(links: &str) -> Vec<Found> {
         let (links, result) = read(links);
         assert_eq!(links, []);
@@ -746,6 +770,15 @@ mod tests {
                 "{href}"
             );
         }
+    }
+
+    #[test]
+    fn refuses_to_compare_a_link_without_a_canonical_form() {
+        let links = parse(br#"[{"x":1.5}]"#, Limits::DEFAULT).unwrap();
+        assert!(matches!(
+            check_distinct(links.as_array().unwrap()),
+            Err(BuildError::NoCanonicalForm(_))
+        ));
     }
 
     #[test]

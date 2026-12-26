@@ -32,7 +32,7 @@ Strict, bounded parsing of bytes into our own value tree ([record 0017](../decis
 
 **Errors.** `TooLarge`, `TooDeep`, `InvalidUtf8` (with the byte offset), `Truncated`, `Syntax` and `TrailingData` (with line and column) and `DuplicateMember` (with a `JsonPointer`). No message holds a value from the input or `serde_json`'s own text.
 
-**The tree.** `Object` keeps its members in document order. `Number` holds integers within the `u64` and `i64` ranges exactly. Anything else (a fraction, an exponent, `-0`, a larger integer) is only marked as not an integer: its literal is not kept. `Array` and `Object` have no public way to add to them, so no caller can build a tree deeper than the parser allows, and code that recurses over a tree is safe.
+**The tree.** `Object` keeps its members in document order. `Number` holds integers within the `u64` and `i64` ranges exactly. Anything else (a fraction, an exponent, `-0`, a larger integer) is only marked as not an integer: its literal is not kept. `Array` and `Object` have no public way to add to them, so no caller can build a tree deeper than the parser allows, and code that recurses over a tree is safe. A parsed value can take up to about 32 times its input in memory.
 
 **Pointers.** A `JsonPointer` displays as RFC 6901 (`/links/0/length`, `~0` for `~`, `~1` for `/`). Member names come from the input, so characters outside U+0020 to U+007E display as `\u{XXXX}` and a name is cut after 64 characters, followed by `...`.
 
@@ -94,7 +94,7 @@ No message holds a value from the input.
 | `NegativeRight` | warning | A negative `print` or `copy`, read as unconstrained. |
 | `ExtraMember` | warning | A member that is not allowed there, ignored. |
 | `DuplicateLink` | warning | A link identical to an earlier one. |
-| `TemplatedLink` | warning | A templated link where the specification expects none. |
+| `TemplatedLink` | warning | A `license` link is templated, or every `hint` or every `publication` link is a template with no URI as its `href`. |
 
 A [Problem Details](#problem) body is refused only for its root: there `MissingMember` and `WrongType` are warnings about its members.
 
@@ -104,7 +104,7 @@ A [Problem Details](#problem) body is refused only for its root: there `MissingM
 
 `Link` is the Link Object of LCP §3.5 and LSD §2.5, read from a `links` array. It gives `href`, `rel` (always at least one relation; `has_rel` looks for one), `title`, `media_type` (the `type` member), `templated` (false when absent), `profile`, `length` and `hash` (the 32 bytes of the SHA-256). `rel` is read as a string or an array of strings and `hash` as Base64 or hex ([record 0011](../decisions/0011-license-wire-format.md)). Unknown members, relations and extension URIs are accepted; unknown members stay in the value tree only.
 
-Where a rule has two IDs, the first is the License Document's and the second the Status Document's.
+Where a rule has two IDs, the first is the License Document's and the second the Status Document's. The `length` and `hash` warnings cite an LCP ID in both documents, as LSD §2.5 defines neither member.
 
 | Member | Rule | Severity | Requirement |
 |---|---|---|---|
@@ -130,19 +130,20 @@ The builders write only what decision records [0010](../decisions/0010-canonical
 | Rule | What happens otherwise |
 |---|---|
 | No string holds U+0000 to U+001F, U+2028 or U+2029. U+007F and every other character are allowed. | `ForbiddenCharacter` |
-| A value the specification requires is not empty. | `Empty` |
+| A value the specification requires is not empty, and neither is a link's `type`. | `Empty` |
 | A URI is an RFC 3986 URI with a scheme. A templated `href` is an RFC 6570 URI Template. | `NotUri`, `NotUriTemplate` |
-| No link is templated where no template is allowed: none in a License Document, not the `license` link in a Status Document. | `Templated` |
+| No link is templated where no template is allowed: none in a License Document, not the `license` link in a Status Document. The `register` and `return` links of a Status Document are templated. | `Templated`, `NotTemplated` |
 | The required links are there, and no two links are identical. | `MissingLink`, `DuplicateLink` |
+| Several `license` links of a Status Document each have a `profile` (LSD §3.2). | `MissingProfile` |
 | Numbers are non-negative integers. | By type: `u64` |
 | Dates are `YYYY-MM-DDTHH:MM:SSZ`, UTC, to the second. | By type: `Timestamp` |
-| Member names are ASCII, and no member is beyond those of the specifications. | By type: there is no way to add one |
+| Member names are ASCII, and no member is beyond those of the document's own specification. | By type: there is no way to add one, except a link's `length` and `hash`, which a Status Document refuses with `MemberNotAllowed` |
 
 `Timestamp` (module `timestamp`) is made with `from_datetime`, which converts any offset to UTC and drops the fraction. A year outside 0000 to 9999 in UTC is `DateOutOfRange`.
 
-A `BuildError` about one value names it in a `Field`: the dotted path of the member, and the position for one in an array, displayed as `links[2].href`. `MissingLink` gives the `LinkRelation`, `DuplicateLink` the position of the later link. `NotReadable` means the crate's own reader refused what a builder wrote, which is a defect of the builder. No message holds a value given to a builder.
+A `BuildError` about one value names it in a `Field`: the dotted path of the member, and the position for one in an array, displayed as `links[2].href`. `MissingLink` gives the `LinkRelation`, `DuplicateLink` the position of the later link. `NotReadable`, `ReadsBackWithWarnings` and `NoCanonicalForm` are defects of a builder: the crate's own reader refused what it wrote or warned about it, or a written link had no canonical form. No message holds a value given to a builder.
 
-A link to write is a `NewLink`: one `LinkRelation`, an `href`, and optionally `media_type` (written as `type`), `title`, `profile`, `templated` (written only when true), `length` and `hash` (32 bytes, written in Base64).
+A link to write is a `NewLink`: one `LinkRelation`, an `href`, and optionally `media_type` (written as `type`), `title`, `profile`, `templated` (written only when true), and, in a License Document only, `length` and `hash` (32 bytes, written in Base64).
 
 ### status
 
@@ -176,7 +177,21 @@ A `license` link that is refused for another member is not also reported missing
 
 **Warnings.** Those of [`link`](#link), and the templated `license` link: the observed server marks its `license` link `templated: true` although its `href` holds no template ([OBS-19](../implementation/observed-lcp-server.md)).
 
-**Against the schema.** Three breaches that the Readium status schema refuses are warnings here: an `href` that is not a URI or URI Template, identical links, and a `length` that is not an integer.
+**Against the schema.** Where the reader and the Readium status schema disagree:
+
+| The schema | The reader | What |
+|---|---|---|
+| refuses | warns | an `href` that is not a URI or URI Template |
+| refuses | warns | a `profile` that is not a URI |
+| refuses | warns | a `hash` that is not Base64 |
+| refuses | warns | a `length` that is a string or has a fractional part |
+| refuses | warns | identical links |
+| refuses | warns | `license` links none of which has a URI as its `href`, because it is a template |
+| refuses | says nothing | links that differ only in how a number is written, such as `1` and `1.0`: a link holding a number that is not an integer has no canonical form and is not compared |
+| accepts | refuses | an empty `rel` array |
+| accepts | refuses | a date with a leap second |
+| accepts | warns | a `length` that is negative, is written as `1.0`, `1E2` or `-0`, or is beyond the `u64` range |
+| accepts | warns | a templated `license` link whose `href` is a URI |
 
 **Building.** `NewStatusDocument { .. }.build()` checks every value, writes the document and reads it back with the reader above, so it returns a `StatusDocument` without warnings, under the rules of [Building documents](#building-documents). Every document it builds is valid against the Readium status schema. `to_json_bytes` writes a `StatusDocument`, built or read, as [compact JSON](#canonical).
 
@@ -191,7 +206,9 @@ The members are written in this order:
 What the builder adds to the common rules:
 
 - `id` is not empty; `message` and the `name` and `id` of an event are checked like every string.
-- At least one link has the relation `license` (LSD-2.5-8), and no `license` link is templated (LSD-2.5-9).
+- At least one link has the relation `license` (LSD-2.5-8), and no `license` link is templated (LSD-2.5-9). With several, each has a `profile` (LSD §3.2).
+- `register` and `return` links are templated (LSD §3.3, §3.4).
+- No link has `length` or `hash`, which LSD §2.5 does not list.
 
 The links of LSD §2.5 and §3, as the specification describes them:
 
@@ -203,7 +220,7 @@ The links of LSD §2.5 and §3, as the specification describes them:
 | `renew`, programmatic (§3.5) | no | yes, `{?end,id,name}` | the Status Document's |
 | `renew`, interactive (§3.5) | no | no | `text/html` |
 
-The builder enforces the `license` row, except for its `type`. For the others it checks only that a templated `href` is a URI Template and any other a URI: which of them a document offers, how, and with which `type` is the caller's, as it follows the state of the licence ([record 0014](../decisions/0014-status-lifecycle.md)).
+The builder enforces that there is a `license` link and the Templated column of `license`, `register` and `return`; a `renew` link may be either. Which links a document offers, how it offers `renew`, and with which `type` each is written is the caller's, as it follows the state of the licence ([record 0014](../decisions/0014-status-lifecycle.md)).
 
 ### license
 
@@ -243,10 +260,10 @@ The input is parsed as [`json`](#json) does. A root that is not an object is ref
 | `links` | required | error | LCP-3.5-1 |
 | `links` | an array of Link Objects, checked as [`link`](#link) says | as there | LCP-schema-3, LCP-3.5-1 to LCP-3.5-9, LCP-schema-4 |
 | `links` | a link with the relation `hint`, and one with `publication` | error | LCP-3.5-11, LCP-3.5-12 |
-| `links` | not every `hint` link templated; likewise `publication` | warning | LCP-schema-8, LCP-schema-9 |
+| `links` | not every `hint` link is a template with no URI as its `href`; likewise `publication` | warning | LCP-schema-8, LCP-schema-9 |
 | `rights` | optional object | error | LCP-3.6-1 |
 | `rights.print`, `rights.copy` | optional numbers | error | LCP-3.6-2, LCP-3.6-3 |
-| `rights.print`, `rights.copy` | integers within the `u64` and `i64` ranges, without fraction or exponent | error | LCP-schema-7 |
+| `rights.print`, `rights.copy` | integers within the `u64` and `i64` ranges, without fraction, exponent or `-0`, else they have no canonical form | error | LCP-5.3-6 |
 | `rights.print`, `rights.copy` | not negative, else read as unconstrained | warning | LCP-3.6-8 |
 | `rights.start`, `rights.end` | optional RFC 3339 dates | error | LCP-3.6-4, LCP-3.6-5; format LCP-schema-2 |
 | `user` | optional object | error | LCP-3.7-1 |
@@ -266,7 +283,9 @@ A `hint` or `publication` link that is refused for another member is not also re
 
 **The canonical form.** `canonical_bytes(form)` is the [canonical form](#canonical) of the tree without its top-level `signature` member (LCP-5.3-2), so it covers unknown members at every level, and a `signature` member deeper in the tree stays. It fails for a licence that holds a number that is not an integer, in an extension for instance.
 
-**Against the schema.** Some breaches that the Readium license schema refuses are warnings here: a `provider`, `profile` or `algorithm` that is not a URI, an extra member in `user_key` or `signature`, a negative `print` or `copy`, `hint` or `publication` links that are all templated with a template `href`, and in links an `href` or `profile` that is not a URI, a `hash` that is not Base64, a `length` that is not an integer and two identical links.
+**Against the schema.** Some breaches that the Readium license schema refuses are warnings here: a `provider`, `profile` or `algorithm` that is not a URI, an extra member in `user_key` or `signature`, a negative `print` or `copy`, `hint` or `publication` links none of which has a URI as its `href`, and in links an `href` or `profile` that is not a URI, a `hash` that is not Base64, a `length` that is a string or has a fractional part, and two identical links. Identical links that hold a number that is not an integer are not compared, so they are not reported.
+
+The reader also refuses what that schema accepts: a `print` or `copy` written with a fraction or an exponent (`1.0`, `1E2`), as `-0` or beyond the `u64` range, which has no canonical form ([record 0010](../decisions/0010-canonical-form-and-signing.md)); an empty `rel` array; and a date with a leap second. It warns about a `length` the schema accepts: a negative one, one written as `1.0`, `1E2` or `-0`, or one beyond the `u64` range.
 
 **Building.** `NewLicense::build` gives an `UnsignedLicense`, under the rules of [Building documents](#building-documents). The crate neither encrypts nor signs: the encrypted Content Key, the key check, encrypted user fields, the certificate and the signature are given as bytes.
 
@@ -306,10 +325,10 @@ An unknown licence on an interaction is a 404 with that interaction's type ([rec
 
 - `ProblemDetails::lsd(problem)` has the type, the title and the default status.
 - `ProblemDetails::about_blank(status)` has the type `about:blank` and, as RFC 9457 §4.2.1 asks, the reason phrase of the status as title. It knows 400, 401, 403, 404, 405, 409, 413, 414, 422, 429 and 503, and returns `None` for any other.
-- `with_status(status)` replaces the status of an LSD problem; it returns `None` when the type does not allow that status, and for any other type.
+- `with_status(status)` replaces the status of an LSD problem; when the type does not allow that status, and for any other type, the error is the unchanged problem.
 - `with_detail(detail)` sets `detail`, and refuses U+0000 to U+001F, U+2028 and U+2029 with `BuildError::ForbiddenCharacter`.
 
-The members are written in the order `type`, `title`, `status`, `detail`. `with_status` and `with_detail` replace their member where it is, or append it, and keep every other one. The titles are in English ([record 0014](../decisions/0014-status-lifecycle.md)). Problem Details are not signed, so they have no canonical form.
+The members are written in the order `type`, `title`, `status`, `detail`. `with_status` and `with_detail` replace their member where it is, or append it, drop any warning about it, and keep every other member. The titles are in English ([record 0014](../decisions/0014-status-lifecycle.md)). Problem Details are not signed, so they have no canonical form.
 
 **Reading.** `parse_problem_details(input, limits)` returns a `ProblemDetails` or a `ProtocolError`. It parses as [`json`](#json) does, and refuses only input that is not JSON within the limits, or whose root is not an object (LSD-3.1-1). A member of the wrong type is ignored, with a warning ([record 0017](../decisions/0017-reading-and-canonicalising-documents.md#problem-details)):
 
@@ -322,6 +341,22 @@ The members are written in the order `type`, `title`, `status`, `detail`. `with_
 | `instance` | no accessor, kept in the tree | `WrongType` when not a string | LSD-3.1-1 |
 
 `type` and `instance` are not checked to be URI references. `ProblemDetails` gives `problem_type`, `title`, `status`, `detail`, `warnings` and, through `as_json`, the whole tree, extension members included. The observed server sends no `status`, and titles of its own ([OBS-27](../implementation/observed-lcp-server.md)).
+
+## Debug output
+
+A licence id is never logged in clear ([record 0015](../decisions/0015-api-access-and-privacy.md)), so `Debug` leaves out what could hold one, or personal data:
+
+| Types | Left out |
+|---|---|
+| `LicenseDocument`, `NewLicense`, `UnsignedLicense` | the licence id, the user, the keys, the signature, the tree |
+| `User`, `NewUser`, `UserValue` | the values of the user fields |
+| `StatusDocument`, `NewStatusDocument` | the licence id, the message, the tree |
+| `Event`, `NewEvent` | the device's `id` and `name` |
+| `Link`, `NewLink` | `href` and `title` |
+| `ProblemDetails` | `title`, `detail` and the tree |
+| `Value`, `Object`, `Array` | everything but the type or the size |
+
+`to_json_bytes` and the accessors give the values: a caller keeps them out of its logs.
 
 ## Dependencies
 
