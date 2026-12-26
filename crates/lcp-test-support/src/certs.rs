@@ -144,15 +144,19 @@ pub struct ExtendedChainOptions {
     /// Whether the provider carries the extended key usage TLS Web Server
     /// Authentication, as EDRLab's test provider certificate does.
     pub server_auth: bool,
+    /// Whether the intermediate's key usage leaves out CRL signing.
+    pub intermediate_without_crl_sign: bool,
 }
 
 impl Default for ExtendedChainOptions {
-    /// The default validity, no intermediate, no extended key usage.
+    /// The default validity, no intermediate, no extended key usage, and an
+    /// intermediate, when asked for, that may sign CRLs.
     fn default() -> Self {
         Self {
             validity: ChainOptions::default(),
             intermediate: false,
             server_auth: false,
+            intermediate_without_crl_sign: false,
         }
     }
 }
@@ -196,8 +200,12 @@ pub fn extended_chain(options: &ExtendedChainOptions) -> ExtendedChain {
         let key = rsa_key();
         let mut intermediate_params = params(INTERMEDIATE_NAME);
         intermediate_params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
-        intermediate_params.key_usages =
-            vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+        intermediate_params.key_usages = vec![KeyUsagePurpose::KeyCertSign];
+        if !options.intermediate_without_crl_sign {
+            intermediate_params
+                .key_usages
+                .push(KeyUsagePurpose::CrlSign);
+        }
         intermediate_params.not_before = now - Duration::days(1);
         intermediate_params.not_after = now + Duration::days(5 * 365);
         let certificate = intermediate_params
@@ -253,16 +261,22 @@ impl Default for CrlOptions {
 }
 
 /// The DER of a version 2 CRL signed by `issuer`, number 1, listing the serials
-/// of `revoked` with the reason key compromise.
+/// of `revoked` with the reason key compromise. It is signed even when the
+/// issuer's key usage leaves out CRL signing.
 pub fn crl(
     issuer: &TestCertificate,
     revoked: &[&TestCertificate],
     options: &CrlOptions,
 ) -> Vec<u8> {
-    let key = KeyPair::try_from(issuer.private_key_pkcs8_der.as_slice())
-        .expect("the issuer's key is read");
-    let issuer = Issuer::from_ca_cert_der(&issuer.certificate_der.as_slice().into(), key)
+    let key = || {
+        KeyPair::try_from(issuer.private_key_pkcs8_der.as_slice())
+            .expect("the issuer's key is read")
+    };
+    let mut signer = Issuer::from_ca_cert_der(&issuer.certificate_der.as_slice().into(), key())
         .expect("the issuer's certificate is read");
+    if !signer.key_usages().contains(&KeyUsagePurpose::CrlSign) {
+        signer = Issuer::new(params(&common_name(&issuer.certificate_der)), key());
+    }
     let revoked_certs = revoked
         .iter()
         .map(|certificate| RevokedCertParams {
@@ -280,16 +294,34 @@ pub fn crl(
         revoked_certs,
         key_identifier_method: KeyIdMethod::Sha256,
     }
-    .signed_by(&issuer)
+    .signed_by(&signer)
     .expect("the CRL is signed")
     .der()
     .to_vec()
 }
 
+fn parsed(certificate_der: &[u8]) -> x509_cert::Certificate {
+    x509_cert::Certificate::from_der(certificate_der).expect("a generated certificate is read")
+}
+
 fn serial_number(certificate_der: &[u8]) -> SerialNumber {
-    let certificate =
-        x509_cert::Certificate::from_der(certificate_der).expect("a generated certificate is read");
-    SerialNumber::from_slice(certificate.tbs_certificate().serial_number().as_bytes())
+    SerialNumber::from_slice(
+        parsed(certificate_der)
+            .tbs_certificate()
+            .serial_number()
+            .as_bytes(),
+    )
+}
+
+fn common_name(certificate_der: &[u8]) -> String {
+    parsed(certificate_der)
+        .tbs_certificate()
+        .subject()
+        .common_name()
+        .expect("the common name is a string")
+        .expect("a generated certificate has a common name")
+        .value()
+        .into_owned()
 }
 
 fn rsa_key() -> KeyPair {

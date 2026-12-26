@@ -61,8 +61,10 @@ const SIGNATURE_ALGORITHMS: &[&dyn SignatureVerificationAlgorithm] = &[
 /// The validity period of a certificate, `notBefore` to `notAfter`, both
 /// inclusive (RFC 5280 §4.1.2.5).
 ///
-/// A `Validity` is only built by [`certificate_validity`], which guarantees
-/// `not_before <= not_after`.
+/// [`certificate_validity`] never returns an inverted period. The fields are
+/// public, so a value built elsewhere may have `not_before` after `not_after`:
+/// [`Self::contains`] is then false for every time and [`Self::clamp`] returns
+/// `not_after` for every time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Validity {
     /// The certificate's `notBefore`.
@@ -307,7 +309,7 @@ impl CertificateCheck {
     /// intermediate is not a failure (RFC 5280 §6.1.3 (a)(3); record 0019). A
     /// revoked entry wins over an expired list: [`RevocationStatus::Revoked`]
     /// and [`RevocationStatus::IssuerRevoked`] are reported whatever the
-    /// lists' dates. With no CRL given, the result is
+    /// lists' dates. With no CRL given, the result for a path that verifies is
     /// [`RevocationStatus::NotCovered`].
     ///
     /// # Errors
@@ -323,6 +325,7 @@ impl CertificateCheck {
         let crl_refs: Vec<&CertRevocationList<'static>> =
             self.crls.iter().map(|crl| &crl.list).collect();
         let Ok(builder) = RevocationOptionsBuilder::new(&crl_refs) else {
+            self.verify_path(end_entity_der, path_time)?;
             return Ok(RevocationStatus::NotCovered);
         };
         let builder = builder.with_expiration_policy(ExpirationPolicy::Ignore);

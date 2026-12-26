@@ -173,6 +173,15 @@ fn validity() {
     assert_eq!(validity.clamp(at(JUN_2030)), at(JUN_2030));
     assert_eq!(validity.clamp(at(JAN_2031 + 86_400)), at(JAN_2031));
 
+    let backwards = Validity {
+        not_before: at(JAN_2031),
+        not_after: at(JAN_2030),
+    };
+    for time in [JAN_2030 - 1, JAN_2030, JUN_2030, JAN_2031, JAN_2031 + 1] {
+        assert!(!backwards.contains(at(time)));
+        assert_eq!(backwards.clamp(at(time)), at(JAN_2030));
+    }
+
     assert_eq!(
         certificate_validity(b"not a certificate"),
         Err(PkiError::CertificateUnreadable)
@@ -269,6 +278,52 @@ fn revocation() {
             .check_revocation(provider, time, time),
         Err(PathError::BadSignature)
     );
+    assert_eq!(
+        check(&[&other.root.certificate_der], &[], &[]).check_revocation(provider, time, time),
+        Err(PathError::BadSignature)
+    );
+}
+
+#[test]
+fn revocation_at_two_times() {
+    let time = whole_second(now());
+    let signed = time - Duration::days(20);
+    let chain = certs::chain_with(&ChainOptions {
+        provider_not_before: signed - Duration::days(10),
+        provider_not_after: signed + Duration::days(10),
+    });
+    let root = &chain.root;
+    let provider = &chain.provider.certificate_der;
+    let against = |list: &[u8]| check(&[&root.certificate_der], &[], &[list]);
+
+    let fresh = against(&empty_crl(root));
+    assert_eq!(
+        fresh.check_revocation(provider, signed, time),
+        Ok(RevocationStatus::NotRevoked)
+    );
+    assert_eq!(
+        fresh.check_revocation(provider, time, time),
+        Err(PathError::Expired)
+    );
+
+    let since_signing = CrlOptions {
+        this_update: signed - Duration::days(1),
+        next_update: signed + Duration::days(1),
+    };
+    let stale = against(&certs::crl(root, &[], &since_signing));
+    assert_eq!(
+        stale.check_revocation(provider, signed, signed),
+        Ok(RevocationStatus::NotRevoked)
+    );
+    assert_eq!(
+        stale.check_revocation(provider, signed, time),
+        Ok(RevocationStatus::ListExpired)
+    );
+    let stale_revoked = against(&certs::crl(root, &[&chain.provider], &since_signing));
+    assert_eq!(
+        stale_revoked.check_revocation(provider, signed, time),
+        Ok(RevocationStatus::Revoked)
+    );
 }
 
 #[test]
@@ -310,6 +365,41 @@ fn revocation_through_an_intermediate() {
         check(roots, intermediates, &[&root_revokes_intermediate])
             .check_revocation(provider, time, time),
         Ok(RevocationStatus::NotCovered)
+    );
+
+    let forged_root_list = empty_crl(&certs::chain().root);
+    assert_eq!(
+        check(
+            roots,
+            intermediates,
+            &[&forged_root_list, &intermediate_empty]
+        )
+        .check_revocation(provider, time, time),
+        Ok(RevocationStatus::ListUnusable)
+    );
+}
+
+#[test]
+fn revocation_list_of_an_issuer_that_may_not_sign_lists() {
+    let chain = certs::extended_chain(&ExtendedChainOptions {
+        intermediate: true,
+        intermediate_without_crl_sign: true,
+        ..ExtendedChainOptions::default()
+    });
+    let intermediate = chain.intermediate.as_ref().unwrap();
+    let provider = &chain.provider.certificate_der;
+    let time = now();
+    let list = empty_crl(intermediate);
+    let check = check(
+        &[&chain.root.certificate_der],
+        &[&intermediate.certificate_der],
+        &[&list],
+    );
+
+    assert_eq!(check.verify_path(provider, time), Ok(()));
+    assert_eq!(
+        check.check_revocation(provider, time, time),
+        Ok(RevocationStatus::ListUnusable)
     );
 }
 
@@ -390,6 +480,19 @@ fn x509_pem(label: &str, der: &[u8]) -> String {
     )
 }
 
+fn hostile_pem(label: &str, bytes: &[u8], cut: usize) -> [Vec<u8>; 4] {
+    let begin = format!("-----BEGIN {label}-----\n").into_bytes();
+    let end = format!("\n-----END {label}-----\n").into_bytes();
+    let encoded = x509_pem(label, bytes).into_bytes();
+    let truncated = encoded[..cut % encoded.len()].to_vec();
+    [
+        [&begin[..], bytes, &end[..]].concat(),
+        [&begin[..], bytes].concat(),
+        truncated,
+        encoded,
+    ]
+}
+
 fn overwrite(bytes: &[u8], overwrites: &[(usize, u8)]) -> Vec<u8> {
     let mut bytes = bytes.to_vec();
     for &(position, value) in overwrites {
@@ -406,6 +509,7 @@ proptest! {
     fn parsers_never_panic(
         bytes in proptest::collection::vec(any::<u8>(), 0..2048),
         overwrites in proptest::collection::vec((any::<usize>(), any::<u8>()), 1..16),
+        cut in any::<usize>(),
     ) {
         static CRL: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
         let chain = certs::shared_chain();
@@ -419,6 +523,14 @@ proptest! {
         let _ = CertificateCheck::new(&[root], &[], &[&bytes]);
         let _ = check.verify_path(&bytes, now());
         let _ = check.check_revocation(&bytes, now(), now());
+
+        for label in ["CERTIFICATE", "X509 CRL"] {
+            for pem in hostile_pem(label, &bytes, cut) {
+                let _ = CertificateCheck::new(&[&pem], &[], &[]);
+                let _ = CertificateCheck::new(&[root], &[&pem], &[]);
+                let _ = CertificateCheck::new(&[root], &[], &[&pem]);
+            }
+        }
 
         let provider = overwrite(&chain.provider.certificate_der, &overwrites);
         let _ = certificate_validity(&provider);
