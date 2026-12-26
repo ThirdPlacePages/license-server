@@ -24,6 +24,8 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
+- 04: no one approved D7/D8 as product owner; plan wording fixed to say delegated.
+- 04, for 07: lcp-protocol caps JSON depth at 100 (record 0017), so a max_xml_depth above 100 does not reach manifest.json; confirm in 07.
 - 02: zip refuses a prefixed archive only when the offsets do not count the prefix; section 05's "first entry starts at 0" check must catch RawZip.prefix.
 
 ## Checks

@@ -24,7 +24,7 @@ Read the structure of an EPUB from a `SafeArchive` (container, every package doc
 
 Owns:
 - `crates/lcp-publication/src/epub/mod.rs`: modify, add `#[allow(dead_code, reason = "used by protect, decrypt and inspect; the last section of the task removes this")]` on each of `mod classify; mod media; mod structure;` (unconditional, plan decision E5)
-- `docs/decisions/0013-publication-protection.md`: modify, amend the EPUB decision and its Consequences to keep fonts obfuscated with Adobe's algorithm like IDPF ones, with a dated line "Amended 2026-12-26 by the product owner" and a pointer to record 0018, decision 3
+- `docs/decisions/0013-publication-protection.md`: modify, amend the EPUB decision and its Consequences to keep fonts obfuscated with Adobe's algorithm like IDPF ones, with a dated line "Amended 2026-12-26 by a delegated decision of the unsupervised run" and a pointer to record 0018, decision 3
 - `crates/lcp-publication/src/epub/structure/mod.rs`, `structure/tests.rs`, `src/epub/classify/mod.rs`, `classify/tests.rs`, `src/epub/media.rs`: create
 - `docs/crates/lcp-publication.md`: modify, fill `### Reading the structure`
 
