@@ -53,4 +53,28 @@ A licence is stored as a record and rendered into a freshly signed License Docum
 
 ## Lifecycle and maintenance
 
-Filled when built.
+The Status Document and the interactions follow [record 0014](../decisions/0014-status-lifecycle.md) and [record 0021](../decisions/0021-lifecycle-details.md); purge and erasure follow [record 0023](../decisions/0023-purge-and-erasure.md).
+
+- `status_document(id)` (`GET /lsd/{id}`, LSD §2) gives a `StatusView`: the Status Document as compact JSON, served with `STATUS_MEDIA_TYPE`, and its status with `expired` derived. `register(id, query)`, `renew(id, query)` and `return_license(id, query)` (LSD §3.3 to §3.5) take the query string as received, after `?` and undecoded, and answer with the Status Document after the transition.
+- A reader's request is judged in this order, and a refusal at any step writes nothing: the licence id (one that is not a lower-case UUID is answered as an unknown one, without a lookup); the query string (`lcp_license::interaction::parse_query`: `id` and `name` required on register, at most 255 characters, no control character, U+2028 or U+2029, no name given twice, strict percent-decoding, `end` on renew only); the store's transition, last. A registration counts devices against the `max_devices` setting.
+
+| Request | Status | Type |
+|---|---|---|
+| the Status Document of an unknown licence or a malformed id | 404 | `about:blank` |
+| an interaction on an unknown licence or a malformed id | 404 | the interaction's type: `registration`, `renew` or `return` |
+| an interaction with a query over 8 KiB | 414 | `about:blank` |
+| an interaction whose query breaks a rule | 400 | the interaction's type |
+| register on a licence not `ready` or `active`, or a new device over the cap | 400 | `registration` |
+| renew of a purchase, of a licence not `ready` or `active`, or of a loan at its maximum | 400 | `renew` |
+| renew with an `end` not after the current end, or under an hour after it and before the maximum | 403 | `renew/date` |
+| return of a purchase or of a revoked licence | 400 | `return` |
+| return of a returned or cancelled licence | 403 | `return/already` |
+| return of an expired licence | 403 | `return/expired` |
+| the database unavailable or a lock not obtained in time | 503 | `server` |
+| any other failure | 500 | `server` |
+
+- A renewal's `end` beyond the maximum is capped at it, without error; a return of a loan no device has registered cancels it (LSD-3.4-10).
+- The operator's calls: `license_status(id)` gives an `AdminStatus`, the Status Document as the reader gets it plus the stored devices; `admin_renew(id, end, beyond_maximum)`, `admin_return(id)`, `revoke(id)` and `cancel(id)` give the `LicenseView` after the transition. Revoke gives `revoked` from `active`, `cancelled` from `ready`, and leaves a revoked licence as it is; cancel works only from `ready`. With `beyond_maximum` a renewal may pass the loan's maximum, which then rises to the new end. Refusals map to `AdminError`: a status that forbids a revoke or cancel is `Conflict { StatusForbids }`, an LSD refusal other than `renew/date` is `Conflict { Status(type) }`, `renew/date` is `Invalid { field: "end" }`, and an unknown or malformed id `NotFound { License }`.
+- `erase_user(user_id)` deletes the devices and events of every licence whose `user.id` is `user_id`, ended or running, clears `user.id`, `user.email` and `user.name`, and moves `updated`, so a client fetching the licence gets one with no user; the licences still open with the user's passphrase. It returns the store's `ErasureReport` (licences, devices, events, `wal_pending`), which holds no id. When a licence was cleared the cache of renderings is emptied, so no rendering naming the user stays in memory. An empty or over-long id, or one with a control character, is `Invalid { field: "user_id" }`.
+- `purge()` deletes the devices and events of every licence that ended at least `device_retention` ago (30 days by default) and returns the store's `PurgeReport`.
+- `rotate_keys()` seals again, under the current key-encryption key, every Content Key and licence material sealed under a retired one, in rounds of at most 500 of each, until none remains; a round that seals nothing while values remain is `Internal { what: "rotation made no progress" }`. The `RotationReport` gives the counts and `key_usage()`, the values each key ID seals. A retired key ID may be removed from the settings once it no longer appears in that usage, as nothing refers to it ([record 0012](../decisions/0012-cryptography-and-keys-at-rest.md)); a value sealed under a key ID the settings do not hold fails the rotation with `Internal`.
