@@ -5,3 +5,5 @@
 //! no logs. Its modules are its API.
 
 #![deny(clippy::print_stdout, clippy::print_stderr)]
+
+pub mod json;
