@@ -13,7 +13,11 @@ It runs on `sqlx` 0.9 and needs a Tokio runtime. It emits no logs: `sqlx`'s stat
 | `schema` | `migrate` |
 | `keys` | `SealingKeys` |
 | `error` | `StoreError`, `DatabaseFailure` |
-| `publication`, `license`, `transition`, `privacy`, `admin` | filled by the sections below |
+| `publication` | `PublicationKind`, `NewPublication`, `PublicationRecord`; `Store::{add_publication, publication, publication_by_reference, publication_content_key, withdraw_publication}` |
+| `license` | `Issued`; `Store::{issue_license, license, license_by_reference, record_certificate}` |
+| `transition` | `LicenseState`; `Store::{license_state, register, renew, return_license, revoke, cancel}` |
+| `privacy` | `PurgeReport`, `ErasureReport`; `Store::{purge_device_data, erase_user}` |
+| `admin` | filled when built |
 
 ## Engines and options
 
@@ -55,10 +59,10 @@ Every method that changes data is one transaction (record 0014, Concurrency).
 
 | | PostgreSQL | SQLite |
 |---|---|---|
-| Write | `BEGIN ISOLATION LEVEL READ COMMITTED`, the licence row locked with `SELECT … FOR UPDATE` | `BEGIN IMMEDIATE`, which takes the write lock, waiting up to the busy timeout |
+| Write | `BEGIN ISOLATION LEVEL READ COMMITTED`, the licence or publication row locked with `SELECT … FOR UPDATE` | `BEGIN IMMEDIATE`, which takes the write lock, waiting up to the busy timeout |
 | Read of more than one statement | `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY`: one snapshot | a deferred `BEGIN`: its first read fixes one WAL snapshot |
 
-Several licence rows are locked in ascending id order. Every write that changes a licence's state ends with `UPDATE … WHERE id = $1 AND version = $2` and checks that one row changed, else `StoreError::ConcurrentUpdate`. SQL is constant text; every value is bound.
+Several licence rows (purge, erasure) are locked in ascending id order; a transition locks one licence row, and Issue and Withdraw one publication row before any licence row, so no two transactions wait on each other in a cycle (record 0023, Lock order). Every write that changes a licence's state ends with `UPDATE … WHERE id = $1 AND version = $2` and checks that one row changed, else `StoreError::ConcurrentUpdate`. SQL is constant text; every value is bound.
 
 ## Errors
 
@@ -95,7 +99,11 @@ The concurrency tests show on both engines that concurrent transitions on one li
 
 ## Purge and erasure
 
-Filled when built.
+`privacy` holds `PurgeReport`, `ErasureReport` and two methods of `Store`, each one write transaction that selects the licence rows it changes in ascending id order (`SELECT … ORDER BY id FOR UPDATE` on PostgreSQL) and, on SQLite, ends with `PRAGMA wal_checkpoint(TRUNCATE)` after its commit, so that with `secure_delete` the deleted values leave the file and its WAL ([record 0015](../decisions/0015-api-access-and-privacy.md), Device data; [record 0023](../decisions/0023-purge-and-erasure.md)). PostgreSQL keeps dead rows until vacuum, which the operator schedules.
+
+`purge_device_data(retention, now)` deletes every `devices` and `events` row of each licence that ended at least `retention` before `now`: one stored `returned`, `revoked` or `cancelled` whose `ended_at` (else `status_updated`) is not after `now − retention`, or one stored `ready` or `active` whose `rights_end` is not after it, which is `lcp_license::lifecycle::ended_at` in SQL. A negative `retention` or one with a fraction of a second is `ValueOutOfRange { field: "retention" }`; the service's default is 30 days. Licences, their material and user fields stay. On each licence that lost a row, `status_updated` moves strictly forward (the later of `now` and one second after the stored value) and `version` rises, under `WHERE id = $1 AND version = $2`. An expired licence's Status Document still shows its `rights_end` as `updated.status`; a purged licence's lists no `events`. `PurgeReport` counts the licences that lost a row and the devices and events deleted.
+
+`erase_user(user_id, now)` checks `user_id` as an admin string, then, for each licence whose `user_id` it is, deletes its devices and events. A licence that has ended at `now` (derived status neither `ready` nor `active`) also loses `user.id`, `user.email` and `user.name`; its material is sealed again without the encrypted user fields and `updated` moves strictly forward, so the licence served afterwards carries no user and a later `updated.license`. A licence that has not ended keeps its user. Every licence it changes has `status_updated` moved strictly forward and `version` raised. `ErasureReport` counts the user's licences, those cleared, and the devices and events deleted. Neither report holds an id.
 
 ## Lists, keys and readiness
 
