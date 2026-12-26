@@ -33,14 +33,14 @@ Verdict: approve with minor suggestions. All live.
 
 Verdict: approve with minor suggestions. All live.
 
-1. Should fix. `lcp-api/src/reader.rs:172`: `ServeFile`'s error is `Infallible`, so its own 500, 416 and 412 answers have empty bodies, not problem documents (record 0026). Use `try_call` and map the statuses; keep `Content-Range` on 416.
-2. Should fix. `serve.rs:331`: graceful shutdown waits without a bound, so the service may never be closed. Bound it.
-3. Should fix (test). Nothing tests the request timeout or the panic answer.
-4. Nit. `middleware.rs:37`: any method token is logged as sent. Log unknown ones as `other`.
-5. Nit. `middleware.rs:122`: `len()` on every request, and unbounded growth between prunes.
-6. Nit. `middleware.rs:115`: `trusted_proxies` takes exact addresses only.
-7. Nit. `reader.rs:145`: the 302 carries no `Cache-Control`.
-8. PO decision. No CORS. Decided: none; record 0026 says it is deliberately absent (see progress.md).
+1. Should fix. `lcp-api/src/reader.rs:172`: `ServeFile`'s error is `Infallible`, so its own 500, 416 and 412 answers have empty bodies, not problem documents (record 0026). Use `try_call` and map the statuses; keep `Content-Range` on 416. Fixed in 6f59b81.
+2. Should fix. `serve.rs:331`: graceful shutdown waits without a bound, so the service may never be closed. Bound it. Fixed in 6f59b81.
+3. Should fix (test). Nothing tests the request timeout or the panic answer. Fixed in 6f59b81.
+4. Nit. `middleware.rs:37`: any method token is logged as sent. Log unknown ones as `other`. Fixed in 6f59b81.
+5. Nit. `middleware.rs:122`: `len()` on every request, and unbounded growth between prunes. Fixed in 6f59b81.
+6. Nit. `middleware.rs:115`: `trusted_proxies` takes exact addresses only. Rejected: exact addresses are documented; ranges are an addition for when a deployment needs them.
+7. Nit. `reader.rs:145`: the 302 carries no `Cache-Control`. Fixed in 6f59b81.
+8. PO decision. No CORS. Decided: none; record 0026 says it is deliberately absent (see progress.md). Fixed in 6f59b81.
 
 ## 01-service-config
 
@@ -56,26 +56,26 @@ Verdict: approve with minor suggestions. All live.
 
 Verdict: approve with minor suggestions. All live.
 
-1. Should fix. `lcp-api/src/admin/publications.rs:121`: a stalled upload holds a publication permit for ever, and the wait for a permit has no bound.
-2. Should fix (test). Nothing uploads more than the 64 KiB JSON body limit.
-3. Nit. `publications.rs:243`: a malformed id becomes 404 by matching the store's field name.
-4. Nit. `publications.rs:163`, `:234`: query parameters of the `{id}` routes are ignored, against record 0027.
-5. Nit. `publications.rs:95`: `Location` repeats the prefix constant.
-6. Nit. `publications.rs:57`: a repeated `reference` is found after the whole upload.
-7. Nit. `openapi.rs:43`: `json()` ends without a newline and two callers add one.
-8. Should fix. `tests/openapi.rs:10`: only the publication routes are checked for security and problem answers (also 09.2).
+1. Should fix. `lcp-api/src/admin/publications.rs:121`: a stalled upload holds a publication permit for ever, and the wait for a permit has no bound. Fixed in 6f59b81.
+2. Should fix (test). Nothing uploads more than the 64 KiB JSON body limit. Fixed in 6f59b81.
+3. Nit. `publications.rs:243`: a malformed id becomes 404 by matching the store's field name. Rejected: the tests pin the 404, so a rename of the field cannot pass unnoticed.
+4. Nit. `publications.rs:163`, `:234`: query parameters of the `{id}` routes are ignored, against record 0027. Fixed in 6f59b81.
+5. Nit. `publications.rs:95`: `Location` repeats the prefix constant. Fixed in 6f59b81.
+6. Nit. `publications.rs:57`: a repeated `reference` is found after the whole upload. Fixed in 6f59b81.
+7. Nit. `openapi.rs:43`: `json()` ends without a newline and two callers add one. Fixed in 6f59b81.
+8. Should fix. `tests/openapi.rs:10`: only the publication routes are checked for security and problem answers (also 09.2). Fixed in 6f59b81.
 
 ## 09-api-admin-licences
 
 Verdict: request changes.
 
-1. Should fix. `lcp-api/src/admin/licences.rs:802`: a renew body without a `Content-Type` is ignored, and `docs/crates/lcp-api.md:133` documents it.
-2. Should fix (test). As 08.8.
-3. PO decision. A repeated Issue ignores every member but the publication and `user.id`. Record 0015 already decides this: keep it, and say in record 0027, the docs and the OpenAPI description that the other members are ignored.
-4. Nit. `licences.rs:835`, `:856`, `:876`, `:897`: bodies of return, revoke, cancel and erase, and unknown query parameters of `{id}` routes, are accepted and dropped.
-5. Nit. `licences.rs:233`, `:357`: the statuses are not enumerated in OpenAPI.
-6. Nit. `licences.rs:74`: the request bytes holding the User Key are not zeroised.
-7. Nit. `docs/crates/lcp-api.md:125`: rows leave out 413 and 503.
+1. Should fix. `lcp-api/src/admin/licences.rs:802`: a renew body without a `Content-Type` is ignored, and `docs/crates/lcp-api.md:133` documents it. Fixed in 6f59b81.
+2. Should fix (test). As 08.8. Fixed in 6f59b81.
+3. PO decision. A repeated Issue ignores every member but the publication and `user.id`. Record 0015 already decides this: keep it, and say in record 0027, the docs and the OpenAPI description that the other members are ignored. Kept, as record 0015 decides; documented in 6f59b81.
+4. Nit. `licences.rs:835`, `:856`, `:876`, `:897`: bodies of return, revoke, cancel and erase, and unknown query parameters of `{id}` routes, are accepted and dropped. Fixed in 6f59b81.
+5. Nit. `licences.rs:233`, `:357`: the statuses are not enumerated in OpenAPI. Fixed in 6f59b81.
+6. Nit. `licences.rs:74`: the request bytes holding the User Key are not zeroised. Fixed in 6f59b81.
+7. Nit. `docs/crates/lcp-api.md:125`: rows leave out 413 and 503. Fixed in 6f59b81.
 8. Nit. `lcp-service/src/error.rs:211`: "not after the current end" is wrong for the one-hour minimum. Fixed in 3b77c44.
 
 ## 10-interop-server, 11-local-setup
@@ -90,7 +90,7 @@ Verdict: approve with minor suggestions. All live.
 6. Nit (10). `interop-server.sh:118`: the build container sees the repository's `.dev/`. Fixed in 92624b1.
 7. Should fix (11). `.agents/scripts/dev-setup.sh:46`: `--down` removes the PostgreSQL container of another checkout. Fixed in 92624b1.
 8. Nit (11). `dev-setup.sh:125`: a checkout path with special characters breaks the SQLite URL. Fixed in 92624b1.
-9. Nit (11). `docs/crates/lcp-api.md`: states the ignored renew body as designed; goes with the fix of 09.1.
+9. Nit (11). `docs/crates/lcp-api.md`: states the ignored renew body as designed; goes with the fix of 09.1. Fixed in 6f59b81.
 
 ## 03-cli-offline
 
