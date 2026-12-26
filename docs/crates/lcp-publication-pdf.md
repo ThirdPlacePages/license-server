@@ -2,7 +2,7 @@
 
 The `pdf` module of [`lcp-publication`](lcp-publication.md) protects a PDF into an LCP for PDF package, inspects a package and decrypts its PDF. It follows [LCP for PDF 1.0](https://github.com/readium/lcp-specs/blob/812dd91d6b90087e657a5c94d04e6f16abd8873b/notes/lcp-for-pdf.md), Revision 2, the [publication analysis](../specifications/publication-analysis.md#lcp-for-pdf) (rows PDF-1 to PDF-16) and records [0013](../decisions/0013-publication-protection.md) and [0018](../decisions/0018-publication-processing-details.md).
 
-No reading app is claimed to open these packages: that needs a licence and a test with the app.
+No reading app is claimed to open these packages: that needs a licence and a test with the app. [`inspect::inspect`](lcp-publication.md#detecting-the-format) tells such a package from an EPUB.
 
 | Function | Reads | Writes | Key |
 |---|---|---|---|
@@ -83,4 +83,4 @@ An `href` of `readingOrder`, and `inspect` also that of the cover, must be a loc
 
 `encrypted.profile` is not read, and `inspect` does not report or check `compression`. CBC does not authenticate, so what was written before an error is to be discarded, and a wrong key can pass the padding check by chance: the length check then catches it in most cases.
 
-Packages from EDRLab's `lcpencrypt` differ from ours: the cover comes first and is deflated, `readingOrder` has `originalLength` and no `size`, and there are members such as `author` and a link `title` ([observed server, OBS-12](../implementation/observed-lcp-server.md)). `inspect` and `decrypt` accept that shape; the test builds it by hand, not with the tool.
+Packages from EDRLab's `lcpencrypt` differ from ours: the cover comes first and is deflated, `readingOrder` has `originalLength` and no `size`, and there are members such as `author` and a link `title` ([observed server, OBS-12](../implementation/observed-lcp-server.md)). `inspect` and `decrypt` accept that shape; the committed test builds it by hand, and the [interoperability script](../implementation/interoperability.md) decrypts a package that `lcpencrypt` 2.1.0 itself made.

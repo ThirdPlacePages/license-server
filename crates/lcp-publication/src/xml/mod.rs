@@ -59,14 +59,6 @@ impl Element {
             .map(|a| a.value.as_str())
     }
 
-    /// The value of the attribute `name` in `namespace`.
-    pub fn attribute_ns(&self, namespace: &str, name: &str) -> Option<&str> {
-        self.attributes
-            .iter()
-            .find(|a| a.namespace.as_deref() == Some(namespace) && a.name == name)
-            .map(|a| a.value.as_str())
-    }
-
     /// The child elements named `name` in `namespace`.
     pub fn children<'a>(
         &'a self,

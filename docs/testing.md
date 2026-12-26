@@ -55,6 +55,20 @@ Tests take certificates and publications from [`lcp-test-support`](crates/lcp-te
 
 Tests that touch storage run on real database engines. None exists yet.
 
+## Interoperability
+
+`.agents/scripts/interop-lcpencrypt.sh` checks our publications and signatures against OpenSSL and EDRLab's `lcpencrypt` in containers; what it checks and its results are in [interoperability](implementation/interoperability.md). It is not part of `cargo test` or the workspace checks. Run it after a change to encryption, signing, or the reading or writing of publications.
+
+It needs:
+
+- Docker, with access to the network for the first build of the runtime image and, on each run, to build `lcpencrypt` (Go modules stay in the volume `tpp-interop-gomod`);
+- `cargo`;
+- a clone of [edrlab/lcp-server](https://github.com/edrlab/lcp-server) at tag `v2.1.0`, outside the repository ([record 0016](decisions/0016-clean-room-and-test-material.md)), at `$LCP_SERVER_SRC` or `../tpp_drm_refs/lcp-server` beside the main checkout. Without it or without Docker the script says "not run" and the checks are reported as such.
+
+Its containers and image are named `tpp-interop-*`; it publishes no port, and only one run at a time is possible.
+
+The tests it drives are `#[ignore]`d, since they need the directory `LCP_INTEROP_DIR` names, which the script makes and removes: `cargo test` skips them, and `cargo test -- --ignored` without that directory fails them. Nothing the script or `lcpencrypt` writes is committed, except the row `--record` appends.
+
 ## Known flaky tests
 
 None.

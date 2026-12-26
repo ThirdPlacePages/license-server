@@ -20,6 +20,14 @@ fn assert_error(result: Result<Element, PublicationError>, expected: &Publicatio
     }
 }
 
+fn attribute_in<'a>(element: &'a Element, namespace: &str, name: &str) -> Option<&'a str> {
+    element
+        .attributes
+        .iter()
+        .find(|a| a.namespace.as_deref() == Some(namespace) && a.name == name)
+        .map(|a| a.value.as_str())
+}
+
 fn h(kind: Hostile) -> PublicationError {
     PublicationError::Hostile { kind, entry: ENTRY }
 }
@@ -75,7 +83,7 @@ fn parses_container_and_namespaces() {
     assert_eq!(root.name, "package");
     assert_eq!(root.namespace.as_deref(), Some(OPF));
     assert_eq!(
-        root.attribute_ns("http://www.w3.org/XML/1998/namespace", "lang"),
+        attribute_in(&root, "http://www.w3.org/XML/1998/namespace", "lang"),
         Some("fr")
     );
     assert_eq!(root.attribute("lang"), None);
@@ -85,7 +93,7 @@ fn parses_container_and_namespaces() {
     assert_eq!(title.children.len(), 1);
     let creator = metadata.child(Some(DC), "creator").unwrap();
     assert_eq!(creator.text(), "A <B> \"C\" 'D'");
-    assert_eq!(creator.attribute_ns(OPF, "role"), Some("aut"));
+    assert_eq!(attribute_in(creator, OPF, "role"), Some("aut"));
     assert_eq!(creator.attribute("role"), None);
     assert_eq!(creator.attribute("id"), Some("c"));
     let manifest = root.child(Some(OPF), "manifest").unwrap();

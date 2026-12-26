@@ -94,7 +94,6 @@ fn reads_sample() {
     let (archive, structure) = read(&EpubBuilder::epub3());
     let structure = structure.unwrap();
     assert_eq!(structure.mimetype_entry, Some(index(&archive, "mimetype")));
-    assert_eq!(structure.container_entry, index(&archive, CONTAINER));
     assert!(structure.encryption.is_none());
     assert_eq!(structure.license_entry, None);
     assert_eq!(structure.renditions.len(), 1);

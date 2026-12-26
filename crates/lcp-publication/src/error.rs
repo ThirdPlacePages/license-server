@@ -85,10 +85,6 @@ impl PublicationError {
     /// [`DecryptionFailure::Padding`] of `entry`, any other one
     /// [`PublicationError::Crypto`], and anything else
     /// [`PublicationError::Io`].
-    #[allow(
-        dead_code,
-        reason = "its callers land in later sections of the task; the last section removes this"
-    )]
     pub(crate) fn from_io(error: io::Error, entry: Option<usize>) -> Self {
         let error = match error.downcast::<Self>() {
             Ok(inner) => return inner,

@@ -31,8 +31,6 @@ const LICENSE_PATH: &str = "META-INF/license.lcpl";
 pub(crate) struct EpubStructure {
     /// The `mimetype` entry, when there is one.
     pub mimetype_entry: Option<usize>,
-    /// `META-INF/container.xml`.
-    pub container_entry: usize,
     /// The renditions, in the order of the container's `rootfile`s.
     pub renditions: Vec<Rendition>,
     /// `META-INF/encryption.xml`, when there is one.
@@ -148,7 +146,6 @@ pub(crate) fn read_structure<R: Read + Seek>(
 
     Ok(EpubStructure {
         mimetype_entry,
-        container_entry,
         renditions,
         encryption,
         license_entry,

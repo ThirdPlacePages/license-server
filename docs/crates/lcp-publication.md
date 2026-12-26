@@ -1,13 +1,16 @@
 # lcp-publication
 
-`lcp-publication` is the library that protects EPUB and PDF publications under LCP, inspects protected ones and decrypts them for verification, with checks against hostile input ([architecture proposal, Publication processing](../architecture/architecture-proposal.md#publication-processing)). It is synchronous: it reads `Read + Seek` and writes `Write + Seek`, so it works on files, in the CLI and in the API alike. It takes no HTTP framework, database or async runtime, emits no logs, never extracts an entry to disk and never fetches a URL.
+`lcp-publication` is the library that protects EPUB and PDF publications under LCP, inspects protected ones and decrypts them for verification, with checks against hostile input ([architecture proposal, Publication processing](../architecture/architecture-proposal.md#publication-processing)). It is synchronous: it reads `Read + Seek` and writes `Write + Seek`, so it works on files, in the CLI and in the API alike. It takes no HTTP framework, database or async runtime, emits no logs, never extracts an entry to disk and never fetches a URL. What has been checked against OpenSSL and EDRLab's `lcpencrypt` is in [interoperability](../implementation/interoperability.md).
 
 ## Modules
 
-The modules are the API; the crate root re-exports nothing. The `epub`, `pdf` and `inspect` modules are declared and empty.
+The modules are the API; the crate root re-exports nothing.
 
 | Module | Main items |
 |---|---|
+| [`epub`](#epub) | `protect`, `decrypt`, `inspect`, `DecryptedEpub`, `EpubInspection`, `EntryInspection`, `EntryState`, `EncryptedResource`, `ZipMethod` |
+| [`pdf`](lcp-publication-pdf.md) | `protect`, `decrypt`, `inspect`, `PdfOptions`, `Cover`, `CoverType`, `PdfInspection`, `PdfResource` |
+| [`inspect`](#detecting-the-format) | `inspect`, `Inspection` |
 | [`error`](#errors) | `PublicationError`, `LimitKind`, `Hostile`, `Unreadable`, `Protection`, `DecryptionFailure` |
 | [`limits`](#limits) | `Limits`, `RATIO_FLOOR_BYTES`, `MAX_XML_DEPTH_CEILING` |
 | `protected` | `ProtectedPublication`, `PublicationFormat` |
@@ -201,7 +204,7 @@ A `CipherReference/@URI` is the entry name as a percent-encoded path from the ro
 | LCP | otherwise, the `RetrievalMethod` `URI` `license.lcpl#/encryption/content_key` (LCP-2.2-8); its `Type` is not read, as the Kotlin and Swift toolkits do not read it |
 | anything else | neither |
 
-XML is read by namespace, whatever the prefixes, so the shape of the [observed server](../implementation/observed-lcp-server.md) is read like ours: every element redeclaring its namespace as the default, empty elements with end tags, `encryption.xml` deflated (OBS-11), and pad bytes that are not PKCS#7, of which only the last is used (OBS-8, OBS-10; [record 0012](../decisions/0012-cryptography-and-keys-at-rest.md)). An `OriginalLength` that is not an unsigned integer is read as absent.
+XML is read by namespace, whatever the prefixes, so the shape of the [observed server](../implementation/observed-lcp-server.md) is read like ours: every element redeclaring its namespace as the default, empty elements with end tags, `encryption.xml` deflated (OBS-11), and pad bytes that are not PKCS#7, of which only the last is used (OBS-8, OBS-10; [record 0012](../decisions/0012-cryptography-and-keys-at-rest.md)). An `OriginalLength` that is not an unsigned integer is read as absent. The committed tests build that shape by hand; the [interoperability script](../implementation/interoperability.md) decrypts an EPUB that `lcpencrypt` 2.1.0 itself made.
 
 #### Decrypting
 
@@ -244,8 +247,16 @@ An entry's state is `Clear`, `Directory`, `Obfuscated` with its algorithm, or `E
 
 ## LCP for PDF
 
-Filled when built, in [lcp-publication-pdf.md](lcp-publication-pdf.md).
+`pdf::protect`, `pdf::inspect` and `pdf::decrypt` turn a PDF into an LCP for PDF package, report what a package holds and give back its PDF: see [lcp-publication-pdf.md](lcp-publication-pdf.md).
 
 ## Detecting the format
 
-Filled when built.
+`inspect::inspect(input, limits)` tells an EPUB from an LCP for PDF package and inspects it, without a key. The input passes the [ZIP checks](#zip-checks) first, and then:
+
+| The archive holds | Result |
+|---|---|
+| `META-INF/container.xml` | `Inspection::Epub`, holding what [`epub::inspect`](#inspecting) returns |
+| else `manifest.json` at its root | `Inspection::Pdf`, holding what [`pdf::inspect`](lcp-publication-pdf.md#reading-a-package) returns |
+| neither | `Unreadable`, `UnsupportedPackage` |
+
+An input that is not a ZIP, a bare PDF included, is `Unreadable`, `NotZip`. `Inspection` is `#[non_exhaustive]`. The format does not say that a publication is protected: the report does, with `lcp_protected` for an EPUB and the `scheme` of each document for a PDF. Errors are otherwise those of the format's `inspect`. The input is read from its start twice, once to detect and once to inspect.

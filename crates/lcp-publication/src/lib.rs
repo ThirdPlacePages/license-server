@@ -17,23 +17,7 @@ pub mod limits;
 pub mod pdf;
 pub mod protected;
 
-#[allow(
-    dead_code,
-    reason = "crate-private layer whose callers land in later sections of the task; the last section removes this"
-)]
 mod path;
-#[allow(
-    dead_code,
-    reason = "crate-private layer whose callers land in later sections of the task; the last section removes this"
-)]
 mod pipeline;
-#[allow(
-    dead_code,
-    reason = "crate-private layer whose callers land in later sections of the task; the last section removes this"
-)]
 mod xml;
-#[allow(
-    dead_code,
-    reason = "crate-private layer whose callers land in later sections of the task; the last section removes this"
-)]
 mod zip_read;
