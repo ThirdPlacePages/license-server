@@ -15,7 +15,7 @@ Tasks `crypto-publication`, `licensing` and `status-lifecycle` are merged into `
 | 04 | service-licences | 02 | bbe8693 | landed | lcp-service tests on both engines, clippy and workspace check green. |
 | 05 | service-lifecycle | 04 | 15fab09 | landed | lcp-service tests on both engines, clippy and workspace check green. |
 | 06 | api-reader | 05 | - | planned | |
-| 07 | cli-admin | 03, 05 | - | planned | |
+| 07 | cli-admin | 03, 05 | 164a9a3 | landed | 26 lcp-cli tests (database commands on both engines), clippy and workspace check green. |
 | 08 | api-admin-publications | 06 | - | planned | |
 | 09 | api-admin-licences | 08 | - | planned | |
 | 10 | interop-server | 07, 09 | - | planned | |
@@ -25,6 +25,7 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
+- For Review: the one-hour minimum of a renewal also applies to an operator renewal without `beyond_maximum`, and `admin_from_store` words it "not after the current end", which is inaccurate (`lcp-service/src/error.rs`).
 - 05: erasure empties the whole render cache; an admin renewal with an end outside the years 0000 to 9999 is a 409, which Review should look at.
 - For 07: reuse `keys::load_config`, `keys::read_user_key`, `offline::read_cover` and `output`; 07 also owns removing the `#[allow(dead_code)]` of the database commands in `cli.rs`.
 - For hardening: a PDF parser panic still prints its raw message through the default panic hook (sections 01 and 02 of that task).
