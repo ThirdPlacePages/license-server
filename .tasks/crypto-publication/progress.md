@@ -11,7 +11,7 @@ Integration branch: task/crypto-publication/integration
 | 02 | test-support | 01 | 361a1b7 | reviewed | per-crate fmt, clippy, test green (5); workspace check green after the pick. New test-only deps. |
 | 03 | crypto-resources-profiles | 01 | 2c36c00 | reviewed | per-crate fmt, clippy, test green. Public API: resource, profile, license_values. |
 | 04 | publication-crate | 02, 03 | - | planned | writes record 0018 |
-| 05 | zip-reader | 04 | c2cdd80 | landed | per-crate fmt, clippy, test green (23); workspace check green after the pick. Raw checks run before zip (deviation from the plan's order). |
+| 05 | zip-reader | 04 | c2cdd80 | reviewed | per-crate fmt, clippy, test green (23); workspace check green after the pick. Raw checks run before zip (deviation from the plan's order). |
 | 06 | xml-paths-pipeline | 05 | ad306ad | landed | per-crate fmt, clippy, test green (43). Signature change for 07, 10, 11 (see Decisions). |
 | 07 | pdf-package | 06 | de8efd2 | reviewed | per-crate fmt, clippy, test green; crate tests green after the pick. |
 | 08 | epub-structure | 06 | 6fce1c2 | landed | per-crate fmt, clippy, epub tests green (15). Record 0013 amended (Adobe fonts). |
