@@ -41,6 +41,7 @@ on_both_engines!(
     lists_and_pages,
     delivery_serves_file_or_redirect,
     concurrent_uploads_are_bounded,
+    add_survives_a_dropped_caller,
 );
 
 fn by_path(test: &TestService, name: &str, bytes: &[u8]) -> AddPublication {
@@ -307,6 +308,21 @@ async fn refuses_unknown_format(engine: Engine) {
             .await,
         Err(AdminError::Invalid { field: "file", .. })
     ));
+    assert!(matches!(
+        test.service
+            .add_publication(AddPublication {
+                source: PublicationSource::Path(test.dir.path().to_owned()),
+                reference: None,
+                title: None,
+                file_name: None,
+                cover: None,
+            })
+            .await,
+        Err(AdminError::Invalid {
+            field: "file",
+            reason: "not a regular file"
+        })
+    ));
     assert_eq!(test.stored_names(), vec!["incoming"]);
     assert_eq!(row_count(&test).await, 0);
 }
@@ -495,5 +511,40 @@ async fn concurrent_uploads_are_bounded(engine: Engine) {
         upload.await.unwrap().unwrap();
     }
     assert_eq!(row_count(&test).await, 5);
+    assert!(test.incoming_names().is_empty());
+}
+
+async fn add_survives_a_dropped_caller(engine: Engine) {
+    let test = TestService::with_settings(engine, |settings| {
+        settings.max_concurrent_publications = 1;
+    })
+    .await;
+    let add = test
+        .service
+        .add_publication(by_path(&test, "p.epub", &sample_epub()));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(1), add)
+            .await
+            .is_err()
+    );
+    let permit = tokio::time::timeout(Duration::from_secs(30), test.service.incoming())
+        .await
+        .expect("a permit once the abandoned addition has finished")
+        .unwrap();
+    drop(permit);
+    let store = test.store().await;
+    let rows = store
+        .list_publications(&Page {
+            after: None,
+            limit: 500,
+        })
+        .await
+        .unwrap();
+    store.close().await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        test.stored_names(),
+        vec![rows[0].file_key.clone(), "incoming".to_owned()]
+    );
     assert!(test.incoming_names().is_empty());
 }

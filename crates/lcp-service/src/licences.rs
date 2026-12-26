@@ -14,12 +14,13 @@ use std::fmt;
 use std::sync::{Arc, PoisonError};
 
 use lcp_crypto::secret::UserKey;
+use lcp_crypto::signing::SigningCredential;
 use lcp_license::issue::{IssueRequest, UserRequest};
 use lcp_license::lifecycle::{status_at, status_updated_at};
 use lcp_license::record::{
     LicenseId, LicenseKind, LicenseRecord, LoanTerms, PublicationLink, Rights,
 };
-use lcp_license::render::{CredentialChoice, RenderError, render_license};
+use lcp_license::render::{CredentialChoice, RenderError, choose_credential, render_license};
 use lcp_protocol::status::Status;
 use lcp_protocol::timestamp::Timestamp;
 use lcp_store::admin::{LicenseFilter, Page};
@@ -29,6 +30,7 @@ use lcp_store::transition::LicenseState;
 
 use crate::error::{AdminError, ReaderError, Resource, admin_from_store, reader_from_store};
 use crate::service::{Service, now};
+use crate::settings::Credentials;
 
 /// The key of a cached rendering: licence id, profile URI and record
 /// `version` (record 0010).
@@ -191,10 +193,20 @@ impl Service {
     ///   or a reference of another licence
     ///   ([`ReferenceConflict`](crate::error::ConflictReason::ReferenceConflict)).
     /// - [`AdminError::Invalid`] naming the field the request gets wrong.
-    /// - [`AdminError::Unavailable`] when the database fails or no credential
-    ///   can sign (`signing`); [`AdminError::Internal`] otherwise.
+    /// - [`AdminError::Unavailable`] when the database fails, or with
+    ///   `signing` when no active credential is valid now, refused before
+    ///   anything is written; [`AdminError::Internal`] otherwise.
     pub async fn issue_license(&self, request: IssueLicense) -> Result<IssuedLicense, AdminError> {
         let at = now()?;
+        let signable = self
+            .inner
+            .credentials
+            .active
+            .iter()
+            .any(|credential| credential.is_valid_at(at.as_datetime()));
+        if !signable {
+            return Err(AdminError::Unavailable { what: "signing" });
+        }
         let IssueLicense {
             publication_id,
             kind,
@@ -248,12 +260,21 @@ impl Service {
             )
             .await
             .map_err(admin_from_store)?;
-        let (created, record) = match issued {
-            Issued::New(record) => (true, record),
-            Issued::Existing(record) => (false, record),
+        let (created, record, recorded) = match issued {
+            Issued::New(record) => (true, record, None),
+            Issued::Existing(record) => {
+                let state = self
+                    .inner
+                    .store
+                    .license_state(&record.id)
+                    .await
+                    .map_err(admin_from_store)?
+                    .ok_or(LICENSE_NOT_FOUND)?;
+                (false, state.record, state.certificate_sha256)
+            }
         };
         let document = self
-            .render(&record, None)
+            .render(&record, Some(recorded))
             .await
             .map_err(RenderFailure::into_admin)?;
         Ok(IssuedLicense {
@@ -401,14 +422,8 @@ impl Service {
             document.cached = true;
             return Ok(document);
         }
-        let credentials = &self.inner.credentials;
-        let (rendered, retired) = match render_license(record, profile, &credentials.active) {
-            Ok(rendered) => (rendered, false),
-            Err(RenderError::NoValidCredential) if !credentials.retired.is_empty() => {
-                (render_license(record, profile, &credentials.retired)?, true)
-            }
-            Err(error) => return Err(error.into()),
-        };
+        let (credential, retired) = signer(&self.inner.credentials, record)?;
+        let rendered = render_license(record, profile, std::slice::from_ref(credential))?;
         if recorded != Some(Some(rendered.certificate_sha256)) {
             self.inner
                 .store
@@ -436,6 +451,30 @@ impl Service {
 const LICENSE_NOT_FOUND: AdminError = AdminError::NotFound {
     resource: Resource::License,
 };
+
+/// The credential that signs `record`, and whether it is retired: the first
+/// of an active credential valid at `issued` and `updated`, a retired one
+/// valid at both, an active one valid at `updated` and a retired one valid at
+/// `updated` (records 0010 and 0025).
+fn signer<'a>(
+    credentials: &'a Credentials,
+    record: &LicenseRecord,
+) -> Result<(&'a SigningCredential, bool), RenderError> {
+    let choose = |among: &'a [SigningCredential]| {
+        choose_credential(among, record.issued, record.updated).ok()
+    };
+    let active = choose(&credentials.active);
+    let retired = choose(&credentials.retired);
+    let both = |chosen: Option<(&'a SigningCredential, CredentialChoice)>| {
+        chosen.filter(|(_, choice)| *choice == CredentialChoice::IssuedAndUpdated)
+    };
+    both(active)
+        .map(|(credential, _)| (credential, false))
+        .or_else(|| both(retired).map(|(credential, _)| (credential, true)))
+        .or_else(|| active.map(|(credential, _)| (credential, false)))
+        .or_else(|| retired.map(|(credential, _)| (credential, true)))
+        .ok_or(RenderError::NoValidCredential)
+}
 
 fn view(state: LicenseState) -> Result<LicenseView, AdminError> {
     let at = now()?;

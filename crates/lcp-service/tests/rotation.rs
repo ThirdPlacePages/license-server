@@ -24,6 +24,7 @@ use lcp_license::verify::{DateCheck, PathCheck, SignatureCheck};
 use lcp_protocol::problem::{LsdProblem, ProblemType};
 use lcp_service::error::AdminError;
 use lcp_service::settings::Credentials;
+use lcp_store::admin::{LicenseFilter, Page};
 use lcp_store::store::Engine;
 use lcp_store::transition::LicenseState;
 use lcp_test_support::certs::{ChainOptions, TestChain, chain, chain_with};
@@ -34,6 +35,8 @@ on_both_engines!(
     retired_credential_signs_what_it_covers,
     active_is_preferred,
     fails_when_nothing_covers,
+    retired_covering_both_beats_active_covering_updated,
+    issue_is_refused_before_writing_without_an_active_credential,
 );
 
 fn chain_valid(from: Duration, to: Duration) -> TestChain {
@@ -223,4 +226,75 @@ async fn fails_when_nothing_covers(engine: Engine) {
     let after = state_of(&service, &record).await;
     assert_eq!(after, before);
     assert_eq!(after.certificate_sha256, None);
+}
+
+async fn retired_covering_both_beats_active_covering_updated(engine: Engine) {
+    let now = OffsetDateTime::now_utc();
+    let old = chain_valid(-Duration::days(30), Duration::days(30));
+    let new = chain();
+    let service = service_with(engine, &new, &old, now).await;
+    let record = purchase_issued_at(&service, now - Duration::days(20)).await;
+    let id = record.id.as_str();
+    let before = service.service.license_document(id).await.unwrap();
+    assert!(before.retired);
+
+    let erased = service.service.erase_user("user-1").await.unwrap();
+    assert_eq!(erased.licences, 1);
+    let updated = state_of(&service, &record).await.record;
+    assert!(updated.updated.is_some());
+    let document = service.service.license_document(id).await.unwrap();
+    assert!(document.retired);
+    assert_eq!(document.credential, CredentialChoice::IssuedAndUpdated);
+    assert_eq!(document.certificate_sha256, fingerprint(&old));
+    let report = verify_with_root(
+        &old.root.certificate_der,
+        &document.bytes,
+        updated.issued.as_datetime(),
+    );
+    assert_eq!(report.certificate_at_issue, DateCheck::Valid);
+    assert_eq!(report.certificate_at_signing, DateCheck::Valid);
+}
+
+async fn issue_is_refused_before_writing_without_an_active_credential(engine: Engine) {
+    let now = OffsetDateTime::now_utc();
+    let expired = chain_valid(-Duration::days(30), -Duration::days(10));
+    let current = chain();
+    let setup = TestSetup::new(engine).await;
+    setup.migrate().await;
+    let service = setup
+        .open_with_credentials(Credentials {
+            active: vec![load(&expired, now - Duration::days(20))],
+            retired: vec![load(&current, now)],
+        })
+        .await;
+    let publication = service.add_epub(None).await;
+    for reference in [None, Some("ref-1")] {
+        let error = service
+            .service
+            .issue_license(purchase_request(
+                &publication.record.id,
+                reference,
+                "user-1",
+            ))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(error, AdminError::Unavailable { what: "signing" }),
+            "{error:?}"
+        );
+    }
+    let store = service.store().await;
+    let licences = store
+        .list_licenses(
+            &LicenseFilter::default(),
+            &Page {
+                after: None,
+                limit: 500,
+            },
+            at(now),
+        )
+        .await
+        .unwrap();
+    store.close().await;
+    assert!(licences.is_empty());
 }

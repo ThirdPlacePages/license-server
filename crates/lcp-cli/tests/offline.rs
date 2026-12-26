@@ -682,7 +682,9 @@ fn key_check_reads_configuration() {
         common::set_mode(&dir.join("provider-key.pem"), 0o644);
         let output = check();
         assert_exit(&output, 1);
-        assert!(stderr(&output).starts_with("lcp: keys.signing.private_key is unsafe"));
+        assert!(
+            stderr(&output).starts_with("lcp: keys.signing[0]: keys.signing.private_key is unsafe")
+        );
         common::set_mode(&dir.join("provider-key.pem"), 0o600);
     }
 

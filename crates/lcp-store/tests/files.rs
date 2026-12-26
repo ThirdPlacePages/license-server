@@ -234,6 +234,26 @@ fn probe_succeeds_and_leaves_nothing() {
     let store = FileStore::open(&dir.0).unwrap();
     store.probe().unwrap();
     assert!(incoming_names(&dir.0).is_empty());
+    assert_eq!(names(&dir.0), vec!["incoming"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn stale_incoming_files_that_cannot_be_removed_are_skipped() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new();
+    let store = FileStore::open(&dir.0).unwrap();
+    let incoming = dir.0.join("incoming");
+    let two_days_ago = SystemTime::now() - Duration::from_secs(2 * 24 * 3600);
+    for name in ["one.part", "two.part"] {
+        let file = fs::File::create(incoming.join(name)).unwrap();
+        file.set_modified(two_days_ago).unwrap();
+    }
+    fs::set_permissions(&incoming, fs::Permissions::from_mode(0o500)).unwrap();
+    let removed = store.remove_stale_incoming(Duration::from_secs(24 * 3600));
+    fs::set_permissions(&incoming, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(removed.unwrap(), 0);
+    assert_eq!(incoming_names(&dir.0), vec!["one.part", "two.part"]);
 }
 
 #[cfg(unix)]

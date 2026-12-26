@@ -95,7 +95,6 @@ impl Service {
     /// unavailable; 500 otherwise.
     pub async fn status_document(&self, id: &str) -> Result<StatusView, ReaderError> {
         let id = LicenseId::parse(id).map_err(|_| ReaderError::not_found())?;
-        let at = now().map_err(|_| ReaderError::server())?;
         let state = self
             .inner
             .store
@@ -103,6 +102,7 @@ impl Service {
             .await
             .map_err(|error| reader_from_store(error, None))?
             .ok_or_else(ReaderError::not_found)?;
+        let at = now().map_err(|_| ReaderError::server())?;
         self.status_view(&state, at)
             .map_err(|_| ReaderError::server())
     }
@@ -163,7 +163,6 @@ impl Service {
     /// failures; [`AdminError::Internal`] when the document cannot be built.
     pub async fn license_status(&self, id: &str) -> Result<AdminStatus, AdminError> {
         let id = LicenseId::parse(id).map_err(|_| LICENSE_NOT_FOUND)?;
-        let at = now()?;
         let state = self
             .inner
             .store
@@ -171,6 +170,7 @@ impl Service {
             .await
             .map_err(admin_from_store)?
             .ok_or(LICENSE_NOT_FOUND)?;
+        let at = now()?;
         let status = self
             .status_view(&state, at)
             .map_err(|_| AdminError::Internal {
@@ -337,11 +337,15 @@ impl Service {
     /// # Errors
     ///
     /// [`AdminError::Internal`] with `rotation made no progress` when a round
-    /// seals nothing while values remain; [`AdminError::Internal`] for a
+    /// seals nothing while values remain, and with `rotation did not
+    /// converge` when values remain after one round more than the first
+    /// round's remaining values need, as another instance with another
+    /// current key would cause; [`AdminError::Internal`] for a
     /// value sealed under a key ID the settings do not hold; database
     /// failures.
     pub async fn rotate_keys(&self) -> Result<RotationReport, AdminError> {
         let (mut publications, mut materials) = (0u64, 0u64);
+        let mut rounds_left: Option<u64> = None;
         loop {
             let round = self
                 .inner
@@ -359,6 +363,18 @@ impl Service {
                     what: "rotation made no progress",
                 });
             }
+            let left = rounds_left.unwrap_or_else(|| {
+                round
+                    .remaining
+                    .div_ceil(u64::from(RESEAL_BATCH))
+                    .saturating_add(1)
+            });
+            if left == 0 {
+                return Err(AdminError::Internal {
+                    what: "rotation did not converge",
+                });
+            }
+            rounds_left = Some(left.saturating_sub(1));
         }
         Ok(RotationReport {
             publications,

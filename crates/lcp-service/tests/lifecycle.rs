@@ -31,6 +31,7 @@ on_both_engines!(
 );
 
 const UNKNOWN_ID: &str = "0b9a4c2e-1f3d-4e5a-8b6c-7d8e9f0a1b2c";
+const REFUSED_END: &str = "earlier than one hour after the current end";
 
 const SCHEMAS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -427,7 +428,27 @@ async fn admin_transitions(engine: Engine) {
             )
             .await
             .unwrap_err(),
-        AdminError::Invalid { field: "end", .. }
+        AdminError::Invalid {
+            field: "end",
+            reason: REFUSED_END
+        }
+    ));
+    let short = service.issue_loan(None).await;
+    let current_end = short.record.rights.end.unwrap().as_datetime();
+    assert!(matches!(
+        service
+            .service
+            .admin_renew(
+                short.record.id.as_str(),
+                Some(at(current_end + Duration::minutes(30))),
+                false
+            )
+            .await
+            .unwrap_err(),
+        AdminError::Invalid {
+            field: "end",
+            reason: REFUSED_END
+        }
     ));
     assert!(matches!(
         service

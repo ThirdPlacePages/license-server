@@ -210,7 +210,7 @@ pub(crate) fn admin_from_store(error: StoreError) -> AdminError {
         StoreError::Refused(Refusal::Conflict) => conflict(ConflictReason::StatusForbids),
         StoreError::Refused(Refusal::Interaction(LsdProblem::RenewDate)) => AdminError::Invalid {
             field: "end",
-            reason: "not after the current end",
+            reason: "earlier than one hour after the current end",
         },
         StoreError::Refused(Refusal::Interaction(problem)) => {
             conflict(ConflictReason::Status(problem))

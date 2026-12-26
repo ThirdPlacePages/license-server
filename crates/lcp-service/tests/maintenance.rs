@@ -238,12 +238,14 @@ async fn rotate_keys_reseals_everything(engine: Engine) {
     let publication_id = publication.record.id.clone();
     let now = OffsetDateTime::now_utc();
     let mut licences = Vec::new();
+    let mut documents = Vec::new();
     for user in ["user-1", "user-2"] {
         let issued = service
             .issue_license(loan_request(&publication_id, None, user, now))
             .await
             .unwrap();
         licences.push(issued.record.id.as_str().to_owned());
+        documents.push(issued.document.bytes);
     }
     let usage = service.key_usage().await.unwrap();
     assert_eq!(usage.len(), 1);
@@ -280,9 +282,10 @@ async fn rotate_keys_reseals_everything(engine: Engine) {
         SealingKeys::new(kek("kek-2", &second), vec![]).unwrap(),
     )
     .await;
-    for id in &licences {
+    for (id, before) in licences.iter().zip(&documents) {
         let document = service.license_document(id).await.unwrap();
         assert!(!document.cached);
+        assert_eq!(&document.bytes, before);
         let verified = verify_with_root(&root, &document.bytes, OffsetDateTime::now_utc());
         assert!(verified.is_valid(), "{verified:?}");
     }

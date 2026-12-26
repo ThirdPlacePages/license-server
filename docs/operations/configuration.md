@@ -86,15 +86,15 @@ Remove a revoked or compromised certificate; do not retire it.
 
 ### `[server]`
 
-Read by the HTTP API only, which requires the table. The `lcp` command does not need it, but a `[server]` table that is present is checked.
+Read by the HTTP API only, which requires the table. The `lcp` command does not need it, but a `[server]` table that is present is checked. An `LCP_SERVER_` variable creates the table when the file has none, so the `lcp` command then requires `reader_address` and `admin_token_sha256` too: leave those variables out of the environment of `lcp`.
 
 | Key | Type | Default | Variable | Meaning |
 | --- | --- | --- | --- | --- |
 | `reader_address` | IP address and port | required | `LCP_SERVER_READER_ADDRESS` | Where the reader-facing routes listen. |
-| `admin_address` | IP address and port | `127.0.0.1:8081` | `LCP_SERVER_ADMIN_ADDRESS` | Where the admin API listens; not the reader address. |
+| `admin_address` | IP address and port | `127.0.0.1:8081` | `LCP_SERVER_ADMIN_ADDRESS` | Where the admin API listens. It may not overlap the reader address: not the same address and port, nor the same port other than 0 where either address is unspecified (`0.0.0.0` or `::`). |
 | `admin_token_sha256` | list of strings | required | `LCP_SERVER_ADMIN_TOKEN_SHA256` | The SHA-256 of each admin token, 64 hex digits. Never the token itself. |
 | `trusted_proxies` | list of IP addresses | empty | `LCP_SERVER_TRUSTED_PROXIES` | The proxies whose forwarding header is believed. |
-| `request_timeout_seconds` | integer, at least 1 | 30 | `LCP_SERVER_REQUEST_TIMEOUT_SECONDS` | How long a reader request may take. |
+| `request_timeout_seconds` | integer, 1 to 3600 | 30 | `LCP_SERVER_REQUEST_TIMEOUT_SECONDS` | How long a reader request may take. |
 
 ### `[server.rate_limit]`
 
@@ -112,7 +112,7 @@ Read by the HTTP API only, which requires the table. The `lcp` command does not 
 
 ## Secret files
 
-The private keys, the key-encryption key files and `database.url_file` must be regular files of at most 1 MiB. On Unix, neither group nor others may read, write or execute them: mode `600` or `400`. A symbolic link is followed, and the file it names is checked. On other systems the mode is not checked.
+The private keys, the key-encryption key files and `database.url_file` must be regular files of at most 1 MiB. On Unix, neither group nor others may read, write or execute them: mode `600` or `400`. A symbolic link is followed, and the file it names is checked. On other systems the mode is not checked. The configuration file and the certificates must be regular files of at most 1 MiB too, with no rule on their mode.
 
 A new key-encryption key:
 
@@ -199,7 +199,7 @@ trusted_proxies = ["127.0.0.1"]
 
 ## What refuses the start
 
-The message names the setting, the variable or the line of the file, never a value.
+The message names the setting, the variable or the line of the file, never a value. For a file of a `[[keys.kek]]` or `[[keys.signing]]` entry it also names the entry, from 0: `keys.signing[1]: keys.signing.private_key is unsafe: ...`.
 
 - No configuration file, or one that cannot be read, is over 1 MiB or is not TOML.
 - An unknown key or `LCP_` variable, or a value of the wrong type.
@@ -209,7 +209,7 @@ The message names the setting, the variable or the line of the file, never a val
 - A [secret file](#secret-files) that is missing, breaks the rule above, or does not hold what it should.
 - Key-encryption key IDs that are not unique, or a `current_kek` naming none of them.
 - No signing credential that is not retired; a certificate that is not X.509 v3 or whose key is not RSA of 2048 to 8192 bits; a private key that is not its certificate's; a certificate not yet valid or expired, unless it is retired.
-- Equal `reader_address` and `admin_address`, an admin token hash that is not 64 hex digits, or a `[server]` table without `reader_address` and a token hash.
+- Overlapping `reader_address` and `admin_address`, an admin token hash that is not 64 hex digits, or a `[server]` table without `reader_address` and a token hash.
 - When the service opens: a `default_profile` that names no registered profile, or one that is not legacy or is experimental; the basic profile without `allow_test_profile` ([record 0014](../decisions/0014-status-lifecycle.md)); a storage directory that does not exist or cannot be used; a database that cannot be opened or is not at the current schema, which `lcp db migrate` brings it to.
 - For the HTTP API, no `[server]` table, or an address that cannot be listened on.
 

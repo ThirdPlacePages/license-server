@@ -7,6 +7,10 @@
 //! An incoming file that is not committed is removed when it drops, and those
 //! an aborted process left are swept by [`FileStore::remove_stale_incoming`].
 //!
+//! A stored file whose database row was never written, because the process
+//! stopped between the commit and the insert or a removal failed, stays in
+//! the directory: nothing sweeps it.
+//!
 //! The calls are blocking (`std::fs`); an async caller runs them on a blocking
 //! thread. No error holds a path.
 
@@ -155,31 +159,30 @@ impl FileStore {
         }
     }
 
-    /// Checks that files can be written: creates, syncs and removes an
-    /// incoming file.
+    /// Checks that files can be stored as a publication is: creates an
+    /// incoming file, commits it under a new key with the `probe` extension,
+    /// and removes it.
     ///
     /// # Errors
     ///
     /// The [`FileStoreError`] of the step that failed.
     pub fn probe(&self) -> Result<(), FileStoreError> {
-        let mut incoming = self.create_incoming()?;
-        incoming
-            .file()?
-            .sync_all()
-            .map_err(io_error("sync an incoming file"))?;
-        incoming.discard()
+        let key = new_file_key("probe")?;
+        self.create_incoming()?.commit(self, &key)?;
+        self.remove(&key)
     }
 
     /// Removes the files of `incoming/` with the `.part` extension that were
     /// last modified longer than `older_than` ago, and returns how many.
     ///
     /// Several instances may share the directory, so a file that is younger,
-    /// or that another instance removed first, is left alone.
+    /// or that another instance removed first, is left alone. A file whose
+    /// time cannot be read, or that cannot be removed, is skipped and not
+    /// counted, so one such file does not stop a start.
     ///
     /// # Errors
     ///
-    /// [`FileStoreError::Io`] when `incoming/` cannot be read or an old file
-    /// cannot be removed.
+    /// [`FileStoreError::Io`] when `incoming/` cannot be read.
     pub fn remove_stale_incoming(&self, older_than: Duration) -> Result<u64, FileStoreError> {
         let cutoff = SystemTime::now()
             .checked_sub(older_than)
@@ -193,24 +196,18 @@ impl FileStore {
             if path.extension().and_then(|e| e.to_str()) != Some(INCOMING_EXTENSION) {
                 continue;
             }
-            let metadata = match fs::symlink_metadata(&path) {
-                Ok(metadata) => metadata,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(io_error("read an incoming file")(error)),
+            let Ok(metadata) = fs::symlink_metadata(&path) else {
+                continue;
             };
             if !metadata.is_file() {
                 continue;
             }
-            let modified = metadata
-                .modified()
-                .map_err(io_error("read the time of an incoming file"))?;
-            if modified >= cutoff {
-                continue;
+            match metadata.modified() {
+                Ok(modified) if modified < cutoff => {}
+                _ => continue,
             }
-            match fs::remove_file(&path) {
-                Ok(()) => removed = removed.saturating_add(1),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(io_error("remove an incoming file")(error)),
+            if fs::remove_file(&path).is_ok() {
+                removed = removed.saturating_add(1);
             }
         }
         Ok(removed)
@@ -248,8 +245,9 @@ impl IncomingFile {
     /// incoming name and syncs the directory (on Unix).
     ///
     /// The file is linked, not renamed, so a file already stored under `key`
-    /// is never replaced. On an error nothing is stored under `key` by this
-    /// call, and the incoming file is removed.
+    /// is never replaced. On an error the incoming file is removed, and so is
+    /// the link this call made; should that removal fail too, the step's error
+    /// is still the one returned and the file stays stored under `key`.
     ///
     /// # Errors
     ///
@@ -282,12 +280,6 @@ impl IncomingFile {
                 Err(error)
             }
         }
-    }
-
-    fn discard(mut self) -> Result<(), FileStoreError> {
-        self.file = None;
-        self.kept = true;
-        fs::remove_file(&self.path).map_err(io_error("remove an incoming file"))
     }
 }
 

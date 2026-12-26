@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use iri_string::types::UriStr;
-use lcp_crypto::pki::certificate_validity;
+use lcp_crypto::pki::{PkiError, certificate_validity};
 use lcp_crypto::profile::BASIC_PROFILE_URI;
 use lcp_crypto::seal::{KeyEncryptionKey, KeyId};
 use lcp_crypto::signing::{CredentialError, SigningCredential, certificate_der};
@@ -36,6 +36,7 @@ use crate::settings::{
 };
 
 const MAX_FILE_BYTES: u64 = 1 << 20;
+const MAX_REQUEST_TIMEOUT_SECONDS: u64 = 3600;
 const MAX_DEVICE_RETENTION_DAYS: u32 = 36_500;
 const MAX_DATABASE_CONNECTIONS: u32 = 10_000;
 const MAX_LOCK_TIMEOUT_SECONDS: u64 = i32::MAX as u64 / 1000;
@@ -261,6 +262,17 @@ pub enum ConfigError {
         /// What is wrong.
         reason: &'static str,
     },
+    /// A file named by an entry of a list of settings was refused.
+    #[error("{list}[{index}]")]
+    Entry {
+        /// The list: `keys.kek` or `keys.signing`.
+        list: &'static str,
+        /// The position of the entry in the list, from 0.
+        index: usize,
+        /// Why.
+        #[source]
+        source: Box<ConfigError>,
+    },
     /// A signing credential was refused.
     #[error("keys.signing[{index}]: the signing credential was refused")]
     Credential {
@@ -456,20 +468,7 @@ pub fn load_from_str(
 ///
 /// [`ConfigError::Read`], [`ConfigError::TooLarge`] or [`ConfigError::Unsafe`].
 pub fn read_secret_file(path: &Path, key: &'static str) -> Result<Zeroizing<Vec<u8>>, ConfigError> {
-    let unreadable = |_| ConfigError::Read { key };
-    let not_a_file = ConfigError::Unsafe {
-        key,
-        reason: "not a regular file",
-    };
-    // Checked before opening too, as opening a FIFO blocks.
-    if !fs::metadata(path).map_err(unreadable)?.is_file() {
-        return Err(not_a_file);
-    }
-    let file = File::open(path).map_err(unreadable)?;
-    let metadata = file.metadata().map_err(unreadable)?;
-    if !metadata.is_file() {
-        return Err(not_a_file);
-    }
+    let (file, metadata) = open_regular(path, key)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -488,7 +487,8 @@ pub fn read_secret_file(path: &Path, key: &'static str) -> Result<Zeroizing<Vec<
 ///
 /// # Errors
 ///
-/// What [`read_secret_file`] refuses, [`ConfigError::Kek`] for a file that does
+/// What [`read_secret_file`] refuses, in a [`ConfigError::Entry`] that names
+/// the key, [`ConfigError::Kek`] for a file that does
 /// not hold a key, and [`ConfigError::Missing`] or [`ConfigError::Invalid`] for
 /// a `keys` without a current key or with an ID used twice.
 pub fn load_sealing_keys(keys: &KeyFiles) -> Result<SealingKeys, ConfigError> {
@@ -498,7 +498,8 @@ pub fn load_sealing_keys(keys: &KeyFiles) -> Result<SealingKeys, ConfigError> {
     let mut current = None;
     let mut retired = Vec::new();
     for (index, file) in keys.keks.iter().enumerate() {
-        let contents = read_secret_file(&file.path, "keys.kek.path")?;
+        let contents =
+            read_secret_file(&file.path, "keys.kek.path").map_err(entry("keys.kek", index))?;
         let mut bytes = Zeroizing::new([0; 32]);
         hex::decode_to_slice(contents.trim_ascii(), bytes.as_mut_slice()).map_err(|_| {
             ConfigError::Kek {
@@ -531,21 +532,33 @@ pub fn load_sealing_keys(keys: &KeyFiles) -> Result<SealingKeys, ConfigError> {
 ///
 /// # Errors
 ///
-/// What [`read_secret_file`] refuses of a private key, [`ConfigError::Read`] or
-/// [`ConfigError::TooLarge`] for a certificate file, [`ConfigError::Invalid`]
-/// or [`ConfigError::Credential`] for a credential that fails a check, and
+/// In a [`ConfigError::Entry`] that names the credential, what
+/// [`read_secret_file`] refuses of a private key, [`ConfigError::Read`],
+/// [`ConfigError::TooLarge`] or [`ConfigError::Unsafe`] for a certificate file,
+/// and [`ConfigError::Invalid`] for a retired certificate whose `notBefore` is
+/// after its `notAfter`; [`ConfigError::Credential`] for a credential that fails
+/// another check, and
 /// [`ConfigError::Missing`] without a credential that is not retired.
 pub fn load_credentials(keys: &KeyFiles, now: OffsetDateTime) -> Result<Credentials, ConfigError> {
     let mut active = Vec::new();
     let mut retired = Vec::new();
     for (index, files) in keys.signing.iter().enumerate() {
-        let certificate = read_public_file(&files.certificate, "keys.signing.certificate")?;
-        let private_key = read_secret_file(&files.private_key, "keys.signing.private_key")?;
+        let in_entry = entry("keys.signing", index);
+        let certificate =
+            read_public_file(&files.certificate, "keys.signing.certificate").map_err(in_entry)?;
+        let private_key =
+            read_secret_file(&files.private_key, "keys.signing.private_key").map_err(in_entry)?;
         let refused = |source| ConfigError::Credential { index, source };
         let at = if files.retired {
             let der = certificate_der(&certificate).map_err(refused)?;
             certificate_validity(&der)
-                .map_err(|_| invalid("keys.signing.certificate", "unreadable certificate"))?
+                .map_err(|error| match error {
+                    PkiError::InvertedValidity => in_entry(invalid(
+                        "keys.signing.certificate",
+                        "notBefore is after notAfter",
+                    )),
+                    _ => refused(CredentialError::CertificateUnreadable),
+                })?
                 .clamp(now)
         } else {
             now
@@ -566,9 +579,36 @@ pub fn load_credentials(keys: &KeyFiles, now: OffsetDateTime) -> Result<Credenti
     Ok(Credentials { active, retired })
 }
 
+fn entry(list: &'static str, index: usize) -> impl Fn(ConfigError) -> ConfigError + Copy {
+    move |source| ConfigError::Entry {
+        list,
+        index,
+        source: Box::new(source),
+    }
+}
+
 fn read_public_file(path: &Path, key: &'static str) -> Result<Zeroizing<Vec<u8>>, ConfigError> {
-    let file = File::open(path).map_err(|_| ConfigError::Read { key })?;
+    let (file, _) = open_regular(path, key)?;
     read_bounded(file, key)
+}
+
+/// `path` opened, once its metadata, read before and after opening, shows a
+/// regular file: opening a FIFO would block.
+fn open_regular(path: &Path, key: &'static str) -> Result<(File, fs::Metadata), ConfigError> {
+    let unreadable = |_| ConfigError::Read { key };
+    let not_a_file = ConfigError::Unsafe {
+        key,
+        reason: "not a regular file",
+    };
+    if !fs::metadata(path).map_err(unreadable)?.is_file() {
+        return Err(not_a_file);
+    }
+    let file = File::open(path).map_err(unreadable)?;
+    let metadata = file.metadata().map_err(unreadable)?;
+    if !metadata.is_file() {
+        return Err(not_a_file);
+    }
+    Ok((file, metadata))
 }
 
 fn read_bounded(file: File, key: &'static str) -> Result<Zeroizing<Vec<u8>>, ConfigError> {
@@ -941,8 +981,8 @@ fn api_settings(
             .unwrap_or(DEFAULT_ADMIN_ADDRESS),
         key,
     )?;
-    if admin_address == reader_address {
-        return Err(invalid(key, "equals server.reader_address"));
+    if overlap(admin_address, reader_address) {
+        return Err(invalid(key, "overlaps server.reader_address"));
     }
     if !admin_address.ip().to_canonical().is_loopback() {
         warnings.push(ConfigWarning::AdminNotLoopback);
@@ -984,10 +1024,20 @@ fn api_settings(
         request_timeout: Duration::from_secs(count(
             raw.request_timeout_seconds,
             DEFAULT_REQUEST_TIMEOUT_SECONDS,
-            u64::MAX,
+            MAX_REQUEST_TIMEOUT_SECONDS,
             "server.request_timeout_seconds",
         )?),
     })
+}
+
+/// Whether listening on both would clash: the same address, or the same
+/// non-zero port where the addresses are equal or one is unspecified.
+fn overlap(one: SocketAddr, other: SocketAddr) -> bool {
+    let (one_ip, other_ip) = (one.ip().to_canonical(), other.ip().to_canonical());
+    one_ip == other_ip && one.port() == other.port()
+        || one.port() != 0
+            && one.port() == other.port()
+            && (one_ip.is_unspecified() || other_ip.is_unspecified())
 }
 
 fn log_settings(raw: &RawLog) -> Result<LogSettings, ConfigError> {

@@ -712,6 +712,14 @@ fn refuses_values_over_their_ceilings() {
         dir.load_with(MINIMAL, &[(variable, highest)]).unwrap();
         assert_invalid(dir.load_with(MINIMAL, &[(variable, over)]), key);
     }
+    let server = format!("{MINIMAL}{SERVER}");
+    let variable = "LCP_SERVER_REQUEST_TIMEOUT_SECONDS";
+    let api = dir.load_with(&server, &[(variable, "3600")]).unwrap().api;
+    assert_eq!(api.unwrap().request_timeout, Duration::from_secs(3600));
+    assert_invalid(
+        dir.load_with(&server, &[(variable, "3601")]),
+        "server.request_timeout_seconds",
+    );
     assert_invalid(
         dir.load_with(
             MINIMAL,
@@ -753,12 +761,13 @@ fn missing_kek_is_refused() {
     assert_missing(dir.load(&without), "keys.kek");
 
     let config = dir.load(&minimal("kek-1.hex", "absent.hex")).unwrap();
+    let error = load_sealing_keys(&config.keys).unwrap_err();
     assert!(matches!(
-        load_sealing_keys(&config.keys),
-        Err(ConfigError::Read {
-            key: "keys.kek.path"
-        })
+        &error,
+        ConfigError::Entry { list: "keys.kek", index: 0, source }
+            if matches!(**source, ConfigError::Read { key: "keys.kek.path" })
     ));
+    assert_eq!(error.to_string(), "keys.kek[0]");
 }
 
 #[test]
@@ -799,10 +808,34 @@ fn refuses_bad_server_settings() {
         dir.load(&with_server("0.0.0.0:8080", "localhost:8080")),
         "server.reader_address",
     );
-    assert_invalid(
-        dir.load(&with_server("0.0.0.0:8080", "127.0.0.1:8081")),
-        "server.admin_address",
-    );
+    for (reader, admin) in [
+        ("127.0.0.1:8081", "127.0.0.1:8081"),
+        ("0.0.0.0:8081", "127.0.0.1:8081"),
+        ("[::]:8081", "127.0.0.1:8081"),
+        ("127.0.0.1:8081", "0.0.0.0:8081"),
+        ("[::1]:8081", "[::]:8081"),
+        ("127.0.0.1:0", "127.0.0.1:0"),
+        ("[::ffff:127.0.0.1]:8081", "127.0.0.1:8081"),
+    ] {
+        assert_invalid(
+            dir.load_with(
+                &with_server("0.0.0.0:8080", reader),
+                &[("LCP_SERVER_ADMIN_ADDRESS", admin)],
+            ),
+            "server.admin_address",
+        );
+    }
+    for (reader, admin) in [
+        ("0.0.0.0:8080", "127.0.0.1:8081"),
+        ("127.0.0.1:8081", "127.0.0.2:8081"),
+        ("0.0.0.0:0", "127.0.0.1:0"),
+    ] {
+        dir.load_with(
+            &with_server("0.0.0.0:8080", reader),
+            &[("LCP_SERVER_ADMIN_ADDRESS", admin)],
+        )
+        .unwrap();
+    }
     assert_invalid(
         dir.load_with(
             &format!("{MINIMAL}{SERVER}"),
@@ -874,10 +907,8 @@ fn key_file_readable_by_others_is_refused() {
         assert!(
             matches!(
                 load_sealing_keys(&config.keys),
-                Err(ConfigError::Unsafe {
-                    key: "keys.kek.path",
-                    ..
-                })
+                Err(ConfigError::Entry { list: "keys.kek", index: 0, source })
+                    if matches!(*source, ConfigError::Unsafe { key: "keys.kek.path", .. })
             ),
             "{mode:o}"
         );
@@ -885,10 +916,11 @@ fn key_file_readable_by_others_is_refused() {
         assert!(
             matches!(
                 load_credentials(&config.keys, now),
-                Err(ConfigError::Unsafe {
-                    key: "keys.signing.private_key",
-                    ..
-                })
+                Err(ConfigError::Entry { list: "keys.signing", index: 0, source })
+                    if matches!(
+                        *source,
+                        ConfigError::Unsafe { key: "keys.signing.private_key", .. }
+                    )
             ),
             "{mode:o}"
         );
@@ -932,6 +964,10 @@ fn secret_file_must_be_a_regular_file_of_at_most_1_mib() {
     assert!(matches!(
         load(&dir.path().join("absent"), &[]),
         Err(ConfigError::Read { key: "config" })
+    ));
+    assert!(matches!(
+        load(dir.path(), &[]),
+        Err(ConfigError::Unsafe { key: "config", .. })
     ));
     let binary = dir.write("binary", b"a = 1\n\xff", 0o644);
     assert!(matches!(
@@ -1063,9 +1099,17 @@ fn credentials_load_and_refuse() {
     fs::remove_file(dir.path().join("provider.pem")).unwrap();
     assert!(matches!(
         load_credentials(&config.keys, now),
-        Err(ConfigError::Read {
-            key: "keys.signing.certificate"
-        })
+        Err(ConfigError::Entry { list: "keys.signing", index: 0, source })
+            if matches!(*source, ConfigError::Read { key: "keys.signing.certificate" })
+    ));
+    fs::create_dir(dir.path().join("provider.pem")).unwrap();
+    assert!(matches!(
+        load_credentials(&config.keys, now),
+        Err(ConfigError::Entry { list: "keys.signing", index: 0, source })
+            if matches!(
+                *source,
+                ConfigError::Unsafe { key: "keys.signing.certificate", reason: "not a regular file" }
+            )
     ));
 }
 
@@ -1305,4 +1349,41 @@ proptest! {
     ) {
         let _ = load_from_str(&text, Path::new("/nonexistent-lcp"), &variables);
     }
+}
+
+#[test]
+fn retired_certificate_with_inverted_validity_is_named() {
+    let dir = Dir::new();
+    let now = OffsetDateTime::now_utc();
+    let inverted = chain_with(&ChainOptions {
+        provider_not_before: now - time::Duration::days(1),
+        provider_not_after: now - time::Duration::days(30),
+    })
+    .provider;
+    dir.write("old.pem", inverted.certificate_pem.as_bytes(), 0o644);
+    dir.write(
+        "old-key.pem",
+        inverted.private_key_pkcs8_pem.as_bytes(),
+        0o600,
+    );
+    let text = format!(
+        "{MINIMAL}\n[[keys.signing]]\ncertificate = \"old.pem\"\nprivate_key = \"old-key.pem\"\nretired = true\n"
+    );
+    let config = dir.load(&text).unwrap();
+    let error = load_credentials(&config.keys, now).unwrap_err();
+    assert!(matches!(
+        &error,
+        ConfigError::Entry { list: "keys.signing", index: 1, source }
+            if matches!(
+                **source,
+                ConfigError::Invalid {
+                    key: "keys.signing.certificate",
+                    reason: "notBefore is after notAfter"
+                }
+            )
+    ));
+    assert_eq!(
+        error.source().map(ToString::to_string).as_deref(),
+        Some("keys.signing.certificate: notBefore is after notAfter")
+    );
 }

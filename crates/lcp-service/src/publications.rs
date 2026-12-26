@@ -10,7 +10,7 @@
 //! `max_concurrent_publications` permits from before an upload is written to
 //! disk until the publication is stored.
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -128,6 +128,7 @@ pub enum PublicationDelivery {
 
 struct Protected {
     publication: ProtectedPublication,
+    kind: PublicationKind,
     content_key: ContentKey,
     file_key: String,
     size: u64,
@@ -171,11 +172,17 @@ impl Service {
     ///   EPUB nor a PDF, or that is hostile, over another limit or cannot be
     ///   read; the reason holds no byte of the input.
     /// - [`AdminError::Invalid`] for a cover on an EPUB (`cover`), a source
-    ///   path that cannot be opened (`file`), or a value the store refuses.
-    /// - [`AdminError::Conflict`] when another publication has the reference;
-    ///   the protected file is removed.
+    ///   path that cannot be opened or is not a regular file (`file`), or a
+    ///   value the store refuses.
+    /// - [`AdminError::Conflict`] when another publication has the reference.
     /// - [`AdminError::Unavailable`] when files or the database fail, and
     ///   [`AdminError::Internal`] when encryption fails.
+    ///
+    /// When the store refuses the publication, the protected file is removed;
+    /// a failure to remove it is not reported, and leaves a stored file
+    /// without its row. When the store fails with
+    /// [`AdminError::Unavailable`] or [`AdminError::Internal`], the row may
+    /// have been written all the same, so the file is kept.
     ///
     /// Once it holds a permit, the work runs in a task of its own, so a
     /// caller that stops waiting leaves no stored file without its row.
@@ -229,12 +236,12 @@ impl Service {
 
         let Protected {
             publication,
+            kind,
             content_key,
             file_key,
             size,
             sha256,
         } = protected;
-        let kind = kind_of(publication.format)?;
         let new = NewPublication {
             reference,
             kind,
@@ -259,10 +266,13 @@ impl Service {
                 record,
                 protected: publication,
             }),
-            Err(error) => {
+            Err(error @ (AdminError::Unavailable { .. } | AdminError::Internal { .. })) => {
+                Err(error)
+            }
+            Err(refusal) => {
                 let inner = Arc::clone(&self.inner);
                 let _ = tokio::task::spawn_blocking(move || inner.files.remove(&file_key)).await;
-                Err(error)
+                Err(refusal)
             }
         }
     }
@@ -401,10 +411,21 @@ fn protect(
     let limits = inner.settings.publication_limits;
     let (mut source, _incoming) = match input {
         Input::Path(path) => {
-            let file = File::open(path).map_err(|_| AdminError::Invalid {
+            let not_a_file = AdminError::Invalid {
+                field: "file",
+                reason: "not a regular file",
+            };
+            let unopened = |_| AdminError::Invalid {
                 field: "file",
                 reason: "cannot be opened",
-            })?;
+            };
+            if !fs::metadata(&path).map_err(unopened)?.is_file() {
+                return Err(not_a_file);
+            }
+            let file = File::open(path).map_err(unopened)?;
+            if !file.metadata().map_err(unopened)?.is_file() {
+                return Err(not_a_file);
+            }
             (file, None)
         }
         Input::Incoming(mut incoming) => {
@@ -474,7 +495,6 @@ fn protect(
         protected
     };
     let file = output.file().map_err(files_unavailable)?;
-    file.sync_all().map_err(|_| unavailable_files())?;
     let size = file.metadata().map_err(|_| unavailable_files())?.len();
     file.seek(SeekFrom::Start(0))
         .map_err(|_| unavailable_files())?;
@@ -482,6 +502,7 @@ fn protect(
     io::copy(file, &mut hasher).map_err(|_| unavailable_files())?;
     let sha256 = hasher.finalize();
 
+    let kind = kind_of(format)?;
     let file_key = new_file_key(format.extension()).map_err(|_| AdminError::Internal {
         what: "random generator",
     })?;
@@ -495,6 +516,7 @@ fn protect(
         })?;
     Ok(Protected {
         publication,
+        kind,
         content_key,
         file_key,
         size,

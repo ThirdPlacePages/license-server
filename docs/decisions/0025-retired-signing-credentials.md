@@ -12,9 +12,9 @@ A signing credential is checked when it is loaded, and a certificate outside its
 
 - A signing credential may be marked `retired = true` in the settings.
 - A retired credential loads even when its certificate has expired: it is checked at a time inside its validity, with every other check of record 0010.
-- It is never preferred over an active credential: the service tries the active credentials first and the retired ones only when no active one covers the licence.
-- It signs only licences whose signing time its validity covers, by the same choice as for active credentials (record 0010).
-- New licences are signed with an active credential.
+- The signer is the first of: an active credential valid at `issued` and `updated`, a retired one valid at both, an active one valid at `updated`, a retired one valid at `updated`. A retired credential valid at both is thus preferred over an active one valid at `updated` only: it gives the licence its original bytes and keeps LCP-5.2.1-5, which an active one valid at `updated` only would break. Amended during Review of the interfaces task, in the same unsupervised run.
+- It signs only licences whose signing time its validity covers (record 0010).
+- New licences are signed with an active credential: with none valid now, issuing is refused before anything is written.
 - At least one active credential must be valid at start-up.
 - `updated` is never moved to make a licence signable.
 - With no configured credential covering a licence, step 3 of record 0010 stands: refuse, with `503` on the reader side.
@@ -23,7 +23,7 @@ A signing credential is checked when it is loaded, and a certificate outside its
 
 - A retired private key is protected like an active one, under the same file rule, for as long as licences it covers are served.
 - A revoked or compromised certificate is removed from the settings, never retired: our certificate must not be revoked when we sign (LCP-5.2.1-6).
-- A licence signed again with a retired credential has the same bytes as before, as rendering is deterministic (record 0010), so reading apps see no change.
+- A licence signed again with a retired credential has the same bytes as before, as rendering is deterministic (record 0010), so reading apps see no change. A licence whose `issued` and `updated` a retired certificate covers stays signed by it, rather than by an active one valid at `updated` only, so its bytes change only when its record does.
 - Reading systems check the certificate at the signing time (LCP-5.5.1-4), which the retired certificate's validity covers.
 
 Alternatives rejected:

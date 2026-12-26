@@ -211,8 +211,16 @@ impl Service {
                 reason: "out of range",
             });
         }
-        let files = FileStore::open(storage_directory)?;
-        files.remove_stale_incoming(STALE_INCOMING)?;
+        let files = tokio::task::spawn_blocking(move || {
+            let files = FileStore::open(storage_directory)?;
+            files.remove_stale_incoming(STALE_INCOMING)?;
+            Ok::<_, FileStoreError>(files)
+        })
+        .await
+        .map_err(|error| FileStoreError::Io {
+            operation: "open the storage directory",
+            source: std::io::Error::other(error),
+        })??;
         let store = Store::open(&database, sealing).await?;
         let rendered_cache_entries = settings.rendered_cache_entries;
         let issue = IssueSettings {
