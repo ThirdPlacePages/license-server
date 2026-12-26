@@ -59,7 +59,7 @@ Results go to standard output, mostly as `label: value` lines. Control character
 | --- | --- |
 | 0 | Success; for `verify`, the licence is valid. |
 | 1 | The operation failed, or the licence did not verify. |
-| 2 | Usage error: an unknown or missing argument, `--cover` on an EPUB, an `--at` that is not a date. |
+| 2 | Usage error: an unknown or missing argument, `--cover` on an EPUB given to `encrypt`, a date that is not RFC 3339, loan options that do not fit `--kind`. |
 
 A failure is one line on standard error, `lcp: <message>`; it names the argument or setting at fault and holds no secret. Errors in the arguments are explained with the usage.
 
@@ -107,7 +107,7 @@ Prints a new admin token and its SHA-256 ([record 0015](../decisions/0015-api-ac
 
 ## Commands with a database
 
-Each of these reads the configuration, starts the service as the server does, with the same keys, credentials, storage directory and database, makes the one [`lcp-service`](lcp-service.md) call that the admin API makes for the same operation, and prints what it returns. Run `lcp db migrate` first: every other command refuses a database that is not at the current schema, and says so.
+Each of these reads the configuration, starts the service as the server does, with the same keys, credentials, storage directory and database, makes one [`lcp-service`](lcp-service.md) call, the one the admin API makes where it has the same operation, and prints what it returns. Run `lcp db migrate` first: every other command refuses a database that is not at the current schema, and says so.
 
 | Command | `Service` method | Prints |
 | --- | --- | --- |

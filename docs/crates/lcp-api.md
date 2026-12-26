@@ -4,7 +4,7 @@ The LCP server's HTTP API: the reader-facing routes of LCP and LSD on one listen
 
 ## Purpose and boundary
 
-- A thin app: each handler takes the request's path segment and raw query, calls one method of `lcp-service`, and formats what it returns. The rules are the service's; this crate holds the HTTP framework (`axum`), the middleware and the logs.
+- A thin app: each handler parses the request, calls one method of `lcp-service`, and formats what it returns. The rules are the service's; this crate holds the HTTP framework (`axum`), the middleware and the logs.
 - `lcp_api::serve::run(profiles)` runs the binary with the encryption profiles it registers ([record 0009](../decisions/0009-crate-set-and-production-profile-plugin.md)). The `lcp-api` binary of this repository registers the basic profile, which is for testing only.
 - No background task: the rate limiter is pruned by requests.
 
@@ -30,7 +30,7 @@ lcp-api openapi
 - `init_logging(&LogSettings)`, `log_targets(LogLevel)`, `log_start(&Config, &Readiness)`: the logs below.
 - `ServeError`: why the server did not start or stopped.
 
-`lcp_api::openapi::json()` is the OpenAPI document.
+`lcp_api::openapi::document()` is the OpenAPI document of the admin API, `json()` the same as JSON.
 
 ## Listeners
 
@@ -48,7 +48,7 @@ lcp-api openapi
 | `POST /lsd/{license_id}/register?id=&name=` | `200`, the Status Document | `404 registration`; `400 registration` for a query that breaks a rule, a licence that is not `ready` or `active`, or a device over the cap |
 | `PUT /lsd/{license_id}/renew?end=&id=&name=` | `200`, the Status Document | `404 renew`; `400 renew`; `403 renew/date` |
 | `PUT /lsd/{license_id}/return?id=&name=` | `200`, the Status Document | `404 return`; `400 return`; `403 return/already` or `return/expired` |
-| `GET /licenses/{license_id}` | `200`, the licence as `application/vnd.readium.lcp.license.v1.0+json`, signed now | `404 about:blank`; `503 server` when no credential covers it |
+| `GET /licenses/{license_id}` | `200`, the licence in its current state, signed, as `application/vnd.readium.lcp.license.v1.0+json` | `404 about:blank`; `503 server` when no credential covers it |
 | `GET /publications/{publication_id}` | `200` with the record's media type, `Content-Length`, `HEAD`, `Range` (`206`); or `302` to the operator's storage | `404 about:blank` |
 | `GET /health` | `200 {"status":"ok"}` | |
 
@@ -109,7 +109,7 @@ curl --fail-with-body -H "Authorization: Bearer $(cat admin-token)" \
 
 ### OpenAPI
 
-`lcp-api openapi` prints the document, generated from the route declarations. `.agents/scripts/regen-openapi.sh` rewrites the committed snapshot; `tests/openapi.rs` fails while the snapshot differs from the server, and checks that every operation names the `bearer` security and the problem schema.
+`lcp-api openapi` prints the document, generated from the route declarations. `.agents/scripts/regen-openapi.sh` rewrites the committed snapshot; `tests/openapi.rs` fails while the snapshot differs from the server, and checks that the publication operations name the `bearer` security and the problem schema.
 
 Tests: `tests/admin_publications.rs`, on both engines, covers the token refusals, upload, get, list, paging and withdraw, the `413` with and without `Content-Length`, hostile ZIPs and text refused `422`, a repeated reference `409`, unknown and malformed ids `404`, and malformed queries refused without echoing them.
 
@@ -120,7 +120,7 @@ Tests: `tests/admin_publications.rs`, on both engines, covers the token refusals
 | `POST /admin/v1/licenses` | `201`, or `200` for a matching repeat of `reference`; the License Document, `Location` | `400`, `404` for an unknown publication, `409` for a withdrawn publication or a `reference` of another licence, `413`, `503` |
 | `GET /admin/v1/licenses/{id}` | `200`, the licence | `404` |
 | `GET /admin/v1/licenses?user=&publication=&status=&after=&limit=` or `?reference=` | `200`, `{items, next}` | `400` |
-| `GET /admin/v1/licenses/{id}/document` | `200`, the License Document, signed now | `404`, `503` |
+| `GET /admin/v1/licenses/{id}/document` | `200`, the License Document of its current state | `404`, `503` |
 | `GET /admin/v1/licenses/{id}/status` | `200`, `{status_document, devices: [{id, name, first_registered}]}` | `404` |
 | `POST /admin/v1/licenses/{id}/renew` | `200`, the licence | `400` on `end`, `404`, `409` |
 | `POST /admin/v1/licenses/{id}/return` | `200`, the licence | `404`, `409` |
@@ -128,9 +128,9 @@ Tests: `tests/admin_publications.rs`, on both engines, covers the token refusals
 | `POST /admin/v1/licenses/{id}/cancel` | `200`, the licence | `404`, `409` |
 | `POST /admin/v1/users/{id}/erase` | `200`, `{licences, devices, events, wal_pending}` | `400` |
 
-- An Issue request is JSON: `{publication_id, kind, user_key, text_hint, hint_url, user, rights?, renewal?, reference?}`. `kind` is `purchase` or `loan`. `user_key` is the User Key, 32 bytes as 64 hexadecimal digits or padded Base64; anything else is `400` on `user_key`. `user` is `{id?, name?, email?, clear?}`: `name` and `email` are encrypted unless `clear` lists them, and `clear` may list only fields given. `rights` is `{print?, copy?, start?, end?}`, dates in RFC 3339. `renewal` is `{max_end, period_days}`, `period_days` 1 to 36 500, required for a loan and refused for a purchase. Unknown members, a body that is not JSON or has no `Content-Type: application/json`, and a value with a control character, U+2028 or U+2029 are `400`; a body over 64 KiB is `413 body-too-large`.
+- An Issue request is JSON: `{publication_id, kind, user_key, text_hint, hint_url, user, rights?, renewal?, reference?}`. `kind` is `purchase` or `loan`; a loan needs `rights.end`. `user_key` is the User Key, 32 bytes as 64 hexadecimal digits or padded Base64; anything else is `400` on `user_key`. `user` is `{id?, name?, email?, clear?}`: `name` and `email` are encrypted unless `clear` lists them, and `clear` may list only fields given. `rights` is `{print?, copy?, start?, end?}`, dates in RFC 3339. `renewal` is `{max_end, period_days}`, `period_days` 1 to 36 500, required for a loan and refused for a purchase. Unknown members, a body that is not JSON or has no `Content-Type: application/json`, and a value with a control character, U+2028 or U+2029 are `400`; a body over 64 KiB is `413 body-too-large`.
 - The answer to Issue and to `document` is the License Document as `application/vnd.readium.lcp.license.v1.0+json`, the bytes a reading app gets. A licence is `{id, publication_id, reference?, kind, status, issued, updated?, status_updated, ended_at?, rights, renewal?, user: {id?, name?, email?, encrypted}, devices?, certificate_sha256?, version}`: `status` is the status now, `expired` derived; `name` and `email` appear only when in clear; list items leave out `devices` and `certificate_sha256`.
-- `renew` takes no body, `null`, or `{end?, beyond_maximum?}`: without `end` the loan's period is added; with `beyond_maximum` the end may pass the maximum, which rises to it. An `end` the renewal rule refuses is `400` on `end`.
+- `renew` takes no body, `null`, or `{end?, beyond_maximum?}`: without `end` the loan's period is added; with `beyond_maximum` the end may pass the maximum, which rises to it. The body needs `Content-Type: application/json`: another type is refused, and a body sent without any `Content-Type` is ignored, so the loan is renewed by its period. An `end` the renewal rule refuses is `400` on `end`.
 - A transition the licence's status forbids is `409 conflict`; when an LSD rule refuses it, the detail names the LSD failure type, such as `http://readium.org/license-status-document/error/return/already`. Revoking a revoked licence changes nothing.
 - `status` and `user` filter on the status now and on `user.id`; `reference` is alone, and the page holds the licence that has it, or none.
 - Erasure removes the user's devices and events from every licence of the user and clears `user.id`, `user.name` and `user.email` ([record 0023](../decisions/0023-purge-and-erasure.md)). An empty id, one over the limit or one with a control character is `400`.

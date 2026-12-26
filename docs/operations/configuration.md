@@ -1,6 +1,6 @@
 # Configuration
 
-The server and the `lcp` command take their settings from one TOML file and from environment variables, loaded by `lcp_service::config` ([record 0024](../decisions/0024-service-configuration.md)).
+The server and the `lcp` command take their settings from one TOML file and from environment variables, loaded by `lcp_service::config` ([record 0024](../decisions/0024-service-configuration.md)). To try the server on your own machine, follow [local setup](local-setup.md).
 
 ## The file and the variables
 
@@ -59,7 +59,7 @@ PostgreSQL connections are not encrypted: run the database on the same host or o
 
 | Key | Type | Default | Variable | Meaning |
 | --- | --- | --- | --- | --- |
-| `directory` | path | required | `LCP_STORAGE_DIRECTORY` | Where the protected publication files are kept. |
+| `directory` | path | required | `LCP_STORAGE_DIRECTORY` | An existing directory, where the protected publication files are kept. |
 
 ### `[keys]`
 
@@ -210,8 +210,8 @@ The message names the setting, the variable or the line of the file, never a val
 - Key-encryption key IDs that are not unique, or a `current_kek` naming none of them.
 - No signing credential that is not retired; a certificate that is not X.509 v3 or whose key is not RSA of 2048 to 8192 bits; a private key that is not its certificate's; a certificate not yet valid or expired, unless it is retired.
 - Equal `reader_address` and `admin_address`, an admin token hash that is not 64 hex digits, or a `[server]` table without `reader_address` and a token hash.
-- When the service opens: a set of profiles that may not be issued, the basic profile without `allow_test_profile` among them ([record 0014](../decisions/0014-status-lifecycle.md)), or a storage directory that cannot be used.
-- For the HTTP API, no `[server]` table.
+- When the service opens: a `default_profile` that names no registered profile, or one that is not legacy or is experimental; the basic profile without `allow_test_profile` ([record 0014](../decisions/0014-status-lifecycle.md)); a storage directory that does not exist or cannot be used; a database that cannot be opened or is not at the current schema, which `lcp db migrate` brings it to.
+- For the HTTP API, no `[server]` table, or an address that cannot be listened on.
 
 ## Warnings
 
