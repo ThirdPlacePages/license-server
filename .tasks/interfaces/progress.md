@@ -16,7 +16,7 @@ Tasks `crypto-publication`, `licensing` and `status-lifecycle` are merged into `
 | 05 | service-lifecycle | 04 | 15fab09 | landed | lcp-service tests on both engines, clippy and workspace check green. |
 | 06 | api-reader | 05 | c7cbc01 | landed | 33 lcp-api tests, clippy and workspace check green. Record 0026. New dependencies axum, tower, tower-http, governor, tracing, tracing-subscriber, http-body-util. |
 | 07 | cli-admin | 03, 05 | 164a9a3 | landed | 26 lcp-cli tests (database commands on both engines), clippy and workspace check green. |
-| 08 | api-admin-publications | 06 | - | planned | |
+| 08 | api-admin-publications | 06 | 1a55c4b | landed | 50 lcp-api tests, clippy and workspace check green. Record 0027. New dependencies utoipa, utoipa-axum. |
 | 09 | api-admin-licences | 08 | - | planned | |
 | 10 | interop-server | 07, 09 | - | planned | |
 | 11 | local-setup | 07, 09 | - | planned | |
@@ -25,6 +25,7 @@ Stages: Prepare, Execute, PO test, Review.
 Status: planned, landed, reviewed, blocked.
 
 ## Decisions during execution
+- 08: record 0027 is the admin contract, and 09 follows it over its plan: erasure answers `{licences, devices, events, wal_pending}`, with no `cleared`. 09 removes the `dead_code` allows of `AdminJson` and `BodyTooLarge`, and its log test covers the token.
 - 06: `init_logging` returns a `Result`; `serve::log_targets` is public and turns `sqlx` off. For 10: equal reader and admin addresses are refused even when both ask for port 0.
 - For Review: the one-hour minimum of a renewal also applies to an operator renewal without `beyond_maximum`, and `admin_from_store` words it "not after the current end", which is inaccurate (`lcp-service/src/error.rs`).
 - 05: erasure empties the whole render cache; an admin renewal with an end outside the years 0000 to 9999 is a 409, which Review should look at.
