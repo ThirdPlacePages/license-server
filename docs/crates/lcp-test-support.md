@@ -2,7 +2,7 @@
 
 `lcp-test-support` is the test helper of the workspace: it generates throwaway certificate chains and builds sample and hostile publications in code, so no key, certificate or publication file is committed ([record 0016](../decisions/0016-clean-room-and-test-material.md)). It is not published, and crates take it only as a `dev-dependency`.
 
-It depends on no crate of ours. It returns bytes, so any crate, `lcp-crypto` included, can use it without a dependency cycle. Nothing is read from disk or written to it. A fixture that cannot be built panics, which fails the test that asked for it, so the crate allows Clippy's `expect_used`.
+It depends on no crate of ours. Its fixtures are bytes, so any crate, `lcp-crypto` included, can use it without a dependency cycle. Nothing is read from disk or written to it. With the feature `postgres` it also starts a [PostgreSQL](#postgresql) server for a test. A fixture that cannot be built panics, which fails the test that asked for it, so the crate allows Clippy's `expect_used`.
 
 ## Modules
 
@@ -13,6 +13,7 @@ It depends on no crate of ours. It returns bytes, so any crate, `lcp-crypto` inc
 | [`pdf`](#pdfs) | `sample_pdf`, `password_protected_pdf`, `empty_password_pdf`, `aes256_password_protected_pdf`, `aes256_empty_password_pdf` |
 | [`png`](#images) | `png_1x1`, `jpeg_stub` |
 | [`raw_zip`](#hand-written-zips) | `RawZip`, `RawEntry`, `RawLayout`, `deflate`, `descriptor`, `unix_mode` |
+| [`postgres`](#postgresql) (feature `postgres`) | `TestPostgres`, `start` |
 
 ## Certificates
 
@@ -76,3 +77,19 @@ A chain is a self-signed root and the provider certificate it issues, both X.509
 - `RawZip` adds bytes before, between and after the structures, a disk number, forged entry counts and directory size, and extra central directory records that overlap an entry.
 - Offsets count `prefix`. The `zip` crate accepts such an archive, so a reader that refuses prefixed data must check that the first entry starts at offset 0. Bytes prepended to a built archive, which the offsets do not count, are refused by `zip` at a known archive offset of 0.
 - `build_with_layout` also says where the headers are, for tests that overwrite header bytes only.
+
+## PostgreSQL
+
+With the feature `postgres`, which is off by default, `postgres::start().await` runs a PostgreSQL 17 server for one test and returns a `TestPostgres` once it accepts connections. It needs Docker and panics without it. Without the feature the crate neither builds nor needs anything of Docker.
+
+| | |
+|---|---|
+| Image | `postgres:17-alpine` |
+| Container name (`name`) | `tpp-lcp-test-<process id>-<counter>-<nanoseconds since the Unix epoch>`, new on every call |
+| Port | 5432, published on a free port of `127.0.0.1` only |
+| URL (`url`) | `postgres://postgres:postgres@127.0.0.1:<port>/postgres` |
+
+- The credentials are the image's defaults. They are harmless because nothing but the machine itself reaches the port.
+- The container is removed when the `TestPostgres` drops, also while a failing test unwinds. Drop it inside the Tokio runtime that started it, as the body of a `#[tokio::test]` does. A test process that is killed leaves its containers behind; their names start with `tpp-lcp-test-`.
+- `Debug` shows the name only.
+- Each test starts its own server, so tests share no data and leave none.

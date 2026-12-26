@@ -34,8 +34,11 @@ rustls-webpki = { version = "0.103.17", default-features = false, features = ["s
 serde = "1.0.230"
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 sha2 = { version = "0.11.3", features = ["zeroize"] }
+testcontainers = { version = "0.29.2", default-features = false, features = ["aws-lc-rs"] }
+testcontainers-modules = { version = "0.16.0", default-features = false, features = ["postgres"] }
 thiserror = "2.0.24"
 time = { version = "0.3.55", features = ["parsing"] }
+tokio = { version = "1.55.0", default-features = false }
 unicase = "2.10.0"
 unicode-normalization = "0.1.26"
 x509-cert = { version = "0.3.2", features = ["pem"] }

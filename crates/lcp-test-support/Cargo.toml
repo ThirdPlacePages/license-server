@@ -7,15 +7,23 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+postgres = ["dep:testcontainers", "dep:testcontainers-modules"]
+
 [dependencies]
 crc32fast.workspace = true
 flate2.workspace = true
 lopdf.workspace = true
 pkcs8.workspace = true
 rcgen = { workspace = true, features = ["x509-parser"] }
+testcontainers = { workspace = true, optional = true }
+testcontainers-modules = { workspace = true, optional = true }
 time.workspace = true
 x509-cert.workspace = true
 zip.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]
 workspace = true
