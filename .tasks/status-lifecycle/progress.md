@@ -36,4 +36,5 @@ Status: planned, landed, reviewed, blocked.
 ## Checks
 | Date | Commit | Result |
 |---|---|---|
+| 2026-12-26 | cf70ace | `check.sh` passed with `main` merged in: 616 tests, 0 failed, 6 interop tests ignored. |
 | 2026-12-26 | cfa7c8d | Checkpoint after nine sections: `check.sh` passed (fmt, clippy and tests of the workspace, all features). |
