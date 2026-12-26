@@ -1,10 +1,7 @@
 //! Writing `META-INF/encryption.xml` (LCP §2.2; publication analysis,
 //! `META-INF/encryption.xml`; record 0018, decision 4).
 //!
-//! The document is written without whitespace between elements: every text
-//! node counts towards [`Limits::max_xml_nodes`](crate::limits::Limits), and
-//! indentation would leave a publication of a few thousand resources too large
-//! for the default.
+//! The document is written without whitespace between elements.
 
 use lcp_crypto::profile::AES256_CBC_URI;
 use quick_xml::escape::escape;
@@ -27,8 +24,9 @@ pub(crate) struct LcpEntry {
 }
 
 /// The `encryption.xml` of a protected EPUB: each kept font obfuscation with
-/// its algorithm and reference only, then one LCP entry per encrypted
-/// resource (LCP-2.2-1, LCP-2.2-5 to LCP-2.2-9).
+/// its algorithm and reference only, anything else it held, such as
+/// `Compression` or `Id`, left out, then one LCP entry per encrypted resource
+/// (LCP-2.2-1, LCP-2.2-5 to LCP-2.2-9).
 pub(crate) fn write(obfuscations: &[EncryptedDataEntry], lcp: &[LcpEntry]) -> String {
     let mut xml = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\

@@ -453,7 +453,14 @@ fn decrypt_stays_within_limits() {
 
     let zeros = vec![0u8; 4 << 20];
     let builder = EpubBuilder::epub3().entry(CHAPTER1, &zeros, Method::Stored);
-    let (key, _, output) = protected(&builder);
+    let key = ContentKey::generate().unwrap();
+    let mut output = Cursor::new(Vec::new());
+    let loose = Limits {
+        max_ratio: 2_000,
+        ..defaults
+    };
+    protect(Cursor::new(builder.build()), &mut output, &key, &loose).unwrap();
+    let output = output.into_inner();
     let limits = Limits {
         max_ratio: 10,
         ..defaults
@@ -486,6 +493,58 @@ fn decrypt_stays_within_limits() {
 }
 
 #[test]
+fn refuses_what_it_cannot_reproduce() {
+    let builder = EpubBuilder::epub3();
+    let (key, _, output) = protected(&builder);
+    let defaults = Limits::default();
+    #[track_caller]
+    fn assert_unsupported(epub: &[u8], key: &ContentKey) {
+        assert!(matches!(
+            decrypt_with(epub, key, &Limits::default()),
+            Err(PublicationError::Unreadable {
+                kind: Unreadable::UnsupportedEncryption,
+                entry: Some(_),
+            })
+        ));
+    }
+
+    let style = format!("URI=\"{STYLE}\"");
+    for name in ["mimetype", ENCRYPTION, LICENSE] {
+        let named = edit_encryption(&output, &style, &format!("URI=\"{name}\""));
+        assert_unsupported(&named, &key);
+        assert_unsupported(&append(&named, LICENSE, b"{}"), &key);
+    }
+    for child in ["<enc:EncryptedKey/>", "<ds:Signature/>", "<EncryptedData/>"] {
+        let other = edit_encryption(&output, "</encryption>", &format!("{child}</encryption>"));
+        assert_unsupported(&other, &key);
+        assert!(inspect(Cursor::new(&other), &defaults).is_ok());
+    }
+
+    let length = original_length(&builder, CHAPTER1);
+    for invalid in ["", "-1", "12 ", "1.5", "99999999999999999999"] {
+        let unparsable = edit_encryption(
+            &output,
+            &format!("OriginalLength=\"{length}\""),
+            &format!("OriginalLength=\"{invalid}\""),
+        );
+        assert_unsupported(&unparsable, &key);
+        let inspection = inspected(&unparsable);
+        assert_eq!(inspection.invalid_original_lengths, 1, "{invalid:?}");
+        let invalid_entries = inspection
+            .entries
+            .iter()
+            .filter(|entry| {
+                matches!(
+                    &entry.state,
+                    EntryState::Encrypted(resource) if resource.original_length.is_none()
+                )
+            })
+            .count();
+        assert_eq!(invalid_entries, 1, "{invalid:?}");
+    }
+}
+
+#[test]
 fn inspects_protected() {
     let builder = EpubBuilder::epub3();
     let (_, _, output) = protected(&builder);
@@ -496,6 +555,8 @@ fn inspects_protected() {
     assert_eq!(inspection.title.as_deref(), Some(TITLE));
     assert_eq!(inspection.renditions, [PACKAGE]);
     assert_eq!(inspection.remote_resources, 0);
+    assert_eq!(inspection.invalid_original_lengths, 0);
+    assert_eq!(inspection.unmatched_encrypted_data, 0);
 
     let written = common::zip_entries(&output);
     assert_eq!(inspection.entries.len(), written.len());
@@ -578,6 +639,20 @@ fn inspects_unprotected_and_foreign() {
     assert_eq!(resource.algorithm.as_deref(), Some(unknown));
     assert_eq!(resource.compression_method, None);
     assert_eq!(resource.original_length, None);
+
+    let epub = EpubBuilder::epub3()
+        .encryption_xml(&encryption_xml(&[
+            (IDPF, FONT),
+            (IDPF, "OEBPS/fonts/absent.otf"),
+            (unknown, "OEBPS/absent.xhtml"),
+        ]))
+        .build();
+    let inspection = inspected(&epub);
+    assert_eq!(inspection.unmatched_encrypted_data, 2);
+    assert_eq!(
+        inspection.entries.len(),
+        EpubBuilder::epub3().entries().len() + 1
+    );
 
     let epub = EpubBuilder::epub3()
         .encryption_xml(&encryption_xml(&[(IDPF, FONT), (unknown, FONT)]))

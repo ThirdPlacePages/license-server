@@ -7,6 +7,7 @@ use cbc::cipher::block_padding::Pkcs7;
 use cbc::cipher::{BlockModeDecrypt, KeyIvInit};
 use flate2::read::DeflateDecoder as ReadDeflateDecoder;
 use lcp_test_support::epub::EpubBuilder;
+use lcp_test_support::raw_zip::{RawEntry, RawZip};
 use zip::ZipArchive;
 
 use super::*;
@@ -202,6 +203,85 @@ fn copies_clear_entries() {
     );
     assert!(zip.by_name("OEBPS/").unwrap().is_dir());
     SafeArchive::open(Cursor::new(bytes), &Limits::default()).unwrap();
+}
+
+#[test]
+fn copying_deflates_a_deflated_entry_again() {
+    let content = resource(64 * 1024);
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::none());
+    encoder.write_all(&content).unwrap();
+    let uncompressed_blocks = encoder.finish().unwrap();
+    let mut entry = RawEntry::deflated("a.txt", &content);
+    entry.data.clone_from(&uncompressed_blocks);
+    let input = RawZip {
+        entries: vec![entry],
+        ..RawZip::default()
+    }
+    .build();
+
+    let mut source = SafeArchive::open(Cursor::new(input), &Limits::default()).unwrap();
+    let entry = source.entries()[0].clone();
+    let mut package = writer();
+    package.copy_entry(&mut source, &entry).unwrap();
+    let mut copy = archive(package.finish().unwrap().into_inner());
+    let (bytes, method) = raw_entry(&mut copy, "a.txt");
+    assert_eq!(method, CompressionMethod::Deflated);
+    assert_eq!(bytes, content);
+    assert_ne!(
+        copy.by_name("a.txt").unwrap().compressed_size(),
+        uncompressed_blocks.len() as u64
+    );
+}
+
+#[test]
+fn ratio_of_a_stored_entry_is_taken_against_its_whole_size() {
+    let mut plain = vec![0u8; 16 << 20];
+    plain.extend(resource(1 << 20));
+    let bytes = encrypted(&plain, true);
+    let limits = Limits::default();
+    assert!(!over_ratio(plain.len() as u64, bytes.len() as u64, &limits));
+
+    let decrypt = |stored| {
+        let mut out = Vec::new();
+        decrypt_stored_entry(
+            &mut bytes.as_slice(),
+            &key(),
+            Some(stored),
+            &mut out,
+            &limits,
+            &mut 0,
+            Some(3),
+        )
+        .map(|_| out)
+    };
+    assert_eq!(decrypt(bytes.len() as u64).unwrap(), plain);
+    assert!(matches!(
+        decrypt(0),
+        Err(PublicationError::LimitExceeded {
+            kind: LimitKind::Ratio
+        })
+    ));
+}
+
+#[test]
+fn measures_what_it_writes() {
+    let plain = resource(100 * 1024);
+    for deflate in [true, false] {
+        let mut package = writer();
+        let lengths = package
+            .encrypt_entry_measured(
+                "r",
+                &mut plain.as_slice(),
+                plain.len() as u64,
+                &key(),
+                deflate,
+                None,
+            )
+            .unwrap();
+        let mut zip = archive(package.finish().unwrap().into_inner());
+        assert_eq!(lengths.original, plain.len() as u64);
+        assert_eq!(lengths.encrypted, raw_entry(&mut zip, "r").0.len() as u64);
+    }
 }
 
 #[test]

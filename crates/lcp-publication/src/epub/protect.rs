@@ -9,14 +9,18 @@ use crate::epub::classify::{self, Treatment};
 use crate::epub::encryption_xml::{self, LcpEntry};
 use crate::epub::media::EPUB_MIMETYPE;
 use crate::epub::structure;
-use crate::error::{Hostile, PublicationError};
+use crate::error::{Hostile, LimitKind, PublicationError};
 use crate::limits::Limits;
-use crate::pipeline::PackageWriter;
+use crate::pipeline::{self, PackageWriter};
 use crate::protected::{ProtectedPublication, PublicationFormat};
+use crate::xml;
 use crate::zip_read::SafeArchive;
 
 const MIMETYPE_PATH: &str = "mimetype";
 const ENCRYPTION_PATH: &str = "META-INF/encryption.xml";
+const LICENSE_PATH: &str = "META-INF/license.lcpl";
+
+const WRITTEN_ENTRIES: usize = 2;
 
 /// Protects the EPUB `input` into an LCP-protected EPUB written to `output`,
 /// its resources encrypted under `key` (LCP §2).
@@ -46,12 +50,16 @@ const ENCRYPTION_PATH: &str = "META-INF/encryption.xml";
 ///
 /// - [`PublicationError::InputTooLarge`] over
 ///   [`Limits::max_input_bytes`], and [`PublicationError::LimitExceeded`] over
-///   any other limit.
+///   any other limit. The output is held to what [`decrypt`](super::decrypt())
+///   would refuse under the same limits: a resource deflated beyond
+///   [`Limits::max_ratio`], a `META-INF/encryption.xml` over the document and
+///   XML limits, and more entries than [`Limits::max_entries`].
 /// - [`PublicationError::Hostile`] or [`PublicationError::Unreadable`] when the
 ///   input is dangerous or cannot be read as an EPUB. An entry named like
-///   `mimetype` or `META-INF/encryption.xml` only after canonical
-///   normalisation and full case folding, without the exact name, is
-///   [`Hostile::AmbiguousReference`]: the output would hold both names.
+///   `mimetype`, `META-INF/encryption.xml` or `META-INF/license.lcpl` only
+///   after canonical normalisation and full case folding, without the exact
+///   name, is [`Hostile::AmbiguousReference`]: the publication would hold both
+///   names.
 /// - [`PublicationError::AlreadyProtected`] when it holds a licence or
 ///   encryption data other than font obfuscation, and
 ///   [`PublicationError::NothingToEncrypt`] when no resource would be
@@ -72,6 +80,15 @@ pub fn protect<R: Read + Seek, W: Write + Seek>(
     let structure = structure::read_structure(&mut archive, limits)?;
     let entries = archive.entries().to_vec();
     let plan = classify::plan_protection(&structure, &entries)?;
+    let output_entries = plan
+        .treatments
+        .iter()
+        .filter(|treatment| **treatment != Treatment::Rewrite)
+        .count()
+        .saturating_add(WRITTEN_ENTRIES);
+    if output_entries > limits.max_entries {
+        return Err(exceeded(LimitKind::Entries));
+    }
 
     let mut package = PackageWriter::new(output);
     let mimetype_modified = structure
@@ -91,7 +108,7 @@ pub fn protect<R: Read + Seek, W: Write + Seek>(
                 clear_resources = clear_resources.saturating_add(1);
             }
             Treatment::Encrypt { deflate } => {
-                let original_length = package.encrypt_entry(
+                let lengths = package.encrypt_entry_measured(
                     &entry.name,
                     &mut archive.reader(entry.index)?,
                     entry.size,
@@ -99,16 +116,20 @@ pub fn protect<R: Read + Seek, W: Write + Seek>(
                     deflate,
                     entry.last_modified,
                 )?;
+                if deflate && pipeline::over_ratio(lengths.original, lengths.encrypted, limits) {
+                    return Err(exceeded(LimitKind::Ratio));
+                }
                 encrypted.push(LcpEntry {
                     path: entry.name.clone(),
                     deflated: deflate,
-                    original_length,
+                    original_length: lengths.original,
                 });
             }
         }
     }
 
     let encryption = encryption_xml::write(&plan.obfuscations, &encrypted);
+    xml::parse(encryption.as_bytes(), limits, None)?;
     package.write_deflated(ENCRYPTION_PATH, encryption.as_bytes(), None)?;
     package.finish()?.flush().map_err(PublicationError::Io)?;
 
@@ -122,12 +143,13 @@ pub fn protect<R: Read + Seek, W: Write + Seek>(
     })
 }
 
-/// Refuses an entry whose name equals that of a file [`protect`] writes only
-/// after canonical normalisation and full case folding, while the exact name is
-/// absent (record 0018, decision 11): the output would hold two names that are
-/// the same to our own reader and to OCF.
+/// Refuses an entry whose name equals that of a file [`protect`] writes, or of
+/// the licence that is embedded later, only after canonical normalisation and
+/// full case folding, while the exact name is absent (record 0018,
+/// decision 11): the publication would hold two names that are the same to our
+/// own reader and to OCF.
 fn refuse_near_names<R: Read + Seek>(archive: &SafeArchive<R>) -> Result<(), PublicationError> {
-    for written in [MIMETYPE_PATH, ENCRYPTION_PATH] {
+    for written in [MIMETYPE_PATH, ENCRYPTION_PATH, LICENSE_PATH] {
         if archive.find(written).is_none()
             && let Some(near) = archive.find_caseless(written)
         {
@@ -138,4 +160,8 @@ fn refuse_near_names<R: Read + Seek>(archive: &SafeArchive<R>) -> Result<(), Pub
         }
     }
     Ok(())
+}
+
+fn exceeded(kind: LimitKind) -> PublicationError {
+    PublicationError::LimitExceeded { kind }
 }

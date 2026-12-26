@@ -73,10 +73,11 @@ pub(crate) fn plan_protection(
                 continue;
             };
             listings.entry(entry).or_default().push(item);
-            let is_cover_meta = item
-                .id
-                .as_ref()
-                .is_some_and(|id| rendition.cover_ids.contains(id));
+            let is_cover_meta = item.media_type.starts_with("image/")
+                && item
+                    .id
+                    .as_ref()
+                    .is_some_and(|id| rendition.cover_ids.contains(id));
             if is_cover_meta || kept_clear_by_lcp(item) {
                 clear_items.insert(entry);
             }
@@ -180,7 +181,11 @@ fn check_encryption(
         let font = data
             .entry
             .and_then(|entry| listings.get(&entry))
-            .is_some_and(|items| items.iter().all(|item| media::is_font(&item.media_type)));
+            .is_some_and(|items| {
+                items
+                    .iter()
+                    .all(|item| media::may_be_obfuscated(&item.media_type, &data.cipher_reference))
+            });
         if !font {
             return Err(PublicationError::Hostile {
                 kind: Hostile::ObfuscatedNonFont,

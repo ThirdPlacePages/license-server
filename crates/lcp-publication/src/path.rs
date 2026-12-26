@@ -73,6 +73,10 @@ fn valid_escapes(reference: &str) -> bool {
 /// Resolves `reference`, a relative URL, against `base_dir`, a directory of
 /// the container as [`directory_of`] gives it, into the entry name it means.
 ///
+/// Leading and trailing ASCII whitespace is trimmed first, as WHATWG URL
+/// parsing does; a tab, CR or LF left inside is [`Hostile::Reference`], since
+/// such a parser removes it and names another entry.
+///
 /// A reference with a scheme is [`Reference::Remote`] when `allow_remote`,
 /// and refused otherwise. A reference that is absolute-path or network-path,
 /// has an invalid percent escape, holds a NUL or a backslash or is not UTF-8
@@ -86,6 +90,10 @@ pub(crate) fn resolve(
     entry: Option<usize>,
 ) -> Result<Reference, PublicationError> {
     let refuse = |kind| Err(PublicationError::Hostile { kind, entry });
+    let reference = reference.trim_ascii();
+    if reference.contains(['\t', '\r', '\n']) {
+        return refuse(Hostile::Reference);
+    }
     if has_scheme(reference) {
         return if allow_remote {
             Ok(Reference::Remote)
@@ -235,6 +243,35 @@ mod tests {
     }
 
     #[test]
+    fn trims_whitespace_around_a_reference() {
+        for reference in [" a.xhtml", "a.xhtml ", "\t\r\n\u{c} a.xhtml \u{c}\n\r\t"] {
+            assert_eq!(local("OEBPS/", reference), "OEBPS/a.xhtml", "{reference:?}");
+        }
+        assert_eq!(local("OEBPS/", "a b.xhtml"), "OEBPS/a b.xhtml");
+        assert_eq!(local("OEBPS/", "%20a.xhtml%20"), "OEBPS/ a.xhtml ");
+        assert_eq!(
+            resolve("OEBPS/", " http://example.org/a ", true, None).ok(),
+            Some(Reference::Remote)
+        );
+        for reference in [
+            "a\tb.xhtml",
+            "a\nb.xhtml",
+            "a\rb.xhtml",
+            "a.xh\r\ntml",
+            ".\t./x",
+            "ht\ttp://example.org/a",
+            " /etc/passwd",
+            "\t\r\n ",
+        ] {
+            assert_eq!(
+                refused("OEBPS/", reference, true),
+                Hostile::Reference,
+                "{reference:?}"
+            );
+        }
+    }
+
+    #[test]
     fn encodes_references() {
         assert_eq!(
             encode("OEBPS/text/chapitre 3 é.xhtml"),
@@ -243,6 +280,10 @@ mod tests {
         assert_eq!(encode("100%.xhtml"), "100%25.xhtml");
         assert_eq!(encode("a:b"), "a%3Ab");
         assert_eq!(encode("a-b_c.d~e!$&'()*+,;=@f"), "a-b_c.d~e!$&'()*+,;=@f");
+        assert_eq!(
+            encode("OEBPS/image (1)+a,b.png"),
+            "OEBPS/image%20(1)+a,b.png"
+        );
         for path in [
             "OEBPS/text/chapitre 3 é.xhtml",
             "100%.xhtml",
@@ -250,6 +291,9 @@ mod tests {
             "a?b#c",
             "日本/語.xhtml",
             "x[1]{2}|^`\"<>.png",
+            "a+b;c,d=e&f'g(h).xhtml",
+            " spaced .xhtml ",
+            "tab\tline\n.xhtml",
         ] {
             assert_eq!(
                 resolve("", &encode(path), false, None).ok(),

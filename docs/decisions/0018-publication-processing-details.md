@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-26
+- Amended 2026-12-26 after the code review, by delegated decisions of the unsupervised run: what counts as an XML node (decision 1), internal DTD subsets (decision 1), references (decision 2), font media types (decision 3), the output layout and `mimetype` (decision 5), decryption's refusals (decision 8) and the EPUB 2 cover (decision 11).
 
 ## Context
 
@@ -30,12 +31,17 @@ Documents that bear on it:
 | Attributes per XML element | 64 |
 | Elements and text nodes per XML document | 100 000 |
 
-The last three are added to record 0013's list of limits.
+The last three are added to record 0013's list of limits. Whitespace that only separates elements is not a text node: it is neither kept nor counted.
+
+An XML document whose internal DTD subset declares attribute lists is refused, like one that declares entities: a reader that applies the DTD would see attribute defaults that ours does not.
+
+Every limit must be positive. Protection refuses an output that decryption would refuse under the same limits for its inflation ratio, its `encryption.xml` or its number of entries.
 
 ### 2. References
 
 - A manifest `href` with a URI scheme is a remote resource: it is left alone and never fetched.
 - `full-path`, `CipherReference` and a PDF manifest `href` must be local.
+- A reference is first trimmed of leading and trailing ASCII whitespace, as WHATWG URL parsing does, and rejected if it then holds a tab, CR or LF, which such a parser removes.
 - A reference is rejected if it is absolute-path (`/`) or network-path (`//`), holds a backslash or NUL after percent-decoding, has an invalid percent escape, leaves the container root after percent-decoding and dot-segment removal, or has a query or fragment (publication analysis, Hostile input, rows 2 and 4).
 
 ### 3. Obfuscated fonts
@@ -44,6 +50,7 @@ Delegated decision, 2026-12-26.
 
 - A font obfuscated with the IDPF algorithm (`http://www.idpf.org/2008/embedding`) or Adobe's (`http://ns.adobe.com/pdf/enc#RC`) keeps its entry and stays obfuscated, unencrypted by LCP, as the publication analysis (AMB-PUB-2) recommended. The three reading apps deobfuscate both, as read in their source. Record 0013 is amended to say so.
 - A resource is a font when a manifest lists it, and every manifest item listing it has one of these media types: `font/*`, `application/font-sfnt`, `application/font-woff`, `application/vnd.ms-opentype` (EPUB 3.3 core media types), or `application/x-font-ttf`, `application/x-font-otf`, `application/x-font-truetype`, `application/x-font-opentype` (common in EPUB 2).
+- Delegated decision of the unsupervised run, 2026-12-26: `application/x-font-woff`, `application/font-woff2`, `application/x-font-woff2` and `application/x-otf` are font media types too, and an item declared `application/octet-stream` whose entry name ends in `.ttf`, `.otf`, `.woff` or `.woff2`, ASCII case aside, is a font when an obfuscation entry names it. Books declaring these are otherwise refused.
 - An obfuscation entry naming anything else, or an entry no manifest lists, is rejected.
 - Two `EncryptedData` entries naming the same resource are rejected.
 
@@ -54,9 +61,9 @@ Each obfuscation entry is kept as an `EncryptedData` holding only its `Encryptio
 ### 5. Output layout of a protected EPUB
 
 - `mimetype` first, stored, with no extra field, always `application/epub+zip`.
-- Then the other entries in central-directory order: clear ones with their original ZIP method and bytes, encrypted ones stored. Directory entries are kept.
+- Then the other entries in central-directory order: clear ones with their original ZIP method and content, which is checked as it is read and, when deflated, deflated again; encrypted ones stored. Directory entries are kept.
 - `META-INF/encryption.xml` last, deflated.
-- An input `mimetype` other than `application/epub+zip`, byte for byte, is refused as unreadable. A missing one is accepted and written.
+- Delegated decision of the unsupervised run, 2026-12-26: an input `mimetype` may end in ASCII whitespace, such as a newline; one that otherwise differs from `application/epub+zip` is refused as unreadable. A missing one is accepted and written. The output's is exact.
 
 ### 6. Nothing to encrypt
 
@@ -72,7 +79,7 @@ A publication with nothing to encrypt is refused (`NothingToEncrypt`): its prote
 
 ### 8. Decryption output
 
-Decryption, for verification, writes an EPUB without LCP (`META-INF/license.lcpl` dropped, LCP entries removed from `encryption.xml`, the file removed when nothing is left) or the bare PDF.
+Decryption, for verification, writes an EPUB without LCP (`META-INF/license.lcpl` dropped, LCP entries removed from `encryption.xml`, the file removed when nothing is left) or the bare PDF. It refuses as unsupported an EPUB it would have to alter silently: an LCP entry naming `mimetype`, `META-INF/encryption.xml` or `META-INF/license.lcpl`, one whose `OriginalLength` is not an unsigned integer, or an `encryption.xml` with a child other than `EncryptedData`.
 
 ### 9. Crate dependencies
 
@@ -86,8 +93,8 @@ Errors name the kind and the entry index, never an entry name or a reference fro
 
 Delegated decision, 2026-12-26.
 
-- EPUB 2 cover ids are matched within their own package document.
-- A manifest item whose `href` names no entry, while an entry equal to it after canonical normalisation and full case folding exists, is rejected (`AmbiguousReference`): that entry would otherwise ship clear.
+- EPUB 2 cover ids are matched within their own package document, and keep an item clear only when its media type starts with `image/`.
+- A manifest item whose `href` names no entry, while an entry equal to it after canonical normalisation and full case folding exists, is rejected (`AmbiguousReference`): that entry would otherwise ship clear. So is an entry equal in that way to `mimetype`, `META-INF/encryption.xml` or `META-INF/license.lcpl` when the exact name is absent, since protection and licensing add those names.
 - Entries copied clear because no manifest lists them are counted in `ProtectedPublication::unlisted_clear_resources`.
 
 ### 12. ZIP names

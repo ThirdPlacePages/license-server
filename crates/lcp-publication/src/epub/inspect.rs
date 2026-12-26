@@ -33,6 +33,12 @@ pub struct EpubInspection {
     /// The number of manifest items, over all renditions, whose `href` is a
     /// remote URL.
     pub remote_resources: usize,
+    /// The number of `EncryptedData` whose `OriginalLength` is not an unsigned
+    /// integer, which the entries report as absent.
+    pub invalid_original_lengths: usize,
+    /// The number of `EncryptedData` that name no entry of the archive, which
+    /// no entry reports.
+    pub unmatched_encrypted_data: usize,
 }
 
 /// One entry of the archive.
@@ -118,6 +124,11 @@ pub fn inspect<R: Read + Seek>(
         .iter()
         .flat_map(|encryption| &encryption.data);
     let lcp_protected = data.clone().any(|data| Scheme::of(data) == Scheme::Lcp);
+    let invalid_original_lengths = data
+        .clone()
+        .filter(|data| data.invalid_original_length)
+        .count();
+    let unmatched_encrypted_data = data.clone().filter(|data| data.entry.is_none()).count();
     let declared: HashMap<usize, &EncryptedDataEntry> = data
         .filter_map(|data| data.entry.map(|index| (index, data)))
         .collect();
@@ -162,6 +173,8 @@ pub fn inspect<R: Read + Seek>(
         has_license: structure.license_entry.is_some(),
         lcp_protected,
         remote_resources,
+        invalid_original_lengths,
+        unmatched_encrypted_data,
     })
 }
 

@@ -8,7 +8,8 @@ pub const RATIO_FLOOR_BYTES: u64 = 1 << 20;
 pub const MAX_XML_DEPTH_CEILING: usize = 256;
 
 /// The limits a publication is read within. An operator may raise or lower
-/// each one.
+/// each one. Every limit must be positive: zero refuses publications that any
+/// positive value would accept, down to all of them.
 ///
 /// Going over [`Limits::max_input_bytes`] is
 /// [`InputTooLarge`](crate::error::PublicationError::InputTooLarge); going

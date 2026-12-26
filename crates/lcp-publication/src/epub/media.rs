@@ -67,12 +67,30 @@ pub(crate) fn is_font(normalised: &str) -> bool {
             normalised,
             "application/font-sfnt"
                 | "application/font-woff"
+                | "application/font-woff2"
                 | "application/vnd.ms-opentype"
                 | "application/x-font-ttf"
                 | "application/x-font-otf"
                 | "application/x-font-truetype"
                 | "application/x-font-opentype"
+                | "application/x-font-woff"
+                | "application/x-font-woff2"
+                | "application/x-otf"
         )
+}
+
+/// Whether the resource `name`, of normalised media type `normalised`, is a font
+/// that an obfuscation entry may name: its media type is a font's, or it is
+/// `application/octet-stream` and `name` has a font's extension (record 0018,
+/// decision 3).
+pub(crate) fn may_be_obfuscated(normalised: &str, name: &str) -> bool {
+    is_font(normalised)
+        || (normalised == "application/octet-stream"
+            && name.rsplit_once('.').is_some_and(|(_, extension)| {
+                ["ttf", "otf", "woff", "woff2"]
+                    .iter()
+                    .any(|font| font.eq_ignore_ascii_case(extension))
+            }))
 }
 
 /// Whether `algorithm` is a font obfuscation algorithm, IDPF's or Adobe's.
@@ -115,9 +133,27 @@ mod tests {
             "font/otf",
             "application/vnd.ms-opentype",
             "application/x-font-ttf",
+            "application/x-font-woff",
+            "application/font-woff2",
+            "application/x-font-woff2",
+            "application/x-otf",
         ] {
             assert!(is_font(font), "{font}");
         }
+        for name in ["a.ttf", "b/c.OTF", "d.Woff", "e.wOfF2"] {
+            assert!(
+                may_be_obfuscated("application/octet-stream", name),
+                "{name}"
+            );
+            assert!(!may_be_obfuscated("application/xhtml+xml", name), "{name}");
+        }
+        for name in ["a.bin", "ttf", "a.ttf.xhtml", "a.ttf/b", "a.ttc", ""] {
+            assert!(
+                !may_be_obfuscated("application/octet-stream", name),
+                "{name}"
+            );
+        }
+        assert!(may_be_obfuscated("font/ttf", "a.bin"));
         for other in [
             "application/xhtml+xml",
             "image/png",

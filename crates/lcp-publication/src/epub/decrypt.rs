@@ -21,6 +21,8 @@ const MIMETYPE_PATH: &str = "mimetype";
 const ENCRYPTION_PATH: &str = "META-INF/encryption.xml";
 const LICENSE_PATH: &str = "META-INF/license.lcpl";
 
+const NOT_DECRYPTED: [&str; 3] = [MIMETYPE_PATH, ENCRYPTION_PATH, LICENSE_PATH];
+
 /// How an `EncryptedData` of `encryption.xml` protects its resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Scheme {
@@ -94,14 +96,21 @@ struct Plan {
     resources: HashMap<usize, Resource>,
 }
 
-/// Refuses, in document order, an `EncryptedData` that is neither a font
-/// obfuscation nor an LCP resource this crate decrypts, or that names no
-/// entry.
+/// Refuses an `EncryptedKey` or any other child than `EncryptedData`, then, in
+/// document order, an `EncryptedData` that is neither a font obfuscation nor an
+/// LCP resource this crate decrypts, that names a file the output writes or
+/// leaves out, or that names no entry.
 fn plan(encryption: Option<&EncryptionXml>) -> Result<Plan, PublicationError> {
     let mut plan = Plan::default();
     let Some(encryption) = encryption else {
         return Ok(plan);
     };
+    if encryption.has_encrypted_key || encryption.has_other_children {
+        return Err(PublicationError::Unreadable {
+            kind: Unreadable::UnsupportedEncryption,
+            entry: Some(encryption.entry),
+        });
+    }
     for data in &encryption.data {
         let unsupported = || PublicationError::Unreadable {
             kind: Unreadable::UnsupportedEncryption,
@@ -110,6 +119,11 @@ fn plan(encryption: Option<&EncryptionXml>) -> Result<Plan, PublicationError> {
         match Scheme::of(data) {
             Scheme::Obfuscation => plan.obfuscations.push(data.clone()),
             Scheme::Lcp if data.algorithm.as_deref() == Some(AES256_CBC_URI) => {
+                if data.invalid_original_length
+                    || NOT_DECRYPTED.contains(&data.cipher_reference.as_str())
+                {
+                    return Err(unsupported());
+                }
                 let inflate = match data.compression_method.as_deref() {
                     None | Some("0") => false,
                     Some("8") => true,
@@ -174,7 +188,10 @@ fn refuse_near_mimetype<R: Read + Seek>(archive: &SafeArchive<R>) -> Result<(), 
 ///   `max_ratio` each resource against its encrypted bytes.
 /// - [`Unreadable::UnsupportedEncryption`] for an `EncryptedData` that is
 ///   neither a font obfuscation nor LCP with AES-256-CBC and a `Compression`
-///   `Method` of `0` or `8`, or none.
+///   `Method` of `0` or `8`, or none; for an LCP one that names `mimetype`,
+///   `META-INF/encryption.xml` or `META-INF/license.lcpl`, or whose
+///   `OriginalLength` is not an unsigned integer; and for an `encryption.xml`
+///   with an `EncryptedKey` or another child than `EncryptedData`.
 /// - [`PublicationError::Decryption`] when an encrypted entry is missing, the
 ///   key is wrong or the data damaged, or a resource does not have its
 ///   `OriginalLength`.
@@ -204,7 +221,7 @@ pub fn decrypt<R: Read + Seek, W: Write + Seek>(
     let mut total = 0u64;
     let mut decrypted_resources = 0usize;
     for entry in &entries {
-        if [MIMETYPE_PATH, ENCRYPTION_PATH, LICENSE_PATH].contains(&entry.name.as_str()) {
+        if NOT_DECRYPTED.contains(&entry.name.as_str()) {
             continue;
         }
         let Some(resource) = plan.resources.get(&entry.index) else {
@@ -217,10 +234,10 @@ pub fn decrypt<R: Read + Seek, W: Write + Seek>(
             resource.original_length.unwrap_or(limits.max_entry_bytes),
             entry.last_modified,
         )?;
-        let written = pipeline::decrypt_entry(
+        let written = pipeline::decrypt_stored_entry(
             &mut archive.reader(entry.index)?,
             key,
-            resource.inflate,
+            resource.inflate.then_some(entry.compressed_size),
             sink,
             limits,
             &mut total,

@@ -16,8 +16,8 @@ use std::io::{Cursor, Read};
 
 use flate2::read::DeflateDecoder;
 use lcp_crypto::secret::ContentKey;
-use lcp_publication::epub::protect;
-use lcp_publication::error::{Hostile, Protection, PublicationError};
+use lcp_publication::epub::{decrypt, protect};
+use lcp_publication::error::{Hostile, LimitKind, Protection, PublicationError};
 use lcp_publication::limits::Limits;
 use lcp_publication::protected::{ProtectedPublication, PublicationFormat};
 use lcp_test_support::epub::{EpubBuilder, Method};
@@ -349,6 +349,11 @@ fn obfuscation_xml(algorithm: &str, uri: &str) -> String {
   <e:EncryptedData Id="font">
     <e:EncryptionMethod Algorithm="{algorithm}"/>
     <e:CipherData><e:CipherReference URI="{uri}"/></e:CipherData>
+    <e:EncryptionProperties>
+      <e:EncryptionProperty xmlns:c="http://www.idpf.org/2016/encryption#compression">
+        <c:Compression Method="8" OriginalLength="not a number"/>
+      </e:EncryptionProperty>
+    </e:EncryptionProperties>
   </e:EncryptedData>
 </encryption>"#
     )
@@ -399,10 +404,10 @@ fn keeps_obfuscated_font() {
 
 #[test]
 fn escapes_names_in_encryption_xml() {
-    let name = "OEBPS/text/a&b's.xhtml";
+    let name = "OEBPS/text/a&b's+(c,d).xhtml";
     let builder = EpubBuilder::epub3().item(
         name,
-        "text/a&b's.xhtml",
+        "text/a&b's+(c,d).xhtml",
         "application/xhtml+xml",
         None,
         b"<html/>",
@@ -523,6 +528,14 @@ fn refuses_near_names_of_written_entries() {
             EpubBuilder::epub3().entry("META-INF/Encryption.xml", b"x", Method::Deflated),
             "META-INF/Encryption.xml",
         ),
+        (
+            EpubBuilder::epub3().entry("META-INF/License.lcpl", b"x", Method::Deflated),
+            "META-INF/License.lcpl",
+        ),
+        (
+            EpubBuilder::epub3().entry("meta-inf/LICENSE.LCPL", b"x", Method::Stored),
+            "meta-inf/LICENSE.LCPL",
+        ),
     ];
     for (builder, name) in cases {
         let input = builder.build();
@@ -538,6 +551,98 @@ fn refuses_near_names_of_written_entries() {
             other => panic!("{name}: {:?}", other.map(|_| ())),
         }
     }
+}
+
+#[track_caller]
+fn assert_limit(input: &[u8], limits: &Limits, expected: LimitKind) {
+    let key = ContentKey::from_bytes([7; 32]);
+    match protect_with(input, &key, limits) {
+        Err(PublicationError::LimitExceeded { kind }) => assert_eq!(kind, expected),
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+}
+
+#[track_caller]
+fn assert_round_trip(input: &[u8], limits: &Limits) {
+    let key = ContentKey::from_bytes([7; 32]);
+    let (_, output) = protect_with(input, &key, limits).unwrap();
+    let mut decrypted = Cursor::new(Vec::new());
+    decrypt(Cursor::new(output), &key, &mut decrypted, limits).unwrap();
+}
+
+#[test]
+fn refuses_a_ratio_that_decryption_would_refuse() {
+    let chapter = "OEBPS/text/chapter1.xhtml";
+    let zeros = vec![0u8; 4 << 20];
+    let input = EpubBuilder::epub3()
+        .entry(chapter, &zeros, Method::Stored)
+        .build();
+    let defaults = Limits::default();
+    assert_limit(&input, &defaults, LimitKind::Ratio);
+    let loose = Limits {
+        max_ratio: 2_000,
+        ..defaults
+    };
+    assert_round_trip(&input, &loose);
+
+    let mut mostly_zeros = zeros.clone();
+    mostly_zeros.resize(16 << 20, 0);
+    mostly_zeros.extend(pseudo_random(1 << 20));
+    let input = EpubBuilder::epub3()
+        .entry(chapter, &mostly_zeros, Method::Stored)
+        .build();
+    assert_round_trip(&input, &defaults);
+
+    let input = EpubBuilder::epub3()
+        .entry(chapter, &zeros[..1 << 20], Method::Stored)
+        .build();
+    assert_round_trip(&input, &defaults);
+}
+
+#[test]
+fn refuses_an_encryption_xml_that_decryption_would_refuse() {
+    let input = EpubBuilder::epub3().build();
+    let defaults = Limits::default();
+    let bytes = |max_document_bytes| Limits {
+        max_document_bytes,
+        ..defaults
+    };
+    assert_limit(&input, &bytes(3_000), LimitKind::DocumentBytes);
+    assert_round_trip(&input, &bytes(8_000));
+    let nodes = |max_xml_nodes| Limits {
+        max_xml_nodes,
+        ..defaults
+    };
+    assert_limit(&input, &nodes(63), LimitKind::XmlNodes);
+    assert_round_trip(&input, &nodes(64));
+}
+
+#[test]
+fn refuses_more_entries_than_decryption_would_accept() {
+    let entries = |max_entries| Limits {
+        max_entries,
+        ..Limits::default()
+    };
+    for builder in [EpubBuilder::epub3(), EpubBuilder::epub3().mimetype(None)] {
+        let input = builder.build();
+        let written = if builder.entries()[0].0 == "mimetype" {
+            builder.entries().len() + 1
+        } else {
+            builder.entries().len() + 2
+        };
+        assert_limit(&input, &entries(written - 1), LimitKind::Entries);
+        assert_round_trip(&input, &entries(written));
+    }
+}
+
+#[test]
+fn writes_an_exact_mimetype() {
+    let builder = EpubBuilder::epub3().mimetype(Some(b"application/epub+zip\r\n"));
+    let (_, _, _, output) = protected(&builder);
+    assert_eq!(
+        common::zip_entries(&output)[0],
+        ("mimetype".to_owned(), 0, b"application/epub+zip".to_vec())
+    );
 }
 
 /// `length` bytes from a xorshift64 generator.

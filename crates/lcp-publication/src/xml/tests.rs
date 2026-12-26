@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use lcp_test_support::epub::{EpubBuilder, PACKAGE_PATH};
 use proptest::prelude::*;
 
@@ -127,6 +129,202 @@ fn refuses_entities() {
     for xml in ["<a>&undeclared;</a>", r#"<a b="&undeclared;"/>"#] {
         assert_error(parse_str(xml), &h(Hostile::XmlUndeclaredEntity));
     }
+}
+
+#[test]
+fn refuses_attribute_list_declarations() {
+    for xml in [
+        r#"<!DOCTYPE a [<!ATTLIST a b CDATA "c">]><a/>"#,
+        r#"<!DOCTYPE container [<!ATTLIST rootfile full-path CDATA #FIXED "x.opf">]><container/>"#,
+        r#"<!DOCTYPE a [<!ELEMENT a EMPTY> <!ATTLIST a b ID #IMPLIED>]><a/>"#,
+    ] {
+        assert_error(parse_str(xml), &h(Hostile::XmlEntityDeclaration));
+    }
+    assert!(parse_str("<!DOCTYPE a [<!ELEMENT a EMPTY>]><a/>").is_ok());
+}
+
+#[test]
+fn refuses_characters_xml_does_not_allow() {
+    for c in [
+        '\u{1}', '\u{8}', '\u{B}', '\u{C}', '\u{1F}', '\u{FFFE}', '\u{FFFF}',
+    ] {
+        for xml in [
+            format!("<a>x{c}</a>"),
+            format!("<a b='{c}'/>"),
+            format!("<a><!-- {c} --></a>"),
+            format!("<a><![CDATA[{c}]]></a>"),
+            format!("<a xmlns='u{c}'/>"),
+            format!("<a/>{c}"),
+        ] {
+            assert_error(parse_str(&xml), &malformed());
+            assert_error(
+                parse(&utf16(&xml, false), &Limits::default(), ENTRY),
+                &malformed(),
+            );
+        }
+    }
+    assert!(parse_str("<a>\t\r\n \u{7F}\u{85}\u{FEFF}\u{FFFD}\u{10000}</a>").is_ok());
+}
+
+#[test]
+fn refuses_two_attributes_with_one_expanded_name() {
+    for xml in [
+        r#"<a xmlns:p="u" xmlns:q="u" p:b="1" q:b="2"/>"#,
+        r#"<a p:b="1" q:b="2" xmlns:p="u" xmlns:q="u"/>"#,
+        r#"<r xmlns:p="u"><a xmlns:q="&#117;" p:b="1" q:b="2"/></r>"#,
+    ] {
+        assert_error(parse_str(xml), &malformed());
+    }
+    let root =
+        parse_str(r#"<a xmlns="u" xmlns:p="u" xmlns:q="v" b="1" p:b="2" q:b="3"/>"#).unwrap();
+    assert_eq!(root.attributes.len(), 3);
+}
+
+#[test]
+fn resolves_namespaces_in_scope() {
+    let root = parse_str(
+        r#"<a xmlns="one" xmlns:p="two"><b xmlns="" xmlns:p="three"><p:c/></b><p:d/><e/></a>"#,
+    )
+    .unwrap();
+    let unbound = root.child(None, "b").unwrap();
+    assert!(unbound.child(Some("three"), "c").is_some());
+    assert!(root.child(Some("two"), "d").is_some());
+    assert!(root.child(Some("one"), "e").is_some());
+    for xml in [
+        r#"<a><b xmlns:p="u"/><p:c/></a>"#,
+        r#"<a><b xmlns:p="u"></b><c p:d="1"/></a>"#,
+        r#"<a xmlns:p="u"><b xmlns:p=""><p:c/></b></a>"#,
+        r#"<:a/>"#,
+    ] {
+        assert_error(parse_str(xml), &malformed());
+    }
+    let xinclude = r#"<a xmlns:xi="http://www.w3.org/2001/&#88;Include"><xi:include/></a>"#;
+    assert_error(parse_str(xinclude), &h(Hostile::XmlInclude));
+}
+
+#[test]
+fn shares_one_copy_of_each_namespace() {
+    let default = "u".repeat(1 << 20);
+    let prefixed = "v".repeat(1 << 16);
+    let children = r#"<c p:x="1"/>"#.repeat(50_000);
+    let xml = format!(
+        r#"<r xmlns="{default}" xmlns:p="{prefixed}">{children}<c xmlns="{default}" xmlns:q="{prefixed}" q:x="1"/></r>"#
+    );
+    let root = parse_str(&xml).unwrap();
+    let element_namespace = root.namespace.clone().unwrap();
+    assert_eq!(*element_namespace, *default);
+    let attribute_namespace = root
+        .child(Some(&default), "c")
+        .and_then(|child| child.attributes.first())
+        .and_then(|attribute| attribute.namespace.clone())
+        .unwrap();
+    assert_eq!(*attribute_namespace, *prefixed);
+
+    let mut seen = 0;
+    for child in root.children.iter().filter_map(|node| match node {
+        Node::Element(element) => Some(element),
+        Node::Text(_) => None,
+    }) {
+        assert!(Rc::ptr_eq(
+            child.namespace.as_ref().unwrap(),
+            &element_namespace
+        ));
+        assert!(Rc::ptr_eq(
+            child.attributes[0].namespace.as_ref().unwrap(),
+            &attribute_namespace
+        ));
+        seen += 1;
+    }
+    assert_eq!(seen, 50_001);
+}
+
+fn texts(element: &Element) -> Vec<&str> {
+    element
+        .children
+        .iter()
+        .filter_map(|node| match node {
+            Node::Text(text) => Some(text.as_str()),
+            Node::Element(_) => None,
+        })
+        .collect()
+}
+
+#[test]
+fn drops_whitespace_that_only_separates_elements() {
+    let root = parse_str(
+        "<r>\n  <a/>\r\n  <!-- c -->\n  <b> <c/> </b>\n  <d> </d><e>\n<!-- c --> </e>\n</r>",
+    )
+    .unwrap();
+    assert!(texts(&root).is_empty());
+    assert!(texts(root.child(None, "a").unwrap()).is_empty());
+    assert!(texts(root.child(None, "b").unwrap()).is_empty());
+    assert_eq!(root.child(None, "d").unwrap().text(), " ");
+    assert_eq!(root.child(None, "e").unwrap().text(), "\n ");
+
+    for (xml, expected) in [
+        ("<a>  x  </a>", "  x  "),
+        ("<a> &amp; </a>", " & "),
+        ("<a> &#32; </a>", "   "),
+        ("<a> <![CDATA[ ]]> </a>", "   "),
+        ("<a> <!-- c --> x</a>", "  x"),
+    ] {
+        assert_eq!(texts(&parse_str(xml).unwrap()), [expected], "{xml}");
+    }
+    for (xml, expected) in [
+        ("<a> &amp; <b/> </a>", " & "),
+        ("<a> <![CDATA[x]]> <b/> </a>", " x "),
+        ("<a> <b/> x</a>", " x"),
+        ("<a>x <b/> </a>", "x "),
+    ] {
+        assert_eq!(texts(&parse_str(xml).unwrap()), [expected], "{xml}");
+    }
+
+    let nodes = |max_xml_nodes| Limits {
+        max_xml_nodes,
+        ..Limits::default()
+    };
+    assert!(parse(b"<a> <b/> <b/> </a>", &nodes(3), ENTRY).is_ok());
+    assert!(parse(b"<a> </a>", &nodes(2), ENTRY).is_ok());
+    assert_error(
+        parse(b"<a> </a>", &nodes(1), ENTRY),
+        &over(LimitKind::XmlNodes),
+    );
+    assert_error(
+        parse(b"<a> &amp;</a>", &nodes(1), ENTRY),
+        &over(LimitKind::XmlNodes),
+    );
+}
+
+#[test]
+fn reads_a_large_indented_encryption_document() {
+    let data: String = (0..10_000)
+        .map(|n| {
+            format!(
+                r#"  <enc:EncryptedData>
+    <enc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes256-cbc"/>
+    <ds:KeyInfo>
+      <ds:RetrievalMethod URI="license.lcpl#/encryption/content_key"/>
+    </ds:KeyInfo>
+    <enc:CipherData>
+      <enc:CipherReference URI="OEBPS/{n}.xhtml"/>
+    </enc:CipherData>
+    <enc:EncryptionProperties>
+      <enc:EncryptionProperty xmlns:comp="http://www.idpf.org/2016/encryption#compression">
+        <comp:Compression Method="8" OriginalLength="1000"/>
+      </enc:EncryptionProperty>
+    </enc:EncryptionProperties>
+  </enc:EncryptedData>
+"#
+            )
+        })
+        .collect();
+    let document = format!(
+        r#"<encryption xmlns="{CONTAINER_NS}" xmlns:enc="http://www.w3.org/2001/04/xmlenc#"
+    xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+{data}</encryption>"#
+    );
+    let root = parse_str(&document).unwrap();
+    assert_eq!(root.children.len(), 10_000);
 }
 
 #[test]

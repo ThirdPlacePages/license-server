@@ -133,6 +133,96 @@ fn reads_sample() {
 }
 
 #[test]
+fn accepts_a_mimetype_with_trailing_whitespace() {
+    for mimetype in [
+        &b"application/epub+zip\n"[..],
+        b"application/epub+zip\r\n",
+        b"application/epub+zip \t\x0c",
+    ] {
+        let builder = EpubBuilder::epub3().mimetype(Some(mimetype));
+        assert!(read(&builder).1.is_ok(), "{mimetype:?}");
+    }
+}
+
+#[test]
+fn reads_every_manifest_and_metadata() {
+    let package = r#"<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <meta name="cover" content="first"/>
+    <dc:title> </dc:title>
+  </metadata>
+  <manifest>
+    <item id="a" href="text/chapter1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>From the second</dc:title>
+    <meta name="cover" content="second"/>
+  </metadata>
+  <manifest>
+    <item id="b" href="text/chapter2.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+</package>"#;
+    let builder = EpubBuilder::epub3().package_document(package);
+    let structure = read(&builder).1.unwrap();
+    let rendition = &structure.renditions[0];
+    assert_eq!(rendition.title.as_deref(), Some("From the second"));
+    assert_eq!(rendition.cover_ids, ["first", "second"]);
+    let ids: Vec<_> = rendition
+        .items
+        .iter()
+        .filter_map(|item| item.id.as_deref())
+        .collect();
+    assert_eq!(ids, ["a", "b"]);
+}
+
+#[test]
+fn trims_whitespace_around_references() {
+    let rootfile = r#"<rootfile full-path=" OEBPS/package.opf "/>"#;
+    let builder = EpubBuilder::epub3()
+        .container_xml(&container_with(rootfile))
+        .item("OEBPS/x.xhtml", " x.xhtml\n", XHTML, None, b"<x/>")
+        .encryption_xml(&lcp_example(" OEBPS/x.xhtml ", "1"));
+    let (archive, structure) = read(&builder);
+    let structure = structure.unwrap();
+    let x = index(&archive, "OEBPS/x.xhtml");
+    let item = structure.renditions[0].items.last().unwrap();
+    assert_eq!(item.entry, Some(x));
+    assert_eq!(structure.encryption.unwrap().data[0].entry, Some(x));
+
+    let builder = EpubBuilder::epub3().item("OEBPS/x.xhtml", "x&#10;.xhtml", XHTML, None, b"<x/>");
+    let package = builder
+        .entries()
+        .into_iter()
+        .find(|(name, _)| name == PACKAGE_PATH)
+        .unwrap()
+        .1;
+    let package = String::from_utf8(package)
+        .unwrap()
+        .replace("&amp;#10;", "&#10;");
+    let builder = builder.package_document(&package);
+    let (archive, structure) = read(&builder);
+    assert_error(
+        structure,
+        &hostile_at(Hostile::Reference, index(&archive, PACKAGE_PATH)),
+    );
+}
+
+#[test]
+fn reads_a_container_with_many_rootfiles() {
+    let path = |n: u32| format!("OEBPS/{n:06}.opf");
+    let rootfiles: String = (0..99_000)
+        .chain([0, 98_999])
+        .map(|n| format!(r#"<rootfile full-path="{}"/>"#, path(n)))
+        .collect();
+    let builder = EpubBuilder::epub3().container_xml(&container_with(&rootfiles));
+    let mut archive = open(&builder);
+    let container = index(&archive, CONTAINER);
+    let paths = read_container(&mut archive, container, &Limits::default()).unwrap();
+    assert_eq!(paths, (0..99_000).map(path).collect::<Vec<_>>());
+}
+
+#[test]
 fn reads_encryption_xml() {
     let builder =
         EpubBuilder::epub3().encryption_xml(&lcp_example("OEBPS/images/figure.png", "450100"));
@@ -150,6 +240,7 @@ fn reads_encryption_xml() {
             retrieval_type: Some(LCP_RETRIEVAL_TYPE.to_owned()),
             compression_method: Some("0".to_owned()),
             original_length: Some(450_100),
+            invalid_original_length: false,
         }]
     );
 
@@ -158,6 +249,14 @@ fn reads_encryption_xml() {
     assert_eq!(data[0].cipher_reference, "absent file.png");
     assert_eq!(data[0].entry, None);
     assert_eq!(data[0].original_length, None);
+    assert!(data[0].invalid_original_length);
+
+    let builder = EpubBuilder::epub3().encryption_xml(&encryption_with(
+        r#"<enc:EncryptedData><enc:CipherData><enc:CipherReference URI="a"/></enc:CipherData></enc:EncryptedData>"#,
+    ));
+    let data = read(&builder).1.unwrap().encryption.unwrap().data;
+    assert_eq!(data[0].original_length, None);
+    assert!(!data[0].invalid_original_length);
 
     let builder = EpubBuilder::epub3().encryption_xml(&encryption_with(
         r#"<enc:EncryptedKey/><ds:Signature/>
@@ -228,15 +327,22 @@ fn refuses_unreadable() {
         ),
     );
 
-    let builder = EpubBuilder::epub3().mimetype(Some(b"application/epub+zip\n"));
-    let (archive, structure) = read(&builder);
-    assert_error(
-        structure,
-        &unreadable_at(
-            Unreadable::InvalidMimetype,
-            Some(index(&archive, "mimetype")),
-        ),
-    );
+    for mimetype in [
+        &b" application/epub+zip"[..],
+        b"application/epub+zip\0",
+        b"application/epub+zip\nx",
+        b"\n",
+    ] {
+        let builder = EpubBuilder::epub3().mimetype(Some(mimetype));
+        let (archive, structure) = read(&builder);
+        assert_error(
+            structure,
+            &unreadable_at(
+                Unreadable::InvalidMimetype,
+                Some(index(&archive, "mimetype")),
+            ),
+        );
+    }
 
     let builder = EpubBuilder::epub3()
         .package_document(r#"<html xmlns="http://www.w3.org/1999/xhtml"><body/></html>"#);

@@ -49,6 +49,22 @@ fn needs_zip64(len: u64, deflate: bool, encrypt: bool) -> bool {
     len >= ZIP64_THRESHOLD || data.is_none_or(|n| n >= ZIP64_THRESHOLD)
 }
 
+/// Whether `inflated` bytes from `compressed` ones are over
+/// [`Limits::max_ratio`], which is checked past [`RATIO_FLOOR_BYTES`].
+pub(crate) fn over_ratio(inflated: u64, compressed: u64, limits: &Limits) -> bool {
+    inflated > RATIO_FLOOR_BYTES && inflated > limits.max_ratio.saturating_mul(compressed.max(1))
+}
+
+/// The sizes of a resource that [`PackageWriter::encrypt_entry_measured`]
+/// wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct EncryptedLengths {
+    /// The bytes read from the source, the resource's `OriginalLength`.
+    pub original: u64,
+    /// The bytes of the entry: IV and ciphertext.
+    pub encrypted: u64,
+}
+
 /// The size of the buffer decryption copies through.
 const COPY_BUFFER: usize = 8 * 1024;
 
@@ -134,8 +150,9 @@ impl<W: Write + Seek> PackageWriter<W> {
     }
 
     /// Copies `entry` of `archive` under the same name, method and
-    /// modification time, its bytes streamed through the checks of
-    /// [`SafeArchive::reader`].
+    /// modification time. Its content is streamed through the checks of
+    /// [`SafeArchive::reader`], which inflates a deflated entry, and is then
+    /// deflated again: the content is kept, not the compressed bytes.
     pub fn copy_entry<R: Read + Seek>(
         &mut self,
         archive: &mut SafeArchive<R>,
@@ -191,6 +208,21 @@ impl<W: Write + Seek> PackageWriter<W> {
         deflate: bool,
         modified: Option<zip::DateTime>,
     ) -> Result<u64, PublicationError> {
+        self.encrypt_entry_measured(name, source, source_len, key, deflate, modified)
+            .map(|lengths| lengths.original)
+    }
+
+    /// [`PackageWriter::encrypt_entry`], also returning the size of the entry
+    /// written.
+    pub fn encrypt_entry_measured(
+        &mut self,
+        name: &str,
+        source: &mut dyn Read,
+        source_len: u64,
+        key: &ContentKey,
+        deflate: bool,
+        modified: Option<zip::DateTime>,
+    ) -> Result<EncryptedLengths, PublicationError> {
         self.start(
             name,
             false,
@@ -201,8 +233,12 @@ impl<W: Write + Seek> PackageWriter<W> {
             inner: source,
             read: 0,
         };
+        let mut sink = CountedWriter {
+            inner: &mut self.zip,
+            written: 0,
+        };
         let failed = |e| PublicationError::from_io(e, None);
-        let encryptor = ResourceEncryptor::new(key, &mut self.zip)?;
+        let encryptor = ResourceEncryptor::new(key, &mut sink)?;
         if deflate {
             let mut encoder = DeflateEncoder::new(encryptor, Compression::default());
             io::copy(&mut counted, &mut encoder).map_err(failed)?;
@@ -212,7 +248,10 @@ impl<W: Write + Seek> PackageWriter<W> {
             io::copy(&mut counted, &mut encryptor).map_err(failed)?;
             encryptor.finish().map_err(failed)?;
         }
-        Ok(counted.read)
+        Ok(EncryptedLengths {
+            original: counted.read,
+            encrypted: sink.written,
+        })
     }
 
     /// Writes the central directory and returns the output.
@@ -244,6 +283,25 @@ impl Read for Counted<'_> {
             .read
             .saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
         Ok(n)
+    }
+}
+
+struct CountedWriter<W: Write> {
+    inner: W,
+    written: u64,
+}
+
+impl<W: Write> Write for CountedWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = self.inner.write(buf)?;
+        self.written = self
+            .written
+            .saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
     }
 }
 
@@ -297,6 +355,30 @@ pub(crate) fn decrypt_entry(
     total: &mut u64,
     entry: Option<usize>,
 ) -> Result<u64, PublicationError> {
+    decrypt_stored_entry(
+        source,
+        key,
+        inflate.then_some(0),
+        sink,
+        limits,
+        total,
+        entry,
+    )
+}
+
+/// [`decrypt_entry`] for a resource whose ZIP entry is known: with
+/// `inflate_from`, the compressed size of that entry, it is inflated, and
+/// [`Limits::max_ratio`] is taken against that whole size, so that what
+/// protection accepted is accepted here whatever the order of its content.
+pub(crate) fn decrypt_stored_entry(
+    source: &mut dyn Read,
+    key: &ContentKey,
+    inflate_from: Option<u64>,
+    sink: &mut dyn Write,
+    limits: &Limits,
+    total: &mut u64,
+    entry: Option<usize>,
+) -> Result<u64, PublicationError> {
     let encrypted = Cell::new(0u64);
     let source_error = Cell::new(None);
     let decryptor = ResourceDecryptor::new(
@@ -312,11 +394,12 @@ pub(crate) fn decrypt_entry(
         limits,
         total,
         encrypted: &encrypted,
+        stored: inflate_from.unwrap_or_default(),
         source_error: &source_error,
         entry,
         written: 0,
     };
-    if inflate {
+    if inflate_from.is_some() {
         let mut decoder = DeflateDecoder::new(BufReader::new(decryptor));
         pump.copy(&mut decoder, true)?;
         let mut rest = decoder.into_inner();
@@ -342,6 +425,7 @@ struct Pump<'a> {
     limits: &'a Limits,
     total: &'a mut u64,
     encrypted: &'a Cell<u64>,
+    stored: u64,
     source_error: &'a Cell<Option<io::Error>>,
     entry: Option<usize>,
     written: u64,
@@ -376,11 +460,11 @@ impl Pump<'_> {
         if *self.total > self.limits.max_total_bytes {
             return exceeded(LimitKind::TotalBytes);
         }
-        let ratio_cap = self
-            .limits
-            .max_ratio
-            .saturating_mul(self.encrypted.get().max(1));
-        if self.written > RATIO_FLOOR_BYTES && self.written > ratio_cap {
+        if over_ratio(
+            self.written,
+            self.stored.max(self.encrypted.get()),
+            self.limits,
+        ) {
             return exceeded(LimitKind::Ratio);
         }
         Ok(())

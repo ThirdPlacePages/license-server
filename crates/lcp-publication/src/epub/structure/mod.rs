@@ -6,6 +6,7 @@
 //! document goes through [`xml::parse`] and every reference through
 //! [`path::resolve`]; errors carry the index of the entry being read.
 
+use std::collections::HashSet;
 use std::io::{Read, Seek};
 
 use crate::epub::media::{
@@ -46,7 +47,7 @@ pub(crate) struct Rendition {
     pub package_path: String,
     /// The entry of the package document.
     pub package_entry: usize,
-    /// The first non-empty `dc:title`, trimmed.
+    /// The first non-empty `dc:title` of any `metadata`, trimmed.
     pub title: Option<String>,
     /// The manifest items that have an `href`, in document order.
     pub items: Vec<ManifestItem>,
@@ -99,17 +100,19 @@ pub(crate) struct EncryptedDataEntry {
     pub retrieval_type: Option<String>,
     /// `Compression/@Method`.
     pub compression_method: Option<String>,
-    /// `Compression/@OriginalLength`, when it is an integer.
+    /// `Compression/@OriginalLength`, when it is an unsigned integer.
     pub original_length: Option<u64>,
+    /// Whether there is an `OriginalLength` that is not an unsigned integer.
+    pub invalid_original_length: bool,
 }
 
 /// Reads the structure of the EPUB in `archive`, in this order: `mimetype`,
 /// `META-INF/container.xml`, each package document, `META-INF/encryption.xml`
 /// and `META-INF/license.lcpl`.
 ///
-/// A `mimetype` other than `application/epub+zip`, byte for byte, is
-/// [`Unreadable::InvalidMimetype`]; a missing one is accepted (record 0018,
-/// decision 5). A manifest `href` that names no entry while an entry equal to
+/// A `mimetype` other than `application/epub+zip`, trailing ASCII whitespace
+/// aside, is [`Unreadable::InvalidMimetype`]; a missing one is accepted
+/// (record 0018, decision 5). A manifest `href` that names no entry while an entry equal to
 /// it after canonical normalisation and full case folding exists is
 /// [`Hostile::AmbiguousReference`] of that entry (record 0018, decision 11).
 pub(crate) fn read_structure<R: Read + Seek>(
@@ -118,7 +121,7 @@ pub(crate) fn read_structure<R: Read + Seek>(
 ) -> Result<EpubStructure, PublicationError> {
     let mimetype_entry = archive.find(MIMETYPE_PATH).map(|e| e.index);
     if let Some(index) = mimetype_entry
-        && archive.read_document(index)? != EPUB_MIMETYPE
+        && archive.read_document(index)?.trim_ascii_end() != EPUB_MIMETYPE
     {
         return Err(unreadable(Unreadable::InvalidMimetype, Some(index)));
     }
@@ -166,6 +169,7 @@ fn read_container<R: Read + Seek>(
         return Err(unreadable(Unreadable::MalformedXml, at));
     }
     let mut paths: Vec<String> = Vec::new();
+    let mut listed = HashSet::new();
     let rootfiles = root
         .children(Some(CONTAINER_NS), "rootfiles")
         .flat_map(|rootfiles| rootfiles.children(Some(CONTAINER_NS), "rootfile"));
@@ -182,7 +186,7 @@ fn read_container<R: Read + Seek>(
         let Reference::Local(path) = path::resolve("", full_path, false, at)? else {
             return Err(hostile(Hostile::Reference, at));
         };
-        if !paths.contains(&path) {
+        if listed.insert(path.clone()) {
             paths.push(path);
         }
     }
@@ -204,15 +208,12 @@ fn read_package<R: Read + Seek>(
         return Err(unreadable(Unreadable::MalformedXml, at));
     }
 
-    let metadata = root.child(Some(OPF_NS), "metadata");
-    let title = metadata.and_then(|metadata| {
-        metadata
-            .children(Some(DC_NS), "title")
-            .map(|title| title.text().trim().to_owned())
-            .find(|title| !title.is_empty())
-    });
-    let cover_ids = metadata
-        .into_iter()
+    let metadata = || root.children(Some(OPF_NS), "metadata");
+    let title = metadata()
+        .flat_map(|metadata| metadata.children(Some(DC_NS), "title"))
+        .map(|title| title.text().trim().to_owned())
+        .find(|title| !title.is_empty());
+    let cover_ids = metadata()
         .flat_map(|metadata| metadata.children(Some(OPF_NS), "meta"))
         .filter(|meta| meta.attribute("name") == Some("cover"))
         .filter_map(|meta| meta.attribute("content"))
@@ -222,8 +223,7 @@ fn read_package<R: Read + Seek>(
     let base = path::directory_of(&package_path);
     let mut items = Vec::new();
     let manifest_items = root
-        .child(Some(OPF_NS), "manifest")
-        .into_iter()
+        .children(Some(OPF_NS), "manifest")
         .flat_map(|manifest| manifest.children(Some(OPF_NS), "item"));
     for item in manifest_items {
         let Some(href) = item.attribute("href") else {
@@ -323,6 +323,8 @@ fn read_encrypted_data(
         .children(enc, "EncryptionProperties")
         .flat_map(|properties| properties.children(enc, "EncryptionProperty"))
         .find_map(|property| property.child(Some(COMPRESSION_NS), "Compression"));
+    let declared_length = compression.and_then(|c| c.attribute("OriginalLength"));
+    let original_length = declared_length.and_then(|length| length.parse().ok());
     Ok(EncryptedDataEntry {
         algorithm: owned(algorithm),
         cipher_reference,
@@ -330,9 +332,8 @@ fn read_encrypted_data(
         retrieval_uri: owned(retrieval.and_then(|r| r.attribute("URI"))),
         retrieval_type: owned(retrieval.and_then(|r| r.attribute("Type"))),
         compression_method: owned(compression.and_then(|c| c.attribute("Method"))),
-        original_length: compression
-            .and_then(|c| c.attribute("OriginalLength"))
-            .and_then(|length| length.parse().ok()),
+        original_length,
+        invalid_original_length: declared_length.is_some() && original_length.is_none(),
     })
 }
 

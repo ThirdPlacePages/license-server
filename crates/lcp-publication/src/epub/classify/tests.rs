@@ -318,6 +318,80 @@ fn obfuscation() {
 }
 
 #[test]
+fn cover_meta_keeps_only_an_image_clear() {
+    let second = opf(
+        r#"<meta name="cover" content="page"/><meta name="cover" content="art"/>"#,
+        r#"<item id="page" href="text/chapter1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="art" href="images/figure.png" media-type="IMAGE/PNG"/>"#,
+    );
+    let builder = EpubBuilder::epub3().second_rendition("OEBPS/second.opf", &second);
+    let (archive, plan) = planned(&builder);
+    let plan = plan.unwrap();
+    assert_eq!(
+        treatment(&archive, &plan, CHAPTER1),
+        Treatment::Encrypt { deflate: true }
+    );
+    assert_eq!(
+        treatment(&archive, &plan, "OEBPS/images/figure.png"),
+        Treatment::Clear
+    );
+}
+
+#[test]
+fn obfuscated_fonts_of_other_media_types() {
+    for media_type in [
+        "application/x-font-woff",
+        "application/font-woff2",
+        "application/x-font-woff2",
+        "application/x-otf",
+    ] {
+        let font = "OEBPS/fonts/other.bin";
+        let builder = EpubBuilder::epub3()
+            .item(font, "fonts/other.bin", media_type, None, b"OTTO")
+            .encryption_xml(&encryption(&[(IDPF_OBFUSCATION, font)]));
+        let (archive, plan) = planned(&builder);
+        assert_eq!(
+            treatment(&archive, &plan.unwrap(), font),
+            Treatment::Clear,
+            "{media_type}"
+        );
+    }
+
+    let octets = "application/octet-stream";
+    for extension in ["ttf", "OTF", "Woff", "woff2"] {
+        let font = format!("OEBPS/fonts/other.{extension}");
+        let href = format!("fonts/other.{extension}");
+        let builder = EpubBuilder::epub3()
+            .item(&font, &href, octets, None, b"OTTO")
+            .encryption_xml(&encryption(&[(ADOBE_OBFUSCATION, &font)]));
+        let (archive, plan) = planned(&builder);
+        assert_eq!(
+            treatment(&archive, &plan.unwrap(), &font),
+            Treatment::Clear,
+            "{extension}"
+        );
+
+        let builder = EpubBuilder::epub3().item(&font, &href, octets, None, b"OTTO");
+        let (archive, plan) = planned(&builder);
+        assert_eq!(
+            treatment(&archive, &plan.unwrap(), &font),
+            Treatment::Encrypt { deflate: true },
+            "{extension}"
+        );
+    }
+
+    let other = "OEBPS/fonts/other.bin";
+    let builder = EpubBuilder::epub3()
+        .item(other, "fonts/other.bin", octets, None, b"OTTO")
+        .encryption_xml(&encryption(&[(IDPF_OBFUSCATION, other)]));
+    let (archive, result) = planned(&builder);
+    assert_error(
+        result,
+        &hostile_at(Hostile::ObfuscatedNonFont, index(&archive, other)),
+    );
+}
+
+#[test]
 fn per_rendition_cover_and_counts() {
     let second = opf(
         r#"<meta name="cover" content="chapter1"/>"#,
