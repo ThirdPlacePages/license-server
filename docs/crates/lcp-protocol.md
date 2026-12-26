@@ -139,7 +139,7 @@ The builders write only what decision records [0010](../decisions/0010-canonical
 | Dates are `YYYY-MM-DDTHH:MM:SSZ`, UTC, to the second. | By type: `Timestamp` |
 | Member names are ASCII, and no member is beyond those of the document's own specification. | By type: there is no way to add one, except a link's `length` and `hash`, which a Status Document refuses with `MemberNotAllowed` |
 
-`Timestamp` (module `timestamp`) is made with `from_datetime`, which converts any offset to UTC and drops the fraction. A year outside 0000 to 9999 in UTC is `DateOutOfRange`.
+`Timestamp` (module `timestamp`) is made with `from_datetime`, which converts any offset to UTC and drops the fraction. A year outside 0000 to 9999 in UTC is `DateOutOfRange`. `timestamp::parse_rfc3339` reads an RFC 3339 date-time as the document readers do (any offset and fraction; no separator but `T` or `t`, no second of `60`, [record 0017](../decisions/0017-reading-and-canonicalising-documents.md)), and is public so that `lcp-license` reads the `end` of a renewal the same way.
 
 A `BuildError` about one value names it in a `Field`: the dotted path of the member, and the position for one in an array, displayed as `links[2].href`. `MissingLink` gives the `LinkRelation`, `DuplicateLink` the position of the later link. `NotReadable`, `ReadsBackWithWarnings` and `NoCanonicalForm` are defects of a builder: the crate's own reader refused what it wrote or warned about it, or a written link had no canonical form. No message holds a value given to a builder.
 

@@ -8,7 +8,14 @@
     clippy::unreachable
 )]
 
-const ALLOWED: [&str; 5] = ["hex", "lcp-crypto", "lcp-protocol", "thiserror", "time"];
+const ALLOWED: [&str; 6] = [
+    "hex",
+    "iri-string",
+    "lcp-crypto",
+    "lcp-protocol",
+    "thiserror",
+    "time",
+];
 
 #[test]
 fn normal_dependencies_are_the_allowed_set() {

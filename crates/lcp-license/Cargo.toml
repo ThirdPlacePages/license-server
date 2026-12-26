@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 hex.workspace = true
+iri-string.workspace = true
 lcp-crypto.workspace = true
 lcp-protocol.workspace = true
 thiserror.workspace = true

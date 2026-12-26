@@ -104,7 +104,7 @@ pub struct LoanTerms {
 /// Whether a licence is a sale or a loan: the `kind` column (record 0002).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LicenseKind {
-    /// A permanent purchase: no `rights.end`.
+    /// A permanent purchase: no `rights.end` until it is revoked or cancelled.
     Purchase,
     /// A loan: it has a `rights.end`, which these limits bound.
     Loan(LoanTerms),

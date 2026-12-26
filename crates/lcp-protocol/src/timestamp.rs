@@ -49,9 +49,12 @@ impl fmt::Display for Timestamp {
     }
 }
 
-// `time` accepts any separator and reads a second of `60` as the nanosecond before it, so both
-// are refused here (decision record 0017).
-pub(crate) fn parse_rfc3339(text: &str) -> Option<OffsetDateTime> {
+/// Reads an RFC 3339 date-time with any offset and any fraction of a second, or `None` for
+/// anything else.
+///
+/// A separator other than `T` or `t` and a second of `60` are refused (decision record 0017),
+/// although `time` would accept any separator and read a `60` as the nanosecond before it.
+pub fn parse_rfc3339(text: &str) -> Option<OffsetDateTime> {
     let bytes = text.as_bytes();
     if !matches!(bytes.get(10), Some(b'T' | b't')) || bytes.get(17..19) == Some(b"60".as_slice()) {
         return None;
