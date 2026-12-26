@@ -10,15 +10,21 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+aes = "0.9.4"
+aws-lc-rs = "1.20.0"
 base64 = { version = "0.23.1", default-features = false, features = ["std"] }
+cbc = { version = "0.2.1", default-features = false, features = ["zeroize"] }
+getrandom = "0.4.4"
 hex = "0.4.3"
 iri-string = "0.7.16"
 jsonschema = { version = "0.67.0", default-features = false }
 proptest = "1.12.0"
 serde = "1.0.230"
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+sha2 = { version = "0.11.3", features = ["zeroize"] }
 thiserror = "2.0.24"
 time = { version = "0.3.55", features = ["parsing"] }
+zeroize = "1.9.2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
