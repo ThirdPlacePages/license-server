@@ -218,6 +218,24 @@ The message names the setting, the variable or the line of the file, never a val
 - `public_base_url` is an `http` URL: the Status Document should not be served over an insecure connection (LSD-2.1-5).
 - `admin_address` is not a loopback address: put a firewall and TLS in front of it.
 
+## Admin tokens
+
+The admin API takes `Authorization: Bearer <token>` ([record 0015](../decisions/0015-api-access-and-privacy.md)); the settings hold only the token's SHA-256.
+
+1. `lcp token new` prints a token, 32 random bytes as 64 hex digits, once, and its SHA-256.
+2. Put the SHA-256 in `server.admin_token_sha256` and give the token to the platform that calls the API, kept in a file of mode `600`, never on a command line.
+3. To rotate, list the hashes of the old and the new token, restart, move the platform to the new token, then remove the old hash and restart again. Every listed token opens the whole API.
+
+Requests carry the token in clear: reach the admin listener only over TLS, from a proxy in front of it or on loopback.
+
+## Supervision and PDF uploads
+
+A crafted PDF can overflow the stack inside the PDF parser and abort the whole process ([record 0018](../decisions/0018-publication-processing-details.md), [record 0027](../decisions/0027-admin-api-contract.md)). Until the parser runs apart from the server:
+
+- Run `lcp-api` under a supervisor that restarts it, such as systemd with `Restart=always` or a container restart policy.
+- Add PDFs from providers you do not trust with `lcp publication add`, in a process of its own, rather than through `POST /admin/v1/publications`.
+- An upload interrupted by an abort leaves a file in the storage directory's `incoming/`; the start removes those older than a day.
+
 ## Behind a reverse proxy
 
 `lcp-api` speaks plain HTTP/1.1 ([record 0026](../decisions/0026-reader-facing-http.md)). In front of it:

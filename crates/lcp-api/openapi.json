@@ -1,0 +1,625 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "LCP server admin API",
+    "description": "The operator's API of the LCP server: publications, licences and users. Every operation needs a bearer token. Problems are RFC 9457 Problem Details whose types are under https://lcp-server.invalid/problems/.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "1"
+  },
+  "paths": {
+    "/admin/v1/publications": {
+      "get": {
+        "tags": [
+          "publications"
+        ],
+        "summary": "A page of publications in ascending id order, or, with `reference`, the\npage of the publication that has it.",
+        "operationId": "list_publications",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "query",
+            "description": "The operator's reference: the page holds the publication that has it,\nif any. Not with `after` or `limit`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The id the page starts after.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most publications of the page, 1 to 500; 100 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 500,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of publications.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed query, or a value refused.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "publications"
+        ],
+        "summary": "Adds a publication: the body is the EPUB or PDF, its format detected from\nits first bytes, whatever the `Content-Type`.",
+        "operationId": "add_publication",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "query",
+            "description": "The operator's reference, unique among publications.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "title",
+            "in": "query",
+            "description": "The title of a PDF; an EPUB's own title comes first.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "query",
+            "description": "The name of the uploaded file, the last source of a PDF's title.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The EPUB or PDF file. Its format is detected from its first bytes.",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The publication was protected and stored.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The path of the publication."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationJson"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed query, or a value refused.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another publication has the reference.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The publication is larger than the limit.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not an EPUB or a PDF, hostile, over another limit or unreadable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or the files are not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/v1/publications/{id}": {
+      "get": {
+        "tags": [
+          "publications"
+        ],
+        "summary": "The publication with this id.",
+        "operationId": "get_publication",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The publication id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The publication.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No publication has this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/admin/v1/publications/{id}/withdraw": {
+      "post": {
+        "tags": [
+          "publications"
+        ],
+        "summary": "Withdraws a publication: it issues no new licence; its licences and file\nstay served. Withdrawing again changes nothing.",
+        "operationId": "withdraw_publication",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The publication id.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The publication, withdrawn.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationJson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid bearer token.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No publication has this id.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemJson"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "EncryptionJson": {
+        "type": "object",
+        "description": "What protecting a publication produced.",
+        "required": [
+          "encrypted_resources",
+          "clear_resources",
+          "unlisted_clear_resources"
+        ],
+        "properties": {
+          "clear_resources": {
+            "type": "integer",
+            "description": "The files copied in clear.",
+            "minimum": 0
+          },
+          "encrypted_resources": {
+            "type": "integer",
+            "description": "The resources encrypted.",
+            "minimum": 0
+          },
+          "number_of_pages": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The number of pages of a PDF.",
+            "minimum": 0
+          },
+          "unlisted_clear_resources": {
+            "type": "integer",
+            "description": "The clear files that are clear only because no manifest lists them.",
+            "minimum": 0
+          }
+        }
+      },
+      "FieldError": {
+        "type": "object",
+        "description": "A refused field of a `validation` problem.",
+        "required": [
+          "field",
+          "reason"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "The field, as the request names it."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it was refused."
+          }
+        }
+      },
+      "ProblemJson": {
+        "type": "object",
+        "description": "A Problem Details answer of the admin API (RFC 9457 §3.1).",
+        "required": [
+          "type",
+          "title",
+          "status"
+        ],
+        "properties": {
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What went wrong, in fixed text that names a field, a reason or a limit\nand never a value of the request."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            },
+            "description": "The fields refused, for a `validation` problem."
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The HTTP status.",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string",
+            "description": "A fixed sentence for the type."
+          },
+          "type": {
+            "type": "string",
+            "description": "The problem type, under `https://lcp-server.invalid/problems/`."
+          }
+        }
+      },
+      "PublicationJson": {
+        "type": "object",
+        "description": "A stored publication.",
+        "required": [
+          "id",
+          "kind",
+          "media_type",
+          "size",
+          "sha256",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "description": "When it was added, in RFC 3339."
+          },
+          "encryption": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EncryptionJson",
+                "description": "What protecting it produced; only in the answer to an upload."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "The publication id, a random UUID."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`epub` or `pdf`, detected from the bytes.",
+            "example": "epub"
+          },
+          "media_type": {
+            "type": "string",
+            "description": "The media type of the protected file."
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The operator's reference."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "The SHA-256 of the protected file, in lower-case hex."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The size of the protected file, in bytes.",
+            "minimum": 0
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The title."
+          },
+          "withdrawn_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was withdrawn, in RFC 3339."
+          }
+        }
+      },
+      "PublicationPage": {
+        "type": "object",
+        "description": "A page of publications.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicationJson"
+            },
+            "description": "The publications, in ascending id order."
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `after` of the next page: the last id, when the page is full."
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "publications",
+      "description": "Protected publications."
+    },
+    {
+      "name": "licences",
+      "description": "Licences and their status."
+    },
+    {
+      "name": "users",
+      "description": "A user's data."
+    }
+  ]
+}

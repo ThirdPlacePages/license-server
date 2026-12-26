@@ -81,6 +81,40 @@ Reader router, from the outside in: the request log, the panic answer, the rate 
 
 ## Admin API
 
+[Record 0027](../decisions/0027-admin-api-contract.md) is the contract; `crates/lcp-api/openapi.json` describes it in OpenAPI 3.1.
+
+- Authentication: everything under `/admin/v1` needs `Authorization: Bearer <token>` ([record 0015](../decisions/0015-api-access-and-privacy.md)); the server hashes the token and compares it in constant time with each `server.admin_token_sha256`. Any other request is `401 unauthorized` with `WWW-Authenticate: Bearer`, one body for every case, before its body is read. `/health` and `/ready` need no token.
+- Middleware of the admin router, from the outside in: the request log, the panic answer, then for `/admin/v1` the token check and the 64 KiB limit of JSON bodies. The upload reads its own body, bounded by the publication limit.
+- Problems: `application/problem+json` with `type` under `https://lcp-server.invalid/problems/`: `validation` (400, with `errors: [{field, reason}]`), `unauthorized` (401), `not-found` (404), `conflict` (409), `body-too-large` and `publication-too-large` (413), `publication-rejected` (422), `internal` (500), `unavailable` (503). A detail names a field, a reason or a limit, never a value sent. A path under `/admin/v1` that names no route is `404 not-found`; elsewhere `404 about:blank`; another method `405 about:blank` with `Allow`.
+
+### Publications
+
+| Route | Success | Failures |
+| --- | --- | --- |
+| `POST /admin/v1/publications?reference=&title=&filename=` | `201`, `Location`, the publication with `encryption` | `400`, `409` for a repeated `reference`, `413`, `422`, `503` |
+| `GET /admin/v1/publications/{id}` | `200`, the publication | `404` |
+| `GET /admin/v1/publications?after=&limit=` or `?reference=` | `200`, `{items, next}` | `400` |
+| `POST /admin/v1/publications/{id}/withdraw` | `200`, the publication; again, unchanged | `404` |
+
+- The body of an upload is the EPUB or PDF file; its format comes from its first bytes, whatever the `Content-Type`. A `Content-Length` over `publication_limits.max_input_bytes` is refused before reading, and a body without one once it passes the limit; the partial file is removed.
+- A publication is `{id, reference, kind, title, media_type, size, sha256, created_at, withdrawn_at}`, plus `encryption` (`encrypted_resources`, `clear_resources`, `unlisted_clear_resources`, `number_of_pages`) in the answer to an upload.
+- `limit` is 1 to 500, 100 by default; `next` is the last id of a full page.
+- A PDF cover is given only with `lcp publication add --cover`.
+- A crafted PDF can abort the process ([record 0018](../decisions/0018-publication-processing-details.md)): run the server under a supervisor and add PDFs from untrusted sources with `lcp publication add` ([supervision and PDF uploads](../operations/configuration.md#supervision-and-pdf-uploads)).
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer $(cat admin-token)" \
+  --data-binary @book.epub "http://127.0.0.1:8081/admin/v1/publications?reference=isbn-978"
+```
+
+### OpenAPI
+
+`lcp-api openapi` prints the document, generated from the route declarations. `.agents/scripts/regen-openapi.sh` rewrites the committed snapshot; `tests/openapi.rs` fails while the snapshot differs from the server, and checks that every operation names the `bearer` security and the problem schema.
+
+Tests: `tests/admin_publications.rs`, on both engines, covers the token refusals, upload, get, list, paging and withdraw, the `413` with and without `Content-Length`, hostile ZIPs and text refused `422`, a repeated reference `409`, unknown and malformed ids `404`, and malformed queries refused without echoing them.
+
+### Licences
+
 Filled when built.
 
 ## Tests

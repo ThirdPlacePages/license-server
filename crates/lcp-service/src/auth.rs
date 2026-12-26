@@ -30,6 +30,7 @@ pub enum AuthError {
 /// The hashes of the admin tokens: at least one.
 ///
 /// `Debug` shows their number only.
+#[derive(Clone)]
 pub struct AdminTokens {
     hashes: Vec<[u8; 32]>,
 }

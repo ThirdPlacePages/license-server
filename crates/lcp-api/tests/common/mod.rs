@@ -507,3 +507,41 @@ macro_rules! on_both_engines {
 }
 #[allow(unused_imports)]
 pub(crate) use on_both_engines;
+
+/// The admin token whose SHA-256 is [`TOKEN_SHA256`].
+pub const TOKEN: &str = "abc";
+
+/// The problem type of the admin API of `kind`.
+pub fn admin_type(kind: &str) -> String {
+    format!("https://lcp-server.invalid/problems/{kind}")
+}
+
+impl TestApi {
+    /// Sends `body` with `method` to `path` on the admin router, with
+    /// `Authorization: Bearer <token>` when `token` is given, and reads the
+    /// whole answer.
+    pub async fn admin_call(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: Body,
+    ) -> (StatusCode, HeaderMap, Bytes) {
+        let mut builder = Request::builder().method(method).uri(path);
+        if let Some(token) = token {
+            builder = builder.header("authorization", format!("Bearer {token}"));
+        }
+        call(&self.admin(), builder.body(body).unwrap()).await
+    }
+
+    /// The names in the storage directory's `incoming/`.
+    pub fn incoming_names(&self) -> Vec<String> {
+        let dir = self.files.dir.path().join("files").join("incoming");
+        match std::fs::read_dir(dir) {
+            Ok(entries) => entries
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+}
