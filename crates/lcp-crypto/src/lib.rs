@@ -1,6 +1,8 @@
 //! Readium LCP cryptography: the secret key types, random bytes, SHA-256, the
 //! AES-256-CBC value format of the basic encryption profile with XML
-//! Encryption padding, and AES-256-GCM sealing of data at rest.
+//! Encryption padding, the encrypted values of a licence, streamed encryption
+//! of publication resources, the registry of encryption profiles, and
+//! AES-256-GCM sealing of data at rest.
 //!
 //! The crate takes no HTTP framework, database or async runtime, and it emits
 //! no logs. Its modules are its API.
@@ -13,7 +15,10 @@
 
 pub mod error;
 pub mod hash;
+pub mod license_values;
+pub mod profile;
 pub mod random;
+pub mod resource;
 pub mod seal;
 pub mod secret;
 pub mod value;

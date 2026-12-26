@@ -1,6 +1,6 @@
 # Test vectors of `lcp-crypto`
 
-The vectors are hex constants in `tests/vectors.rs` and in the unit tests of `src/value.rs`, `src/seal.rs` and `src/padding.rs`. No vector file is committed. The keys are throwaway test constants, not secrets.
+The vectors are hex constants in `tests/vectors.rs`, `tests/resources.rs` and `tests/license_values.rs`, and in the unit tests of `src/value.rs`, `src/resource.rs`, `src/seal.rs` and `src/padding.rs`. No vector file is committed. The keys are throwaway test constants, not secrets.
 
 ## NIST CAVP
 
@@ -8,7 +8,7 @@ Downloaded on 2026-12-26 from the Cryptographic Algorithm Validation Program, an
 
 | Archive | File | Vectors |
 |---|---|---|
-| `https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/aes/aesmmt.zip` | `CBCMMT256.rsp` | `[ENCRYPT]`, COUNT 0, 1 and 2 (`src/value.rs`) |
+| `https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/aes/aesmmt.zip` | `CBCMMT256.rsp` | `[ENCRYPT]`, COUNT 0, 1 and 2 (`src/value.rs`); COUNT 2 (`src/resource.rs`) |
 | `https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/shs/shabytetestvectors.zip` | `SHA256ShortMsg.rsp` | `Len = 0`, `8`, `16` and `512` (`tests/vectors.rs`) |
 | `https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/mac/gcmtestvectors.zip` | `gcmEncryptExtIV256.rsp` | `[Keylen = 256] [IVlen = 96] [PTlen = 128] [AADlen = 128] [Taglen = 128]`, `Count = 0` (`src/seal.rs`) |
 
@@ -44,4 +44,30 @@ printf '%s' '0123456789abcde0' | xxd -p | sed 's/30$/11/' | xxd -r -p \
 
 # (e) the User Key of a passphrase with a non-ASCII character and a trailing space
 printf '%s' 'pässphrase ' | openssl dgst -sha256
+
+# (f) a 1000-byte resource of repeated text: 8 PKCS#7 pad bytes (`tests/resources.rs`)
+yes 'LCP resource test vector, line of text.' | head -c 1000 > resource.txt
+openssl enc -aes-256-cbc -K $K -iv $IV < resource.txt | xxd -p
+
+# (g) the same resource, then 7 bytes from `openssl rand -hex 7`, then 08; only its last block differs from (f)
+R=d0046acff086ed
+{ cat resource.txt; printf '%s08' "$R" | xxd -r -p; } \
+  | openssl enc -aes-256-cbc -K $K -iv $IV -nopad | xxd -p
+```
+
+The licence values (`tests/license_values.rs`) are under the User Key of a throwaway passphrase, with the same IV:
+
+```sh
+UK=$(printf '%s' 'throwaway test passphrase' | openssl dgst -sha256 -r | cut -d' ' -f1)
+# 9e28c15e8221161c08b431a9405d60df8cecb19d953ff4b0130064df8f6e2245
+
+# (h) the key_check of a licence id
+printf '%s' 'a6a4b6a0-3c5a-4a1f-9d1e-7a3b0b1f2c3d' | openssl enc -aes-256-cbc -K $UK -iv $IV | xxd -p
+
+# (i) a throwaway 32-byte Content Key
+CK=c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf
+printf '%s' $CK | xxd -r -p | openssl enc -aes-256-cbc -K $UK -iv $IV | xxd -p
+
+# (j) a user field
+printf '%s' 'reader@example.org' | openssl enc -aes-256-cbc -K $UK -iv $IV | xxd -p
 ```
